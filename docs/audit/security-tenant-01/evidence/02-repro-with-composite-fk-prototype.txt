@@ -1,7 +1,58 @@
-# Base : somafrik_tenant01_proto (clone jetable + feasibility_composite_fk_prototype.sql)
+# Prototype FK composites appliqué sur clone, puis reproduction — attendu : fk (SQLSTATE 23503)
+# PostgreSQL : 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
+# Backend : inchangé depuis develop@1d3429d93b5fd3245e33c3e02628b14d50e37c26 ; scripts d'audit : docs/audit/security-tenant-01 (arbre de travail)
+# Bases jetables locales, suffixe 37922b53 (supprimées en fin d'exécution)
 
+BEGIN
+SET
+SET
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+COMMENT
+COMMENT
+COMMENT
+COMMENT
+COMMENT
+COMMENT
+COMMENT
+COMMENT
+COMMENT
+COMMENT
+COMMIT
+
+## Contraintes du prototype
+         tbl         |          conname          | convalidated |              marker               |                                pg_get_constraintdef                                
+---------------------+---------------------------+--------------+-----------------------------------+------------------------------------------------------------------------------------
+ enrollments         | t01p_en_class_tenant_fk   | t            | security-tenant-01:lot0-prototype | FOREIGN KEY (school_id, class_id) REFERENCES classes(school_id, id)
+ enrollments         | t01p_en_student_tenant_fk | t            | security-tenant-01:lot0-prototype | FOREIGN KEY (school_id, student_id) REFERENCES students(school_id, id)
+ enrollments         | t01p_en_year_tenant_fk    | t            | security-tenant-01:lot0-prototype | FOREIGN KEY (school_id, academic_year_id) REFERENCES academic_years(school_id, id)
+ teacher_assignments | t01p_ta_class_tenant_fk   | t            | security-tenant-01:lot0-prototype | FOREIGN KEY (school_id, class_id) REFERENCES classes(school_id, id)
+ teacher_assignments | t01p_ta_subject_tenant_fk | t            | security-tenant-01:lot0-prototype | FOREIGN KEY (school_id, subject_id) REFERENCES subjects(school_id, id)
+ teacher_assignments | t01p_ta_teacher_tenant_fk | t            | security-tenant-01:lot0-prototype | FOREIGN KEY (school_id, teacher_id) REFERENCES teachers(school_id, id)
+ teacher_assignments | t01p_ta_year_tenant_fk    | t            | security-tenant-01:lot0-prototype | FOREIGN KEY (school_id, academic_year_id) REFERENCES academic_years(school_id, id)
+(7 rows)
+
+## Reproduction
 Pager usage is off.
 BEGIN
+SET
+SET
+INSERT 0 1
 INSERT 0 1
 INSERT 0 1
 INSERT 0 1
@@ -11,64 +62,138 @@ INSERT 0 1
 INSERT 0 1
 INSERT 0 1
 CREATE TABLE
-INSERT 0 1
-INSERT 0 1
-psql:repro_cross_tenant_writes.sql:32: ERROR:  insert or update on table "teacher_assignments" violates foreign key constraint "t01p_ta_class_tenant_fk"
-DETAIL:  Key (school_id, class_id)=(2b729b6f-32b0-4fc8-a69a-c02d6113ec6e, d50c0368-80f7-4321-b2ea-5808a73d174f) is not present in table "classes".
-INSERT 0 1
-psql:repro_cross_tenant_writes.sql:37: ERROR:  insert or update on table "teacher_assignments" violates foreign key constraint "t01p_ta_subject_tenant_fk"
-DETAIL:  Key (school_id, subject_id)=(2b729b6f-32b0-4fc8-a69a-c02d6113ec6e, 8fe205b8-c981-49f3-b541-b8516215709c) is not present in table "subjects".
-INSERT 0 1
-psql:repro_cross_tenant_writes.sql:42: ERROR:  insert or update on table "teacher_assignments" violates foreign key constraint "t01p_ta_teacher_tenant_fk"
-DETAIL:  Key (school_id, teacher_id)=(2b729b6f-32b0-4fc8-a69a-c02d6113ec6e, 6476f8a6-7bef-41ee-9ca5-575da7a8c80f) is not present in table "teachers".
-INSERT 0 1
-psql:repro_cross_tenant_writes.sql:47: ERROR:  insert or update on table "teacher_assignments" violates foreign key constraint "t01p_ta_year_tenant_fk"
-DETAIL:  Key (school_id, academic_year_id)=(2b729b6f-32b0-4fc8-a69a-c02d6113ec6e, 2639f75f-1f80-4680-a053-6b45db2dc974) is not present in table "academic_years".
-INSERT 0 1
-INSERT 0 1
-INSERT 0 1
-INSERT 0 1
-psql:repro_cross_tenant_writes.sql:57: ERROR:  insert or update on table "teacher_assignments" violates foreign key constraint "t01p_ta_class_tenant_fk"
-DETAIL:  Key (school_id, class_id)=(2b729b6f-32b0-4fc8-a69a-c02d6113ec6e, d50c0368-80f7-4321-b2ea-5808a73d174f) is not present in table "classes".
-INSERT 0 1
-DO
-INSERT 0 1
-INSERT 0 1
-psql:repro_cross_tenant_writes.sql:82: ERROR:  insert or update on table "enrollments" violates foreign key constraint "t01p_en_class_tenant_fk"
-DETAIL:  Key (school_id, class_id)=(2b729b6f-32b0-4fc8-a69a-c02d6113ec6e, d50c0368-80f7-4321-b2ea-5808a73d174f) is not present in table "classes".
-INSERT 0 1
-psql:repro_cross_tenant_writes.sql:87: ERROR:  insert or update on table "enrollments" violates foreign key constraint "t01p_en_student_tenant_fk"
-DETAIL:  Key (school_id, student_id)=(463effe2-ecd2-470a-a129-43d6dc480845, 096ac9e5-e9b5-4abc-b18f-8cb95d0cfa99) is not present in table "students".
-INSERT 0 1
-DELETE 0
-psql:repro_cross_tenant_writes.sql:93: ERROR:  insert or update on table "enrollments" violates foreign key constraint "t01p_en_year_tenant_fk"
-DETAIL:  Key (school_id, academic_year_id)=(2b729b6f-32b0-4fc8-a69a-c02d6113ec6e, 2639f75f-1f80-4680-a053-6b45db2dc974) is not present in table "academic_years".
-INSERT 0 1
-psql:repro_cross_tenant_writes.sql:97: ERROR:  insert or update on table "enrollments" violates foreign key constraint "t01p_en_class_tenant_fk"
-DETAIL:  Key (school_id, class_id)=(2b729b6f-32b0-4fc8-a69a-c02d6113ec6e, d50c0368-80f7-4321-b2ea-5808a73d174f) is not present in table "classes".
-INSERT 0 1
-psql:repro_cross_tenant_writes.sql:103: ERROR:  insert or update on table "enrollments" violates foreign key constraint "t01p_en_class_tenant_fk"
-DETAIL:  Key (school_id, class_id)=(2b729b6f-32b0-4fc8-a69a-c02d6113ec6e, d50c0368-80f7-4321-b2ea-5808a73d174f) is not present in table "classes".
-INSERT 0 1
-INSERT 0 1
-INSERT 0 1
- case_id | accepted |                                                            description                                                            
----------+----------+-----------------------------------------------------------------------------------------------------------------------------------
- C03a    | f        | teacher_assignments.class_id = classe de B
- C03b    | f        | teacher_assignments.subject_id = matière de B
- C03c    | f        | teacher_assignments.teacher_id = enseignant de B
- C03d    | f        | teacher_assignments.academic_year_id = année de B
- C03e    | t        | teacher_assignments.academic_year_id ≠ classes.academic_year_id (même établissement)
- C03u    | f        | UPDATE teacher_assignments SET class_id = classe de B
- C03x    | f        | UPSERT materializeBackOfficeAssignment rejeté : there is no unique or exclusion constraint matching the ON CONFLICT specification
- C06     | f        | enrollments.class_id = classe de B
- C06b    | f        | enrollments.student_id = élève de A sous school_id = B
- C06c    | f        | enrollments.academic_year_id = année de B
- C06u    | f        | UPDATE enrollments SET class_id = classe de B
- C06x    | f        | ON CONFLICT (student_id, academic_year_id) DO UPDATE SET class_id = classe de B
- C07     | t        | classes.academic_year_id = année de B
- EN-OK   | t        | inscription cohérente A/A/A
- TA-OK   | t        | affectation cohérente A/A/A/A
-(15 rows)
+CREATE FUNCTION
+ t01_try 
+---------
+ 
+(1 row)
 
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ case_id | accepted | n | sqlstate |      constraint_name      |                                                   message                                                   |                                            description                                             
+---------+----------+---+----------+---------------------------+-------------------------------------------------------------------------------------------------------------+----------------------------------------------------------------------------------------------------
+ TA-OK   | t        | 1 | 00000    |                           |                                                                                                             | affectation cohérente A/A/A/A
+ EN-OK   | t        | 1 | 00000    |                           |                                                                                                             | inscription cohérente A/A/A
+ C03a    | f        | 0 | 23503    | t01p_ta_class_tenant_fk   | insert or update on table "teacher_assignments" violates foreign key constraint "t01p_ta_class_tenant_fk"   | INSERT teacher_assignments.class_id = classe de B
+ C03b    | f        | 0 | 23503    | t01p_ta_subject_tenant_fk | insert or update on table "teacher_assignments" violates foreign key constraint "t01p_ta_subject_tenant_fk" | INSERT teacher_assignments.subject_id = matière de B
+ C03c    | f        | 0 | 23503    | t01p_ta_teacher_tenant_fk | insert or update on table "teacher_assignments" violates foreign key constraint "t01p_ta_teacher_tenant_fk" | INSERT teacher_assignments.teacher_id = enseignant de B
+ C03d    | f        | 0 | 23503    | t01p_ta_year_tenant_fk    | insert or update on table "teacher_assignments" violates foreign key constraint "t01p_ta_year_tenant_fk"    | INSERT teacher_assignments.academic_year_id = année de B
+ C03e    | t        | 1 | 00000    |                           |                                                                                                             | INFO H3 : teacher_assignments.academic_year_id <> année de la classe (même établissement)
+ C03u    | f        | 0 | 23503    | t01p_ta_class_tenant_fk   | insert or update on table "teacher_assignments" violates foreign key constraint "t01p_ta_class_tenant_fk"   | UPDATE teacher_assignments SET class_id = classe de B
+ C03x    | f        | 0 | 42P10    |                           | there is no unique or exclusion constraint matching the ON CONFLICT specification                           | INFO H1 : UPSERT de materializeBackOfficeAssignment (code mort)
+ C06     | f        | 0 | 23503    | t01p_en_class_tenant_fk   | insert or update on table "enrollments" violates foreign key constraint "t01p_en_class_tenant_fk"           | INSERT enrollments.class_id = classe de B
+ C06b    | f        | 0 | 23503    | t01p_en_student_tenant_fk | insert or update on table "enrollments" violates foreign key constraint "t01p_en_student_tenant_fk"         | INSERT enrollments.student_id = élève de A sous school_id = B
+ C06c    | f        | 0 | 23503    | t01p_en_year_tenant_fk    | insert or update on table "enrollments" violates foreign key constraint "t01p_en_year_tenant_fk"            | INSERT enrollments.academic_year_id = année de B (classe NULL)
+ C06n    | t        | 1 | 00000    |                           |                                                                                                             | INSERT enrollments cohérente sans classe (class_id NULL) — doit rester acceptée
+ C06u    | f        | 0 | 23503    | t01p_en_class_tenant_fk   | insert or update on table "enrollments" violates foreign key constraint "t01p_en_class_tenant_fk"           | UPDATE enrollments SET class_id = classe de B
+ C06x    | f        | 0 | 23503    | t01p_en_class_tenant_fk   | insert or update on table "enrollments" violates foreign key constraint "t01p_en_class_tenant_fk"           | UPSERT enrollments ON CONFLICT (student_id, academic_year_id) DO UPDATE SET class_id = classe de B
+ C07     | t        | 1 | 00000    |                           |                                                                                                             | INFO H4 : classes.academic_year_id = année de B
+(16 rows)
+
+CREATE TABLE
+INSERT 0 16
+expect= fk  mismatches= 0
 ROLLBACK
+
+## Ownership : un index homonyme de préfixe t01p_ SANS marqueur doit survivre au rollback
+## Rollback du prototype
+BEGIN
+SET
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/feasibility_composite_fk_prototype.rollback.sql:37: NOTICE:  supprimé : contrainte enrollments.t01p_en_class_tenant_fk
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/feasibility_composite_fk_prototype.rollback.sql:37: NOTICE:  supprimé : contrainte enrollments.t01p_en_student_tenant_fk
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/feasibility_composite_fk_prototype.rollback.sql:37: NOTICE:  supprimé : contrainte enrollments.t01p_en_year_tenant_fk
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/feasibility_composite_fk_prototype.rollback.sql:37: NOTICE:  supprimé : contrainte teacher_assignments.t01p_ta_class_tenant_fk
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/feasibility_composite_fk_prototype.rollback.sql:37: NOTICE:  supprimé : contrainte teacher_assignments.t01p_ta_subject_tenant_fk
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/feasibility_composite_fk_prototype.rollback.sql:37: NOTICE:  supprimé : contrainte teacher_assignments.t01p_ta_teacher_tenant_fk
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/feasibility_composite_fk_prototype.rollback.sql:37: NOTICE:  supprimé : contrainte teacher_assignments.t01p_ta_year_tenant_fk
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/feasibility_composite_fk_prototype.rollback.sql:37: NOTICE:  supprimé : index 61814
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/feasibility_composite_fk_prototype.rollback.sql:37: NOTICE:  supprimé : index 61812
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/feasibility_composite_fk_prototype.rollback.sql:37: NOTICE:  supprimé : index 61813
+DO
+COMMIT
+## Objets t01p_ restants après rollback (attendu : seul t01p_unmarked_probe_idx)
+ kind  |          name           
+-------+-------------------------
+ index | t01p_unmarked_probe_idx
+(1 row)
+
+## Reproduction après rollback — attendu : baseline
+INSERT 0 16
+expect= baseline  mismatches= 0
+ROLLBACK
+## Garde locale : exécution refusée sur la base 'postgres' (attendu : T01_GUARD, code 3)
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/feasibility_composite_fk_prototype.sql:16: ERROR:  T01_GUARD : refus, base non jetable (somafrik_tenant01_*) ou serveur non local.
+exit=3

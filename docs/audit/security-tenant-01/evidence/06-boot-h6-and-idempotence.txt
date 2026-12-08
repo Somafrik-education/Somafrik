@@ -1,0 +1,13 @@
+# Boots repository.init() — preuve H6 (témoin seedé) et idempotence (base vide)
+# PostgreSQL : 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
+# Backend : inchangé depuis develop@1d3429d93b5fd3245e33c3e02628b14d50e37c26 ; scripts d'audit : docs/audit/security-tenant-01 (arbre de travail)
+# Bases jetables locales, suffixe 37922b53 (supprimées en fin d'exécution)
+
+## Base vide (SOMAFRIK_SKIP_DEMO_SEED=true)
+boot 1 : BOOT_OK
+boot 2 : BOOT_OK
+
+## Base seedée démo, SANS aucune contrainte ajoutée (témoin H6)
+boot 1 (seed) : BOOT_OK
+boot 2 (seed) : BOOT_FAIL CANONICAL_SCHOOL_COURSE_AMBIGUOUS Plusieurs school_courses actifs ou collision classe+matière — aucun choix silencieux.
+boot 3 (sans seed) : BOOT_FAIL CANONICAL_SCHOOL_COURSE_AMBIGUOUS Plusieurs school_courses actifs ou collision classe+matière — aucun choix silencieux.
