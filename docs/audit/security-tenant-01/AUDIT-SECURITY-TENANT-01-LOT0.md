@@ -8,7 +8,7 @@
 | Préproduction | Précontrôle autorisé (GO CTO du 2026-12-08), **non exécuté** : compte lecture seule non disponible (§ 10) |
 | Production | **NO-GO**, ni lue ni modifiée |
 | Modification métier | **Aucune** : code, schéma et migrations inchangés. La PR ajoute de la documentation et des scripts d'audit gardés. |
-| Statut | **DRAFT / HOLD — NO MERGE** (révision 2 : complément demandé par le CTO) |
+| Statut | **DRAFT / HOLD — NO MERGE** (révision 3 : corrections ciblées demandées par le CTO le 2026-12-08 18:59 UTC) |
 
 ## 0. Décisions CTO prises en compte (#1178, 2026-12-08 18:09 UTC)
 
@@ -19,6 +19,17 @@
 | 3 | LOT 1 : migration, versionnement, preflight, rollback et tests sur bases jetables. **Pas d'activation automatique au boot pour les environnements existants.** Verrous mesurés isolément. Timeouts, concurrence, rollback, homonymes, ownership. Aucune FK métier activée au LOT 1 sans GO. | Verrous re-mesurés (§ 7). Principes de conception (§ 9). La PR LOT 1 sera séparée, après validation du LOT 0. |
 | 4 | H2 : correctif séparé **obligatoire avant activation des FK**. H1 : issue séparée, vérifier si le chemin est encore utilisé. H6 : dette distincte, preuves boot témoin et boot vide. | § 11 (H1 : code mort ; H2 : mécanisme précisé ; H6 : preuves 06/07) |
 | 5 | Complément #1211 : formulation des verrous, précontrôle = gate obligatoire, limites du script, garde locale, preuves reproductibles boot/rollback, SQLSTATE 23503, distinction constat API / garantie. | Ensemble du document, scripts et `run_lot0_evidence.sh` |
+
+**Revue CTO de la révision 2 (18:59 UTC) → révision 3**
+
+| # | Correction demandée | Traitement |
+|---|---|---|
+| R1 | Précontrôle : refuser une visibilité partielle RLS, fixer `search_path` et le schéma attendu, vérifier l'identité préprod au-delà du nom de base, ne publier ni rôles, ni propriétaires, ni commentaires non anonymisés | `row_security = off` (échec si une politique filtrerait) ; `search_path = pg_catalog, <expected_schema>, pg_temp` et présence des 8 tables dans le schéma ; identité **en deux temps** par empreinte ; rôles, propriétaires et commentaires remplacés par des booléens (§ 8) |
+| R2 | Commentaire `AccessExclusiveLock` obsolète dans le prototype | Corrigé (`ShareRowExclusiveLock` enfant et parent, `ShareLock` pour l'index) |
+| R3 | Runner : aucun échec masqué, assertions BOOT_OK/FAIL attendues, `row_count > 0`, nom de FK attendu, synchronisation sur verrou acquis, nettoyage des seuls objets créés, exclusion tunnel/proxy et `PGHOSTADDR`/`PGSERVICE` | Runner réécrit (§ 2) |
+| R4 | Description de la PR à mettre à jour (H1 code mort, nombre de fichiers) | Faite |
+| R5 | Préprod : ne pas créer de rôle ni extraire `DATABASE_URL` ; demander un rôle dédié ou une exécution supervisée | § 10 |
+| R6 | LOT 1 : PR Draft distincte, dépendance explicite à #1211, pas de merge ; le gate reste obligatoire avant application | PR LOT 1 séparée |
 
 ## 1. Synthèse
 
@@ -38,15 +49,18 @@ Toutes les preuves locales se rejouent en une commande :
 PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=… bash docs/audit/security-tenant-01/run_lot0_evidence.sh
 ```
 
-- **Gardes du script :** refus si `PGHOST` n'est pas loopback, si `NODE_ENV=production` ou si `RENDER` est défini.
-- **Bases jetables :** créées avec un suffixe aléatoire, puis supprimées via `trap EXIT`.
+- **Gardes locales :** refus si `PGHOST` n'est pas loopback, si `PGHOSTADDR` est contradictoire, si `PGSERVICE` ou `PGSERVICEFILE` est défini, si `NODE_ENV=production` ou si `RENDER` est défini. **Anti-tunnel :** le backend PostgreSQL joint doit être un processus enfant du postmaster local (`/proc/<pid>/status` comparé à `data_directory/postmaster.pid`). Les quatre refus d'environnement ont été testés.
+- **Aucun échec masqué :** `set -euo pipefail`, plus aucun `|| true` sur les boots ni sur le test Node. Chaque boot est comparé à son résultat attendu (`BOOT_OK` ou `BOOT_FAIL <code>`), et le test `audit10` doit sortir en 0 avec `# fail 0` et `# skipped 0`. Un écart arrête le runner en `T01_RUNNER ÉCHEC`.
+- **Assertions de la reproduction :** un cas attendu accepté doit avoir écrit au moins une ligne (`row_count > 0`) ; un cas attendu rejeté doit porter `23503` **et** le nom de FK attendu.
+- **Concurrence :** les scénarios L6 à L8 sont synchronisés sur `pg_locks`, sans `sleep`. S1 prend son verrou, puis attend un verrou consultatif détenu par le runner. S2 ne s'exécute qu'une fois S1 observé détenteur du verrou attendu et en attente.
+- **Nettoyage :** seuls les bases et le rôle créés par ce run sont supprimés (`trap EXIT`).
 - **Durée observée :** environ 60 s.
 
 | Fichier | Rôle | Garde |
 |---|---|---|
 | `repro_cross_tenant_writes.sql` | 16 cas, chacun dans un sous-bloc annulé ; SQLSTATE et contrainte capturés ; assertion `-v expect=baseline\|fk` | base `somafrik_tenant01_*` et serveur loopback, sinon `T01_GUARD` (code 3) |
 | `feasibility_composite_fk_prototype.sql` / `.rollback.sql` | Prototype et retour arrière par marqueur de propriété | idem |
-| `preflight_cross_tenant_readonly.sql` | Gate en lecture seule (§ 8) | `expected_db`, compte sans droit d'écriture |
+| `preflight_cross_tenant_readonly.sql` | Gate en lecture seule (§ 8) | `expected_db`, `expected_schema`, empreinte en deux temps, compte sans droit d'écriture, `row_security = off` |
 | `tools/boot-init.js` | `repository.init()` sur base jetable | loopback, `somafrik_tenant01_*`, hors production |
 
 | Preuve | Contenu |
@@ -55,8 +69,8 @@ PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=… bash docs/audit/security-tenant-
 | [01](evidence/01-repro-baseline-develop.txt) | Reproduction sur `develop` (`expect=baseline`, 0 écart) |
 | [02](evidence/02-repro-with-composite-fk-prototype.txt) | Prototype → reproduction (`expect=fk`, 0 écart) → ownership → rollback → reproduction (`expect=baseline`) → refus de la garde |
 | [03](evidence/03-catalog-inventory.txt) | Inventaire `pg_constraint`, `pg_indexes`, `pg_trigger` après `init()` |
-| [04](evidence/04-preflight-local-go-stop.txt) | Précontrôle : refus superuser, refus `expected_db`, **STOP** sur anomalie injectée, **GO** sur base saine |
-| [05](evidence/05-lock-modes.txt) | Verrous mesurés isolément (L1–L5) et en concurrence (L6–L8) |
+| [04](evidence/04-preflight-local-go-stop.txt) | Précontrôle : refus superuser, `expected_db`, `expected_schema`, arrêt « identify », refus d'empreinte, **échec RLS**, **STOP** sur anomalie injectée, **GO** sur base saine |
+| [05](evidence/05-lock-modes.txt) | Verrous mesurés isolément (L1–L5, modes attendus vérifiés) et en concurrence (L6–L8, synchronisés sur `pg_locks`) |
 | [06](evidence/06-boot-h6-and-idempotence.txt) | Boot vide × 2 ; boot témoin seedé (H6) |
 | [07](evidence/07-boot-prototype-rollback-empty-db.txt) | Base vide : prototype → boot × 2 → rollback → boot |
 
@@ -178,7 +192,7 @@ Une FK `(school_id, subject_id) → subjects (school_id, id)` ne casse donc aucu
 | L4 | `VALIDATE CONSTRAINT` (FK déjà commitée) | `ShareUpdateExclusiveLock` | `RowShareLock` | Lectures et écritures **non bloquées** |
 | L5 | `ADD … NOT VALID` + `VALIDATE` dans la même transaction | `ShareRowExclusiveLock` + `ShareUpdateExclusiveLock` | `ShareRowExclusiveLock` + `RowShareLock` | Les verrous de L2 restent détenus pendant le scan |
 
-| # | Scénario concurrent (`lock_timeout = 1s` côté session 2) | Résultat |
+| # | Scénario concurrent (`lock_timeout = 1s` côté session 2 ; S2 lancée seulement quand S1 détient le verrou, vérifié dans `pg_locks`) | Résultat |
 |---|---|---|
 | L6 | S1 : `ADD … NOT VALID` non commité (4 s) | S2 `INSERT teacher_assignments` → **lock timeout** ; S2 `UPDATE subjects` (parent) → **lock timeout** ; S2 `SELECT` sur les deux tables → OK |
 | L7 | S1 : `VALIDATE` non commité (4 s) | S2 `INSERT teacher_assignments` → **OK** |
@@ -202,13 +216,15 @@ Le précontrôle est un **gate bloquant** : aucune contrainte ne s'applique sur 
 
 | Garantie | Mise en œuvre | Testé ([evidence/04](evidence/04-preflight-local-go-stop.txt)) |
 |---|---|---|
-| Arrêt sur erreur | `\set ON_ERROR_STOP on` | oui |
+| Arrêt sur erreur | `\set ON_ERROR_STOP on` ; tout refus lève une exception (code 3) | oui |
 | Lecture seule | `BEGIN … REPEATABLE READ READ ONLY` ; aucun objet créé (pas même `TEMP`, interdit en `READ ONLY`) | oui |
 | Timeouts | `statement_timeout` 60 s, `lock_timeout` 2 s, `idle_in_transaction_session_timeout` 120 s | — |
-| Identité d'environnement | `-v expected_db` obligatoire et égal à `current_database()` ; affiche base, rôle, version, `in_recovery`, horodatage | refus si absent ou différent |
+| Visibilité complète (RLS) | `SET LOCAL row_security = off` : PostgreSQL **échoue** si une politique filtrerait les lignes, au lieu de renvoyer des comptages partiels ; état RLS par table (booléens) | échec sur politique filtrante injectée |
+| Schéma | `-v expected_schema` (défaut `public`) ; `search_path = pg_catalog, <schéma>, pg_temp` ; les 8 tables doivent être dans ce schéma | refus sur schéma erroné |
+| Identité d'environnement | `-v expected_db` égal à `current_database()`, **plus** une empreinte en deux temps. Étape 1 (`expected_fingerprint=identify`) : affiche nom de base, version majeure, `in_recovery`, nombre d'établissements, date du premier établissement et empreinte (hachage de hachages d'identifiants), puis **s'arrête avant tout comptage**. L'opérateur et le CTO confirment ces signaux par un canal indépendant (par exemple le nombre d'établissements dans le Superadmin préprod). Étape 2 : `expected_fingerprint=<empreinte confirmée>`, avec refus si elle diffère. | arrêt identify ; refus d'empreinte d'une autre base |
 | Compte lecture seule | refus si `rolsuper`, `rolbypassrls`, ou droit `INSERT/UPDATE/DELETE/TRUNCATE` sur l'une des 8 tables | refus superuser ; GO avec rôle `SELECT` seul |
-| Données | comptages agrégés uniquement ; aucun identifiant, nom, hôte, URL ni secret | — |
-| Contenu | NULL, **orphelins**, inter-établissements, FK simples non validées, triggers RI désactivés, INFO H3/H4/`class_id NULL` ; **définitions exactes** (`pg_get_constraintdef`, `pg_get_indexdef`, validité, propriétaire, commentaire, `confmatchtype`/`confupdtype`/`confdeltype`) ; **noms réservés LOT 1** (homonymes) ; volumes | STOP sur 1 inscription inter-établissements injectée ; GO sur base saine |
+| Anonymisation | comptages agrégés et définitions de schéma ; **aucun** nom de rôle ni de propriétaire, **aucun** contenu de commentaire (booléens `has_comment` et `t01_marker`), aucun identifiant de ligne, aucun hôte, aucune URL, aucun secret | revue de la sortie (04) |
+| Contenu | NULL, **orphelins**, inter-établissements, FK simples non validées, triggers RI désactivés, INFO H3/H4/`class_id NULL` ; **définitions exactes** (`pg_get_constraintdef`, `pg_get_indexdef`, validité, `confmatchtype`/`confupdtype`/`confdeltype`) ; **noms réservés LOT 1** (homonymes) ; volumes | STOP sur 1 inscription inter-établissements injectée ; GO sur base saine |
 
 **Limites du script :**
 1. Photographie à l'instant T : une écriture postérieure peut créer un écart. Il faut rejouer le gate juste avant l'application, dans la même fenêtre.
@@ -217,6 +233,8 @@ Le précontrôle est un **gate bloquant** : aucune contrainte ne s'applique sur 
 4. Périmètre limité à `teacher_assignments`, `enrollments` et à leurs parents directs (H5 exclu).
 5. Les compteurs INFO ne bloquent pas le gate LOT 2/3 mais doivent être reportés (H3, H4).
 6. La liste des noms réservés suppose les noms LOT 1 proposés au § 9 ; elle sera mise à jour si la conception change.
+7. L'empreinte lie l'étape 2 à la base observée à l'étape 1. Elle ne prouve pas à elle seule qu'il s'agit de la préproduction : c'est la confirmation indépendante des signaux de l'étape 1 qui l'établit.
+8. Le contrôle RLS échoue au premier tableau filtré ; il ne liste pas les autres.
 
 ## 9. Conception LOT 1 (principes ; PR séparée après validation du LOT 0)
 
@@ -271,7 +289,9 @@ Le GO CTO impose un **compte lecture seule**. Or aucun compte de ce type n'est d
 
 **Pour débloquer, deux options (décision CTO / exploitant) :**
 - **(a)** L'exploitant crée ou fournit un rôle `SELECT` seul et transmet la connexion par un canal sécurisé, jamais dans GitHub.
-- **(b)** L'exploitant exécute lui-même `preflight_cross_tenant_readonly.sql` avec `-v expected_db=<base préprod>` et publie la sortie. Elle est anonyme par construction.
+- **(b)** Exécution supervisée : l'exploitant lance lui-même `preflight_cross_tenant_readonly.sql`, d'abord avec `-v expected_db=<base préprod> -v expected_fingerprint=identify`, puis, après confirmation des signaux, avec l'empreinte confirmée. Il publie ensuite les deux sorties, anonymes par construction.
+
+Conformément à la décision CTO, **je ne crée aucun rôle et je n'extrais pas `DATABASE_URL`**. La conception locale du LOT 1 avance sans attendre cet accès, mais le gate reste obligatoire avant toute application.
 
 Le script refusera de s'exécuter si le compte peut écrire.
 
@@ -310,9 +330,9 @@ Le script refusera de s'exécuter si le compte peut écrire.
 
 ## 14. Décisions et actions attendues
 
-1. **Préprod :** fournir un compte lecture seule (option a) ou exécuter le script côté exploitant (option b).
-2. Validation du LOT 0 (révision 2) avant l'ouverture de la PR Draft de conception LOT 1.
-3. Suivi des issues séparées H1, H2 et H6 (ouvertes avec cette révision), et des audits H3, H4, H5 à planifier.
+1. **Préprod :** l'exploitant fournit un rôle dédié en lecture seule par canal sécurisé (option a), ou procède à une exécution supervisée en deux temps (option b).
+2. Validation documentaire du LOT 0 (révision 3). La conception LOT 1 avance en parallèle dans une PR Draft distincte qui dépend de #1211, sans activation ni déploiement (GO CTO du 18:59).
+3. Suivi des issues séparées [#1212](https://github.com/Somafrik-education/Somafrik/issues/1212) (H1), [#1213](https://github.com/Somafrik-education/Somafrik/issues/1213) (H2, prérequis d'activation) et [#1214](https://github.com/Somafrik-education/Somafrik/issues/1214) (H6), et des audits H3, H4 et H5 à planifier.
 
 ---
 

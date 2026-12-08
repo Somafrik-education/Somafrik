@@ -1,7 +1,7 @@
 # Inventaire catalogue après repository.init() (base vide, sans seed, après rollback du prototype)
 # PostgreSQL : 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
 # Backend : inchangé depuis develop@1d3429d93b5fd3245e33c3e02628b14d50e37c26 ; scripts d'audit : docs/audit/security-tenant-01 (arbre de travail)
-# Bases jetables locales, suffixe 37922b53 (supprimées en fin d'exécution)
+# Bases jetables locales, suffixe 60440f0a (supprimées en fin d'exécution)
 
          tbl         |                   conname                   | contype | convalidated |                                                                                                               def                                                                                                               
 ---------------------+---------------------------------------------+---------+--------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------

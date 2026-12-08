@@ -4,12 +4,23 @@
 -- AUTORISATION : préproduction uniquement, sur GO CTO (#1178, 2026-12-08). Production : NO-GO sans autorisation spécifique.
 --
 -- Garanties du script :
---   * ON_ERROR_STOP ; transaction READ ONLY ; statement_timeout, lock_timeout, idle_in_transaction_session_timeout ;
---   * identité d'environnement vérifiée : -v expected_db=<nom> doit être égal à current_database() ;
+--   * ON_ERROR_STOP ; transaction REPEATABLE READ READ ONLY ; aucun objet créé ;
+--     statement_timeout, lock_timeout, idle_in_transaction_session_timeout ;
+--   * search_path fixé (pg_catalog, <expected_schema>, pg_temp en dernier) ; les 8 tables doivent exister
+--     dans <expected_schema> (défaut : public) ;
+--   * row_security = off : si une politique RLS filtrerait les lignes visibles par ce compte, PostgreSQL lève une
+--     erreur au lieu de renvoyer une visibilité partielle (comptages faussement nuls) ;
+--   * identité d'environnement en DEUX TEMPS, au-delà du nom de base :
+--       1) -v expected_fingerprint=identify : affiche les signaux d'identité (nom de base, version majeure,
+--          nombre d'établissements, date du premier établissement, empreinte) puis s'arrête AVANT tout comptage ;
+--          l'opérateur et le CTO confirment ces signaux par un canal indépendant (ex. nombre d'établissements
+--          visible dans le Superadmin de https://preprod.somafrik.app) ;
+--       2) -v expected_fingerprint=<empreinte confirmée> : exécution du gate ; refus si l'empreinte diffère ;
 --   * refus si le compte est superuser, bypassrls, ou possède un droit INSERT / UPDATE / DELETE / TRUNCATE
 --     sur l'une des tables auditées (exigence « compte lecture seule ») ;
---   * sorties : comptages agrégés et définitions de schéma uniquement. Aucun identifiant de ligne,
---     aucun nom, aucune donnée personnelle. Le script n'affiche ni hôte, ni URL, ni mot de passe.
+--   * sorties anonymisées : comptages agrégés et définitions de schéma uniquement ; aucun identifiant de ligne,
+--     aucun nom de rôle, de propriétaire ni contenu de commentaire (seulement des booléens), aucun hôte,
+--     aucune URL, aucun secret.
 --
 -- Limites (à lire avant d'interpréter un GO) :
 --   * photographie à l'instant T : une écriture postérieure peut créer un écart ; le gate doit être
@@ -18,12 +29,15 @@
 --     aucun verrou de table (pas de LOCK) et ne bloquent donc pas l'application ;
 --   * les orphelins ne peuvent exister que si une FK simple a été désactivée ou contournée
 --     (session_replication_role = replica, triggers RI désactivés) : leur comptage le détecte ;
+--   * l'empreinte lie l'étape 2 à la base vue à l'étape 1 ; elle ne prouve pas seule qu'il s'agit de la
+--     préproduction : c'est la confirmation indépendante de l'étape 1 qui le fait ;
 --   * le script ne vérifie que teacher_assignments, enrollments et leurs parents directs (H5 hors périmètre) ;
 --   * les compteurs INFO (H3, H4, class_id NULL) ne bloquent pas le gate LOT 2/3 mais doivent être reportés.
 --
 -- Usage (le mot de passe vient de PGPASSWORD / .pgpass, jamais de la ligne de commande ni des logs) :
---   psql "host=<hôte> dbname=<base> user=<compte_lecture_seule> sslmode=require" -X \
---        -v ON_ERROR_STOP=1 -v expected_db=<base> -f preflight_cross_tenant_readonly.sql
+--   psql "host=<hôte> dbname=<base> user=<compte_lecture_seule> sslmode=require" -X -v ON_ERROR_STOP=1 \
+--        -v expected_db=<base> [-v expected_schema=public] -v expected_fingerprint=identify -f preflight_cross_tenant_readonly.sql
+--   puis la même commande avec -v expected_fingerprint=<empreinte confirmée>.
 \set ON_ERROR_STOP on
 \pset pager off
 \set QUIET on
@@ -33,26 +47,38 @@
   \echo 'T01_PREFLIGHT : -v expected_db=<nom de la base> est obligatoire.'
   DO $e$ BEGIN RAISE EXCEPTION 'T01_PREFLIGHT : expected_db manquant.'; END $e$;
 \endif
+\if :{?expected_fingerprint}
+\else
+  \echo 'T01_PREFLIGHT : -v expected_fingerprint=identify (étape 1) ou =<empreinte> (étape 2) est obligatoire.'
+  DO $e$ BEGIN RAISE EXCEPTION 'T01_PREFLIGHT : expected_fingerprint manquant.'; END $e$;
+\endif
+\if :{?expected_schema}
+\else
+  \set expected_schema public
+\endif
 
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL statement_timeout = '60s';
 SET LOCAL lock_timeout = '2s';
 SET LOCAL idle_in_transaction_session_timeout = '120s';
 SET LOCAL application_name = 'security-tenant-01-preflight';
+SET LOCAL row_security = off;
+SELECT set_config('search_path', format('pg_catalog, %I, pg_temp', :'expected_schema'), true) AS search_path_set \gset
 \set QUIET off
 
--- 1. Identité d'environnement et compte.
-SELECT current_database()                                   AS database,
-       current_user                                         AS role,
-       current_setting('server_version')                    AS server_version,
-       pg_is_in_recovery()                                  AS in_recovery,
-       current_setting('transaction_read_only')             AS tx_read_only,
-       now()                                                AS snapshot_at;
-
-SELECT (current_database() = :'expected_db') AS env_ok \gset
+-- 1. Identité d'environnement, schéma et compte.
+SELECT current_database() = :'expected_db' AS env_ok,
+       (SELECT count(*) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = :'expected_schema' AND c.relkind IN ('r', 'p')
+           AND c.relname IN ('teacher_assignments', 'enrollments', 'classes', 'subjects', 'teachers', 'students', 'academic_years', 'schools')) = 8
+         AS schema_ok \gset
 \if :env_ok
 \else
   DO $e$ BEGIN RAISE EXCEPTION 'T01_PREFLIGHT : base courante différente de expected_db. STOP.'; END $e$;
+\endif
+\if :schema_ok
+\else
+  DO $e$ BEGIN RAISE EXCEPTION 'T01_PREFLIGHT : les 8 tables attendues ne sont pas toutes dans expected_schema. STOP.'; END $e$;
 \endif
 
 SELECT NOT (r.rolsuper OR r.rolbypassrls)
@@ -60,8 +86,7 @@ SELECT NOT (r.rolsuper OR r.rolbypassrls)
          SELECT 1
            FROM unnest(ARRAY['teacher_assignments', 'enrollments', 'classes', 'subjects', 'teachers', 'students', 'academic_years', 'schools']) AS t(name)
           CROSS JOIN unnest(ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) AS p(priv)
-          WHERE to_regclass(t.name) IS NOT NULL
-            AND has_table_privilege(current_user, t.name, p.priv))
+          WHERE has_table_privilege(current_user, format('%I.%I', :'expected_schema', t.name), p.priv))
        AS role_read_only
   FROM pg_roles r WHERE r.rolname = current_user \gset
 \echo 'role_read_only =' :role_read_only
@@ -69,6 +94,42 @@ SELECT NOT (r.rolsuper OR r.rolbypassrls)
 \else
   DO $e$ BEGIN RAISE EXCEPTION 'T01_PREFLIGHT : le compte n''est pas en lecture seule (superuser, bypassrls ou droit d''écriture). STOP.'; END $e$;
 \endif
+
+-- Signaux d'identité (anonymes). L'empreinte agrège des hachages, jamais de code en clair.
+SELECT current_database()                                         AS database,
+       current_setting('server_version_num')::int / 10000         AS server_major,
+       pg_is_in_recovery()                                        AS in_recovery,
+       current_setting('transaction_read_only')                   AS tx_read_only,
+       current_setting('row_security')                            AS row_security,
+       (SELECT count(*) FROM schools)                             AS schools_count,
+       (SELECT min(created_at)::date FROM schools)                AS first_school_created_on,
+       md5(concat_ws('|', current_database(),
+                     current_setting('server_version_num')::int / 10000,
+                     (SELECT count(*) FROM schools),
+                     (SELECT min(created_at)::date FROM schools),
+                     (SELECT string_agg(md5(id::text), ',' ORDER BY id) FROM schools)))
+                                                                  AS fingerprint,
+       now()                                                      AS snapshot_at
+\gset id_
+\echo 'IDENTITÉ : database=' :id_database ' server_major=' :id_server_major ' in_recovery=' :id_in_recovery ' tx_read_only=' :id_tx_read_only ' row_security=' :id_row_security
+\echo 'IDENTITÉ : schools_count=' :id_schools_count ' first_school_created_on=' :id_first_school_created_on ' snapshot_at=' :id_snapshot_at
+\echo 'IDENTITÉ : fingerprint=' :id_fingerprint
+SELECT (:'expected_fingerprint' = 'identify') AS identify_only, (:'expected_fingerprint' = :'id_fingerprint') AS fingerprint_ok \gset
+\if :identify_only
+  DO $e$ BEGIN RAISE EXCEPTION 'T01_PREFLIGHT : étape 1 (identify) terminée — confirmer les signaux d''identité par un canal indépendant, puis relancer avec -v expected_fingerprint=<empreinte>. Aucun comptage exécuté.'; END $e$;
+\endif
+\if :fingerprint_ok
+\else
+  DO $e$ BEGIN RAISE EXCEPTION 'T01_PREFLIGHT : empreinte différente de expected_fingerprint (mauvaise base ou données modifiées depuis l''étape 1). STOP.'; END $e$;
+\endif
+
+-- RLS : état par table (booléens). row_security = off ferait échouer toute lecture filtrée par une politique.
+SELECT c.relname AS table_name, c.relrowsecurity AS rls_enabled, c.relforcerowsecurity AS rls_forced,
+       (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid) AS policies
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = :'expected_schema'
+   AND c.relname IN ('teacher_assignments', 'enrollments', 'classes', 'subjects', 'teachers', 'students', 'academic_years', 'schools')
+ ORDER BY 1;
 
 -- 2. Comptages agrégés. kind = BLOQUANT (gate LOT 2/3) ou INFO (à reporter, non bloquant).
 -- Aucun objet n'est créé (READ ONLY interdit CREATE, y compris TEMP) : la même CTE est évaluée
@@ -136,10 +197,10 @@ SELECT kind, check_id, rows FROM t01_checks ORDER BY kind, check_id;
 -- 3. Définitions exactes des objets (schéma seulement).
 SELECT c.conrelid::regclass::text AS table_name, c.conname, c.contype, c.convalidated, c.condeferrable, c.condeferred,
        c.confmatchtype, c.confupdtype, c.confdeltype,
-       pg_get_userbyid(t.relowner) AS table_owner,
-       obj_description(c.oid, 'pg_constraint') AS comment,
+       obj_description(c.oid, 'pg_constraint') IS NOT NULL AS has_comment,
+       COALESCE(obj_description(c.oid, 'pg_constraint') LIKE 'security-tenant-01:%', FALSE) AS t01_marker,
        pg_get_constraintdef(c.oid) AS definition
-  FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid
+  FROM pg_constraint c
  WHERE c.conrelid IN ('teacher_assignments'::regclass, 'enrollments'::regclass, 'classes'::regclass, 'subjects'::regclass,
                       'teachers'::regclass, 'students'::regclass, 'academic_years'::regclass)
    AND c.contype IN ('p', 'u', 'f', 'x')
@@ -147,8 +208,8 @@ SELECT c.conrelid::regclass::text AS table_name, c.conname, c.contype, c.convali
 
 SELECT i.indrelid::regclass::text AS table_name, ic.relname AS index_name, i.indisunique, i.indisprimary,
        i.indisvalid, i.indisready, i.indislive,
-       pg_get_userbyid(ic.relowner) AS index_owner,
-       obj_description(i.indexrelid, 'pg_class') AS comment,
+       obj_description(i.indexrelid, 'pg_class') IS NOT NULL AS has_comment,
+       COALESCE(obj_description(i.indexrelid, 'pg_class') LIKE 'security-tenant-01:%', FALSE) AS t01_marker,
        pg_get_indexdef(i.indexrelid) AS definition
   FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid
  WHERE i.indrelid IN ('teacher_assignments'::regclass, 'enrollments'::regclass, 'classes'::regclass, 'subjects'::regclass,
@@ -164,7 +225,7 @@ SELECT tgrelid::regclass::text AS table_name, tgname, tgenabled, pg_get_triggerd
 
 -- 4. Homonymes : noms réservés pour la conception LOT 1 (tout objet existant portant ce nom doit être analysé).
 SELECT n.name AS reserved_name,
-       (SELECT string_agg(format('%s.%s (relkind=%s)', ns.nspname, cl.relname, cl.relkind), ', ')
+       (SELECT string_agg(format('relkind=%s, même schéma=%s', cl.relkind, ns.nspname = :'expected_schema'), '; ')
           FROM pg_class cl JOIN pg_namespace ns ON ns.oid = cl.relnamespace WHERE cl.relname = n.name) AS existing_relation,
        (SELECT string_agg(format('%s : %s', co.conrelid::regclass, pg_get_constraintdef(co.oid)), ', ')
           FROM pg_constraint co WHERE co.conname = n.name) AS existing_constraint

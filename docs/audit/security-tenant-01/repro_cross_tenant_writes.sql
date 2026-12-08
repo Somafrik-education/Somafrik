@@ -140,18 +140,34 @@ SELECT case_id, accepted, row_count AS n, sqlstate, constraint_name, message, de
   FROM t01_results ORDER BY ord;
 
 -- Assertion optionnelle de l'état attendu (échec = code de sortie non nul).
-CREATE TEMP TABLE t01_expect (case_id TEXT PRIMARY KEY, baseline TEXT, fk TEXT) ON COMMIT DROP;
+-- Un cas attendu accepté doit avoir écrit au moins une ligne (row_count > 0) ; un cas attendu rejeté en 23503
+-- doit nommer la contrainte composite attendue.
+CREATE TEMP TABLE t01_expect (case_id TEXT PRIMARY KEY, baseline TEXT, fk TEXT, fk_constraint TEXT) ON COMMIT DROP;
 INSERT INTO t01_expect VALUES
-  ('TA-OK', '00000', '00000'), ('EN-OK', '00000', '00000'), ('C06n', '00000', '00000'),
-  ('C03a',  '00000', '23503'), ('C03b',  '00000', '23503'), ('C03c', '00000', '23503'),
-  ('C03d',  '00000', '23503'), ('C03u',  '00000', '23503'),
-  ('C06',   '00000', '23503'), ('C06b',  '00000', '23503'), ('C06c', '00000', '23503'),
-  ('C06u',  '00000', '23503'), ('C06x',  '00000', '23503'),
-  ('C03e',  '00000', '00000'), ('C07',   '00000', '00000'),
-  ('C03x',  '42P10', '42P10');
+  ('TA-OK', '00000', '00000', NULL), ('EN-OK', '00000', '00000', NULL), ('C06n', '00000', '00000', NULL),
+  ('C03a',  '00000', '23503', 't01p_ta_class_tenant_fk'),
+  ('C03b',  '00000', '23503', 't01p_ta_subject_tenant_fk'),
+  ('C03c',  '00000', '23503', 't01p_ta_teacher_tenant_fk'),
+  ('C03d',  '00000', '23503', 't01p_ta_year_tenant_fk'),
+  ('C03u',  '00000', '23503', 't01p_ta_class_tenant_fk'),
+  ('C06',   '00000', '23503', 't01p_en_class_tenant_fk'),
+  ('C06b',  '00000', '23503', 't01p_en_student_tenant_fk'),
+  ('C06c',  '00000', '23503', 't01p_en_year_tenant_fk'),
+  ('C06u',  '00000', '23503', 't01p_en_class_tenant_fk'),
+  ('C06x',  '00000', '23503', 't01p_en_class_tenant_fk'),
+  ('C03e',  '00000', '00000', NULL), ('C07', '00000', '00000', NULL),
+  ('C03x',  '42P10', '42P10', NULL);
 SELECT :'expect' AS expect_mode,
-       COUNT(*) FILTER (WHERE r.sqlstate IS DISTINCT FROM CASE :'expect' WHEN 'baseline' THEN e.baseline WHEN 'fk' THEN e.fk END) AS mismatches
-  FROM t01_expect e LEFT JOIN t01_results r USING (case_id) \gset
+       COUNT(*) FILTER (WHERE
+             r.case_id IS NULL
+          OR r.sqlstate IS DISTINCT FROM x.state
+          OR (x.state = '00000' AND COALESCE(r.row_count, 0) <= 0)
+          OR (x.state = '23503' AND r.constraint_name IS DISTINCT FROM x.con)) AS mismatches
+  FROM (SELECT case_id,
+               CASE :'expect' WHEN 'baseline' THEN baseline WHEN 'fk' THEN fk END AS state,
+               CASE :'expect' WHEN 'fk' THEN fk_constraint END AS con
+          FROM t01_expect) x
+  LEFT JOIN t01_results r USING (case_id) \gset
 \echo 'expect=' :expect_mode ' mismatches=' :mismatches
 SELECT (:'expect_mode' = 'none' OR :mismatches = 0) AS t01_expect_ok \gset
 \if :t01_expect_ok

@@ -1,22 +1,40 @@
 #!/usr/bin/env bash
 # SECURITY-TENANT-01 / LOT 0 — Rejeu reproductible de toutes les preuves locales.
 #
-# PORTÉE : instance PostgreSQL LOCALE (loopback) uniquement. Toutes les bases sont créées avec un suffixe
-# aléatoire (somafrik_tenant01_*), puis supprimées en fin d'exécution. Aucune base préexistante n'est touchée.
-# PRÉREQUIS : psql 16, Node 22, `npm ci` dans backend/, compte superuser LOCAL via PGUSER / PGPASSWORD.
-# USAGE     : PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=… bash run_lot0_evidence.sh
+# PORTÉE   : instance PostgreSQL LOCALE uniquement. Le script refuse un hôte non loopback, PGHOSTADDR non loopback,
+#            PGSERVICE / PGSERVICEFILE, et vérifie que le backend PostgreSQL est un processus enfant du postmaster
+#            de cette machine (exclut tunnel SSH, proxy et redirection de port).
+# EFFET    : bases et rôle créés avec un suffixe aléatoire (somafrik_tenant01_*), puis supprimés en fin d'exécution.
+#            Seuls les objets effectivement créés par CE run sont supprimés.
+# ÉCHECS   : tout résultat différent de l'attendu arrête le script (code ≠ 0). Rien n'est masqué.
+# PRÉREQUIS: psql 16, Node 22, `npm ci` dans backend/, compte superuser LOCAL (PGUSER / PGPASSWORD), lecture de
+#            data_directory/postmaster.pid et de /proc (exécution sur la machine qui héberge PostgreSQL).
+# USAGE    : PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=… bash run_lot0_evidence.sh
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
 EVID="$HERE/evidence"
-export PGHOST="${PGHOST:-127.0.0.1}" PGPORT="${PGPORT:-5432}" PGUSER="${PGUSER:-postgres}"
+exec 3>&2
+die() { echo "T01_RUNNER ÉCHEC : $*" >&3; exit 1; }
 
 # --- Garde locale explicite -----------------------------------------------------------------------
-case "$PGHOST" in 127.0.0.1|localhost|::1) ;; *) echo "T01_GUARD : PGHOST non local ($PGHOST)" >&2; exit 2;; esac
-[ "${NODE_ENV:-}" = "production" ] && { echo "T01_GUARD : NODE_ENV=production" >&2; exit 2; }
-[ -n "${RENDER:-}" ] && { echo "T01_GUARD : environnement Render" >&2; exit 2; }
+export PGHOST="${PGHOST:-127.0.0.1}" PGPORT="${PGPORT:-5432}" PGUSER="${PGUSER:-postgres}"
+case "$PGHOST" in 127.0.0.1|localhost|::1) ;; *) die "PGHOST non local ($PGHOST)";; esac
+case "${PGHOSTADDR:-}" in ""|127.0.0.1|::1) ;; *) die "PGHOSTADDR contradictoire (${PGHOSTADDR})";; esac
+[ -z "${PGSERVICE:-}" ] || die "PGSERVICE défini : refusé"
+[ -z "${PGSERVICEFILE:-}" ] || die "PGSERVICEFILE défini : refusé"
+[ "${NODE_ENV:-}" != "production" ] || die "NODE_ENV=production"
+[ -z "${RENDER:-}" ] || die "environnement Render"
 unset DATABASE_URL
+
+PSQL=(psql -X -v ON_ERROR_STOP=1)
+LOCAL_CHECK="$("${PSQL[@]}" -tA -d postgres <<'SQL'
+SELECT pg_backend_pid() AS bpid, current_setting('data_directory') AS ddir \gset
+\! test "$(awk '/^PPid/{print $2}' /proc/:bpid/status 2>/dev/null)" = "$(head -1 :ddir/postmaster.pid 2>/dev/null)" && echo LOCAL_OK || echo LOCAL_KO
+SQL
+)"
+[ "$LOCAL_CHECK" = "LOCAL_OK" ] || die "le serveur joint n'est pas le postmaster local (tunnel / proxy ?)"
 
 SFX="$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 DB_EMPTY="somafrik_tenant01_empty_$SFX"   # boot sans seed
@@ -24,56 +42,83 @@ DB_SEED="somafrik_tenant01_seed_$SFX"     # boot avec seed démo (non-prod)
 DB_PROTO="somafrik_tenant01_proto_$SFX"   # clone seed + prototype FK
 DB_LOCK="somafrik_tenant01_lock_$SFX"     # clone seed, mesures de verrous
 DB_STOP="somafrik_tenant01_stop_$SFX"     # clone seed + anomalie injectée (précontrôle STOP)
+DB_RLS="somafrik_tenant01_rls_$SFX"       # clone seed + politique RLS filtrante
 RO_ROLE="t01_ro_$SFX"
-ALL_DBS=("$DB_EMPTY" "$DB_SEED" "$DB_PROTO" "$DB_LOCK" "$DB_STOP")
+CREATED_DBS=()
+CREATED_ROLE=""
 
-PSQL=(psql -X -v ON_ERROR_STOP=1)
 url() { printf 'postgres://%s:%s@%s:%s/%s' "$PGUSER" "${PGPASSWORD:-}" "$PGHOST" "$PGPORT" "$1"; }
 admin() { "${PSQL[@]}" -q -d postgres -c "$1"; }
-boot() { # $1 db, $2 seed(true|false) — imprime BOOT_OK / BOOT_FAIL, n'interrompt pas le script
-  local skip=true; [ "$2" = "true" ] && skip=""
-  (cd "$REPO/backend" && SOMAFRIK_SKIP_DEMO_SEED="$skip" DATABASE_URL="$(url "$1")" \
-     node "$HERE/tools/boot-init.js" 2>/dev/null | grep -E '^BOOT_(OK|FAIL)') || true
+create_db() { # $1 nom [$2 template]
+  if [ -n "${2:-}" ]; then admin "CREATE DATABASE $1 TEMPLATE $2"; else admin "CREATE DATABASE $1"; fi
+  CREATED_DBS+=("$1")
 }
 cleanup() {
-  for db in "${ALL_DBS[@]}"; do admin "DROP DATABASE IF EXISTS $db WITH (FORCE)" >/dev/null 2>&1 || true; done
-  admin "DROP ROLE IF EXISTS $RO_ROLE" >/dev/null 2>&1 || true
+  local db
+  for db in "${CREATED_DBS[@]}"; do admin "DROP DATABASE IF EXISTS $db WITH (FORCE)" >/dev/null 2>&1 || echo "nettoyage : échec DROP $db" >&3; done
+  if [ -n "$CREATED_ROLE" ]; then admin "DROP ROLE IF EXISTS $CREATED_ROLE" >/dev/null 2>&1 || echo "nettoyage : échec DROP ROLE" >&3; fi
 }
 trap cleanup EXIT
 
-BASE="$(git -C "$REPO" merge-base HEAD origin/develop)"
-if git -C "$REPO" diff --quiet "$BASE" -- backend; then BACKEND="inchangé depuis develop@$BASE"; else BACKEND="MODIFIÉ par rapport à develop@$BASE"; fi
+# boot <db> <seed:true|false> <attendu : OK | FAIL:<code>> <libellé> — écrit la ligne de résultat, échoue si inattendu
+boot() {
+  local skip=true out rc
+  [ "$2" = "true" ] && skip=""
+  set +e
+  out="$(cd "$REPO/backend" && SOMAFRIK_SKIP_DEMO_SEED="$skip" DATABASE_URL="$(url "$1")" node "$HERE/tools/boot-init.js" 2>/dev/null | grep -E '^BOOT_(OK|FAIL)')"
+  rc=$?
+  set -e
+  echo "$4 : ${out:-<aucune sortie>} (attendu : $3)"
+  case "$3" in
+    OK) [ "$out" = "BOOT_OK" ] || die "boot inattendu [$4] : ${out:-rc=$rc}";;
+    FAIL:*) [[ "$out" == "BOOT_FAIL ${3#FAIL:} "* ]] || die "boot inattendu [$4] : ${out:-rc=$rc}";;
+  esac
+}
+# expect_fail <motif attendu> <libellé> <commande…> — la commande DOIT échouer avec le motif dans sa sortie
+expect_fail() {
+  local pat="$1" label="$2" out rc; shift 2
+  set +e; out="$("$@" 2>&1)"; rc=$?; set -e
+  printf '%s\n' "$out" | grep -E "$pat|role_read_only|VERDICT|IDENTITÉ|EN_class_other_school" || true
+  echo "exit=$rc"
+  [ "$rc" -ne 0 ] || die "$label : succès inattendu"
+  printf '%s\n' "$out" | grep -qE "$pat" || die "$label : motif attendu absent ($pat)"
+}
 hdr() { printf '# %s\n# PostgreSQL : %s\n# Backend : %s ; scripts d'"'"'audit : docs/audit/security-tenant-01 (arbre de travail)\n# Bases jetables locales, suffixe %s (supprimées en fin d'"'"'exécution)\n\n' \
   "$1" "$("${PSQL[@]}" -tA -d postgres -c 'SHOW server_version')" "$BACKEND" "$SFX"; }
+
+BASE="$(git -C "$REPO" merge-base HEAD origin/develop)"
+if git -C "$REPO" diff --quiet "$BASE" -- backend; then BACKEND="inchangé depuis develop@$BASE"; else BACKEND="MODIFIÉ par rapport à develop@$BASE"; fi
 mkdir -p "$EVID"
 
 # --- 06 : boots (H6 et idempotence) ---------------------------------------------------------------
-for db in "${ALL_DBS[@]:0:2}"; do admin "CREATE DATABASE $db"; done
+create_db "$DB_EMPTY"; create_db "$DB_SEED"
 {
   hdr "Boots repository.init() — preuve H6 (témoin seedé) et idempotence (base vide)"
   echo "## Base vide (SOMAFRIK_SKIP_DEMO_SEED=true)"
-  echo "boot 1 : $(boot "$DB_EMPTY" false)"
-  echo "boot 2 : $(boot "$DB_EMPTY" false)"
+  boot "$DB_EMPTY" false OK "boot 1"
+  boot "$DB_EMPTY" false OK "boot 2"
   echo
   echo "## Base seedée démo, SANS aucune contrainte ajoutée (témoin H6)"
-  echo "boot 1 (seed) : $(boot "$DB_SEED" true)"
-  echo "boot 2 (seed) : $(boot "$DB_SEED" true)"
-  echo "boot 3 (sans seed) : $(boot "$DB_SEED" false)"
+  boot "$DB_SEED" true OK "boot 1 (seed)"
+  boot "$DB_SEED" true FAIL:CANONICAL_SCHOOL_COURSE_AMBIGUOUS "boot 2 (seed)"
+  boot "$DB_SEED" false FAIL:CANONICAL_SCHOOL_COURSE_AMBIGUOUS "boot 3 (sans seed)"
 } > "$EVID/06-boot-h6-and-idempotence.txt"
 
-# Les clones sont pris APRÈS le boot 1 seedé uniquement : on recrée la base seedée pour rester sur un état propre.
+# Base seedée propre (un seul boot) pour les clones.
 admin "DROP DATABASE $DB_SEED WITH (FORCE)"; admin "CREATE DATABASE $DB_SEED"
-boot "$DB_SEED" true > /dev/null
-for db in "$DB_PROTO" "$DB_LOCK" "$DB_STOP"; do admin "CREATE DATABASE $db TEMPLATE $DB_SEED"; done
+boot "$DB_SEED" true OK "boot seed (base de clonage)" > /dev/null
+for db in "$DB_PROTO" "$DB_LOCK" "$DB_STOP" "$DB_RLS"; do create_db "$db" "$DB_SEED"; done
 
 # --- 01 / 02 : reproduction, prototype, rollback --------------------------------------------------
-{ hdr "Reproduction sur develop (sans contrainte) — attendu : baseline"
-  "${PSQL[@]}" -v expect=baseline -d "$DB_SEED" -f "$HERE/repro_cross_tenant_writes.sql" 2>&1; } > "$EVID/01-repro-baseline-develop.txt"
+{ hdr "Reproduction sur develop (sans contrainte) — attendu : baseline (row_count > 0 pour chaque cas accepté)"
+  "${PSQL[@]}" -v expect=baseline -d "$DB_SEED" -f "$HERE/repro_cross_tenant_writes.sql" 2>&1
+} > "$EVID/01-repro-baseline-develop.txt"
 
-{ hdr "Prototype FK composites appliqué sur clone, puis reproduction — attendu : fk (SQLSTATE 23503)"
+{ hdr "Prototype FK composites appliqué sur clone, puis reproduction — attendu : fk (SQLSTATE 23503 + contrainte attendue)"
   "${PSQL[@]}" -d "$DB_PROTO" -f "$HERE/feasibility_composite_fk_prototype.sql" 2>&1
   echo; echo "## Contraintes du prototype"
   "${PSQL[@]}" -d "$DB_PROTO" -c "SELECT conrelid::regclass AS tbl, conname, convalidated, obj_description(oid, 'pg_constraint') AS marker, pg_get_constraintdef(oid) FROM pg_constraint WHERE conname LIKE 't01p\_%' ORDER BY 1, 2"
+  [ "$("${PSQL[@]}" -tA -d "$DB_PROTO" -c "SELECT count(*) FROM pg_constraint WHERE conname LIKE 't01p\_%' AND convalidated")" = 7 ] || die "prototype : 7 FK validées attendues"
   echo "## Reproduction"
   "${PSQL[@]}" -v expect=fk -d "$DB_PROTO" -f "$HERE/repro_cross_tenant_writes.sql" 2>&1
   echo; echo "## Ownership : un index homonyme de préfixe t01p_ SANS marqueur doit survivre au rollback"
@@ -81,29 +126,37 @@ for db in "$DB_PROTO" "$DB_LOCK" "$DB_STOP"; do admin "CREATE DATABASE $db TEMPL
   echo "## Rollback du prototype"
   "${PSQL[@]}" -d "$DB_PROTO" -f "$HERE/feasibility_composite_fk_prototype.rollback.sql" 2>&1
   echo "## Objets t01p_ restants après rollback (attendu : seul t01p_unmarked_probe_idx)"
-  "${PSQL[@]}" -d "$DB_PROTO" -c "SELECT 'constraint' AS kind, conname AS name FROM pg_constraint WHERE conname LIKE 't01p\_%' UNION ALL SELECT 'index', relname FROM pg_class WHERE relname LIKE 't01p\_%' ORDER BY 1, 2"
+  LEFT_OBJ="$("${PSQL[@]}" -tA -d "$DB_PROTO" -c "SELECT string_agg(name, ',' ORDER BY name) FROM (SELECT conname AS name FROM pg_constraint WHERE conname LIKE 't01p\_%' UNION ALL SELECT relname FROM pg_class WHERE relname LIKE 't01p\_%') x")"
+  echo "$LEFT_OBJ"
+  [ "$LEFT_OBJ" = "t01p_unmarked_probe_idx" ] || die "rollback : objets restants inattendus ($LEFT_OBJ)"
   "${PSQL[@]}" -q -d "$DB_PROTO" -c "DROP INDEX t01p_unmarked_probe_idx"
   echo "## Reproduction après rollback — attendu : baseline"
   "${PSQL[@]}" -v expect=baseline -d "$DB_PROTO" -f "$HERE/repro_cross_tenant_writes.sql" 2>&1 | tail -3
-  echo "## Garde locale : exécution refusée sur la base 'postgres' (attendu : T01_GUARD, code 3)"
-  set +e; "${PSQL[@]}" -d postgres -f "$HERE/feasibility_composite_fk_prototype.sql" 2>&1 | grep -E 'T01_GUARD'; echo "exit=${PIPESTATUS[0]}"; set -e
+  echo "## Garde locale : exécution refusée sur la base 'postgres' (attendu : T01_GUARD)"
+  expect_fail 'T01_GUARD' "garde prototype" "${PSQL[@]}" -d postgres -f "$HERE/feasibility_composite_fk_prototype.sql"
+  expect_fail 'T01_GUARD' "garde reproduction" "${PSQL[@]}" -d postgres -f "$HERE/repro_cross_tenant_writes.sql"
+  expect_fail 'T01_GUARD' "garde rollback" "${PSQL[@]}" -d postgres -f "$HERE/feasibility_composite_fk_prototype.rollback.sql"
 } > "$EVID/02-repro-with-composite-fk-prototype.txt"
 
 # --- 07 : prototype sur base vide, boots, rollback, boot --------------------------------------------
 { hdr "Base vide : prototype → boot × 2 → rollback → boot"
   "${PSQL[@]}" -q -d "$DB_EMPTY" -f "$HERE/feasibility_composite_fk_prototype.sql" && echo "prototype appliqué"
-  echo "contraintes t01p validées : $("${PSQL[@]}" -tA -d "$DB_EMPTY" -c "SELECT count(*) FROM pg_constraint WHERE conname LIKE 't01p\_%' AND convalidated")"
-  echo "boot après prototype 1 : $(boot "$DB_EMPTY" false)"
-  echo "boot après prototype 2 : $(boot "$DB_EMPTY" false)"
-  echo "contraintes t01p après boots : $("${PSQL[@]}" -tA -d "$DB_EMPTY" -c "SELECT count(*) FROM pg_constraint WHERE conname LIKE 't01p\_%' AND convalidated")"
-  "${PSQL[@]}" -q -d "$DB_EMPTY" -f "$HERE/feasibility_composite_fk_prototype.rollback.sql" 2>&1 | grep -c 'supprimé' | sed 's/^/objets supprimés par le rollback : /'
-  echo "objets t01p restants : $("${PSQL[@]}" -tA -d "$DB_EMPTY" -c "SELECT count(*) FROM pg_constraint WHERE conname LIKE 't01p\_%'") contrainte(s), $("${PSQL[@]}" -tA -d "$DB_EMPTY" -c "SELECT count(*) FROM pg_class WHERE relname LIKE 't01p\_%'") index"
-  echo "boot après rollback : $(boot "$DB_EMPTY" false)"
+  n="$("${PSQL[@]}" -tA -d "$DB_EMPTY" -c "SELECT count(*) FROM pg_constraint WHERE conname LIKE 't01p\_%' AND convalidated")"
+  echo "contraintes t01p validées : $n"; [ "$n" = 7 ] || die "base vide : 7 FK attendues"
+  boot "$DB_EMPTY" false OK "boot après prototype 1"
+  boot "$DB_EMPTY" false OK "boot après prototype 2"
+  n="$("${PSQL[@]}" -tA -d "$DB_EMPTY" -c "SELECT count(*) FROM pg_constraint WHERE conname LIKE 't01p\_%' AND convalidated")"
+  echo "contraintes t01p après boots : $n"; [ "$n" = 7 ] || die "boot : contraintes altérées"
+  n="$("${PSQL[@]}" -q -d "$DB_EMPTY" -f "$HERE/feasibility_composite_fk_prototype.rollback.sql" 2>&1 | grep -c 'supprimé')"
+  echo "objets supprimés par le rollback : $n"; [ "$n" = 10 ] || die "rollback : 10 objets attendus"
+  n="$("${PSQL[@]}" -tA -d "$DB_EMPTY" -c "SELECT (SELECT count(*) FROM pg_constraint WHERE conname LIKE 't01p\_%') + (SELECT count(*) FROM pg_class WHERE relname LIKE 't01p\_%')")"
+  echo "objets t01p restants : $n"; [ "$n" = 0 ] || die "rollback incomplet"
+  boot "$DB_EMPTY" false OK "boot après rollback"
 } > "$EVID/07-boot-prototype-rollback-empty-db.txt"
 
-# --- 04 : précontrôle (GO avec compte lecture seule ; STOP sur anomalie injectée) --------------------
-admin "CREATE ROLE $RO_ROLE LOGIN PASSWORD '$RO_ROLE'"
-for db in "$DB_SEED" "$DB_STOP"; do
+# --- 04 : précontrôle --------------------------------------------------------------------------------
+admin "CREATE ROLE $RO_ROLE LOGIN PASSWORD '$RO_ROLE'"; CREATED_ROLE="$RO_ROLE"
+for db in "$DB_SEED" "$DB_STOP" "$DB_RLS"; do
   "${PSQL[@]}" -q -d "$db" -c "GRANT USAGE ON SCHEMA public TO $RO_ROLE; GRANT SELECT ON ALL TABLES IN SCHEMA public TO $RO_ROLE"
 done
 # Anomalie injectée sur le clone STOP uniquement (aucune contrainte n'existe : l'écriture passe, cf. C06).
@@ -113,74 +166,137 @@ INSERT INTO classes (school_id, academic_year_id, class_code, name) SELECT y.sch
 UPDATE enrollments SET class_id = (SELECT id FROM classes WHERE class_code = 'T01-STOP-CLS')
  WHERE id = (SELECT id FROM enrollments ORDER BY id LIMIT 1);
 SQL
-{ hdr "Précontrôle lecture seule"
-  echo "## 1. Compte superuser local → refus attendu (compte non lecture seule)"
-  set +e
-  "${PSQL[@]}" -v expected_db="$DB_SEED" -d "$DB_SEED" -f "$HERE/preflight_cross_tenant_readonly.sql" 2>&1 | grep -E 'role_read_only|T01_PREFLIGHT'; echo "exit=${PIPESTATUS[0]}"
-  echo "## 2. Compte lecture seule, expected_db erroné → refus attendu"
-  PGUSER="$RO_ROLE" PGPASSWORD="$RO_ROLE" "${PSQL[@]}" -v expected_db=autre_base -d "$DB_SEED" -f "$HERE/preflight_cross_tenant_readonly.sql" 2>&1 | grep -E 'T01_PREFLIGHT'; echo "exit=${PIPESTATUS[0]}"
-  echo "## 3. Clone avec anomalie injectée (1 inscription → classe d'un autre établissement) → STOP attendu"
-  PGUSER="$RO_ROLE" PGPASSWORD="$RO_ROLE" "${PSQL[@]}" -v expected_db="$DB_STOP" -d "$DB_STOP" -f "$HERE/preflight_cross_tenant_readonly.sql" 2>&1 | grep -E 'VERDICT|T01_PREFLIGHT|EN_class_other_school'; echo "exit=${PIPESTATUS[0]}"
-  set -e
-  echo "## 4. Base seedée saine, compte lecture seule → GO attendu (sortie complète)"
-  PGUSER="$RO_ROLE" PGPASSWORD="$RO_ROLE" "${PSQL[@]}" -v expected_db="$DB_SEED" -d "$DB_SEED" -f "$HERE/preflight_cross_tenant_readonly.sql" 2>&1
+# Politique RLS filtrante sur le clone RLS uniquement.
+"${PSQL[@]}" -q -d "$DB_RLS" -c "ALTER TABLE enrollments ENABLE ROW LEVEL SECURITY; CREATE POLICY t01_partial ON enrollments FOR SELECT TO $RO_ROLE USING (status <> 'active')"
+ro() { PGUSER="$RO_ROLE" PGPASSWORD="$RO_ROLE" "${PSQL[@]}" "$@"; }
+fingerprint() { # $1 db
+  set +e; ro -v expected_db="$1" -v expected_fingerprint=identify -d "$1" -f "$HERE/preflight_cross_tenant_readonly.sql" 2>/dev/null \
+    | sed -n 's/^IDENTITÉ : fingerprint= *\([0-9a-f]\{32\}\).*/\1/p'; set -e
+}
+PF="$HERE/preflight_cross_tenant_readonly.sql"
+{ hdr "Précontrôle lecture seule (gate)"
+  echo "## 1. Compte superuser local → refus attendu"
+  expect_fail 'n.est pas en lecture seule' "superuser" "${PSQL[@]}" -v expected_db="$DB_SEED" -v expected_fingerprint=identify -d "$DB_SEED" -f "$PF"
+  echo "## 2. expected_db erroné → refus attendu"
+  expect_fail 'différente de expected_db' "expected_db" ro -v expected_db=autre_base -v expected_fingerprint=identify -d "$DB_SEED" -f "$PF"
+  echo "## 3. expected_schema erroné → refus attendu"
+  expect_fail 'expected_schema' "expected_schema" ro -v expected_db="$DB_SEED" -v expected_schema=autre -v expected_fingerprint=identify -d "$DB_SEED" -f "$PF"
+  echo "## 4. Étape 1 identify → signaux d'identité puis arrêt sans comptage"
+  expect_fail 'étape 1 \(identify\) terminée' "identify" ro -v expected_db="$DB_SEED" -v expected_fingerprint=identify -d "$DB_SEED" -f "$PF"
+  FP_SEED="$(fingerprint "$DB_SEED")"; [ -n "$FP_SEED" ] || die "empreinte introuvable"
+  echo "## 5. Empreinte d'une autre base (clone STOP) → refus attendu"
+  expect_fail 'empreinte différente' "empreinte" ro -v expected_db="$DB_STOP" -v expected_fingerprint="$FP_SEED" -d "$DB_STOP" -f "$PF"
+  echo "## 6. Politique RLS filtrante → échec attendu (pas de visibilité partielle)"
+  expect_fail 'row-level security' "RLS" ro -v expected_db="$DB_RLS" -v expected_fingerprint="$(fingerprint "$DB_RLS")" -d "$DB_RLS" -f "$PF"
+  echo "## 7. Anomalie injectée (1 inscription → classe d'un autre établissement) → STOP attendu"
+  expect_fail 'VERDICT STOP' "STOP" ro -v expected_db="$DB_STOP" -v expected_fingerprint="$(fingerprint "$DB_STOP")" -d "$DB_STOP" -f "$PF"
+  echo "## 8. Base saine → GO attendu (sortie complète)"
+  out="$(ro -v expected_db="$DB_SEED" -v expected_fingerprint="$FP_SEED" -d "$DB_SEED" -f "$PF" 2>&1)" || die "GO attendu : échec"
+  printf '%s\n' "$out"
+  printf '%s\n' "$out" | grep -q 'VERDICT = GO' || die "GO attendu"
 } > "$EVID/04-preflight-local-go-stop.txt"
 
-# --- 05 : verrous, mesurés isolément (une instruction par transaction) -----------------------------
-locks() { # $1 libellé, $2 SQL exécuté dans une transaction annulée ; affiche les verrous de relation détenus
-  "${PSQL[@]}" -tA -F ' | ' -d "$DB_LOCK" <<SQL
+# --- 05 : verrous ------------------------------------------------------------------------------------
+REL_FILTER="('teacher_assignments', 'enrollments', 'classes', 'subjects', 'teachers', 'students', 'academic_years')"
+locks() { # $1 libellé, $2 SQL dans une transaction annulée ; imprime « table | mode »
+  "${PSQL[@]}" -tA -F ' | ' -d "$DB_LOCK" <<SQL | grep -E '^[a-z_]+ \| [A-Za-z]+Lock$'
 BEGIN;
 $2
-SELECT '$1', relation::regclass, mode, granted FROM pg_locks
- WHERE pid = pg_backend_pid() AND locktype = 'relation'
-   AND relation::regclass::text IN ('teacher_assignments', 'enrollments', 'classes', 'subjects', 'teachers', 'students', 'academic_years')
- ORDER BY 2, 3;
+SELECT relation::regclass, mode FROM pg_locks
+ WHERE pid = pg_backend_pid() AND locktype = 'relation' AND granted AND relation::regclass::text IN $REL_FILTER
+ ORDER BY 1, 2;
 ROLLBACK;
 SQL
 }
+assert_has()  { printf '%s\n' "$1" | grep -qx "$2" || die "verrou attendu absent [$3] : $2"; }
+assert_none() { ! printf '%s\n' "$1" | grep -q "$2" || die "verrou inattendu [$3] : $2"; }
 FK="ALTER TABLE teacher_assignments ADD CONSTRAINT t01l_fk FOREIGN KEY (school_id, subject_id) REFERENCES subjects (school_id, id)"
-{ hdr "Verrous — chaque instruction mesurée seule, dans sa propre transaction (ROLLBACK)"
+ADV=71010
+wait_until() { # $1 SQL booléen, $2 libellé
+  local i
+  for i in $(seq 1 100); do
+    [ "$("${PSQL[@]}" -tA -d "$DB_LOCK" -c "$1")" = "t" ] && return 0
+    sleep 0.1
+  done
+  die "synchronisation : $2"
+}
+hold_start() { # verrou consultatif détenu par le runner : S1 l'attendra après avoir pris ses verrous
+  coproc HOLD { "${PSQL[@]}" -q -d "$DB_LOCK"; }
+  echo "SELECT pg_advisory_lock($ADV);" >&"${HOLD[1]}"
+  wait_until "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = $ADV AND granted)" "verrou consultatif du runner"
+}
+hold_release() { echo "SELECT pg_advisory_unlock($ADV);" >&"${HOLD[1]}"; echo '\q' >&"${HOLD[1]}"; wait "$HOLD_PID" || true; }
+s1_start() { # $1 SQL pris par S1 avant d'attendre le verrou consultatif ; $2 table, $3 mode attendu
+  "${PSQL[@]}" -q -d "$DB_LOCK" >/dev/null 2>&1 <<SQL &
+SET application_name = 't01_s1';
+BEGIN;
+$1
+SELECT pg_advisory_lock($ADV);
+ROLLBACK;
+SQL
+  S1_PID=$!
+  wait_until "SELECT EXISTS (SELECT 1 FROM pg_stat_activity a JOIN pg_locks l ON l.pid = a.pid
+                WHERE a.application_name = 't01_s1' AND l.locktype = 'relation' AND l.relation = '$2'::regclass
+                  AND l.mode = '$3' AND l.granted)
+          AND EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 't01_s1' AND wait_event_type = 'Lock' AND wait_event = 'advisory')" \
+    "S1 détient $3 sur $2 et attend"
+  echo "S1 : $3 sur $2 acquis et détenu (synchronisé sur pg_locks, sans sleep)"
+}
+s1_end() { hold_release; wait "$S1_PID" || die "S1 a échoué"; }
+s2() { # $1 libellé, $2 attendu (OK|TIMEOUT), $3 SQL
+  local out rc
+  set +e; out="$("${PSQL[@]}" -tA -d "$DB_LOCK" -c "SET lock_timeout = '1s'" -c "$3" 2>&1)"; rc=$?; set -e
+  if [ "$rc" -eq 0 ]; then echo "S2 $1 : OK"; else echo "S2 $1 : $(printf '%s\n' "$out" | grep -m1 ERROR)"; fi
+  case "$2" in
+    OK) [ "$rc" -eq 0 ] || die "S2 $1 : succès attendu";;
+    TIMEOUT) printf '%s\n' "$out" | grep -q 'lock timeout' || die "S2 $1 : lock timeout attendu";;
+  esac
+}
+INS_TA="BEGIN; INSERT INTO teacher_assignments (school_id, teacher_id, class_id, subject_id, academic_year_id, assignment_role) SELECT school_id, teacher_id, class_id, subject_id, academic_year_id, 't01lk' FROM teacher_assignments LIMIT 1; ROLLBACK;"
+{ hdr "Verrous — chaque instruction mesurée seule, dans sa propre transaction (ROLLBACK) ; scénarios concurrents synchronisés sur pg_locks"
   echo "Rappel : un verrou de table est conservé jusqu'à la fin de la transaction (COMMIT ou ROLLBACK)."
   echo
   echo "## L1 CREATE UNIQUE INDEX (non CONCURRENTLY) sur le parent"
-  locks L1 "CREATE UNIQUE INDEX t01l_idx ON classes (school_id, id);"
-  echo "## L2 ADD FOREIGN KEY … NOT VALID seul (parent subjects déjà muni de UNIQUE (school_id, id))"
-  locks L2 "$FK NOT VALID;"
-  echo "## L3 ADD FOREIGN KEY validée immédiatement (scan dans la même instruction)"
-  locks L3 "$FK;"
+  L="$(locks L1 "CREATE UNIQUE INDEX t01l_idx ON classes (school_id, id);")"; echo "$L"
+  assert_has "$L" "classes | ShareLock" L1
+  echo "## L2 ADD FOREIGN KEY … NOT VALID seul"
+  L="$(locks L2 "$FK NOT VALID;")"; echo "$L"
+  assert_has "$L" "teacher_assignments | ShareRowExclusiveLock" L2; assert_has "$L" "subjects | ShareRowExclusiveLock" L2
+  assert_none "$L" "AccessExclusiveLock" L2
+  echo "## L3 ADD FOREIGN KEY validée immédiatement"
+  L="$(locks L3 "$FK;")"; echo "$L"
+  assert_has "$L" "teacher_assignments | ShareRowExclusiveLock" L3; assert_has "$L" "subjects | ShareRowExclusiveLock" L3
   "${PSQL[@]}" -q -d "$DB_LOCK" -c "$FK NOT VALID"
   echo "## L4 VALIDATE CONSTRAINT seul (contrainte NOT VALID déjà commitée)"
-  locks L4 "ALTER TABLE teacher_assignments VALIDATE CONSTRAINT t01l_fk;"
+  L="$(locks L4 "ALTER TABLE teacher_assignments VALIDATE CONSTRAINT t01l_fk;")"; echo "$L"
+  assert_has "$L" "teacher_assignments | ShareUpdateExclusiveLock" L4; assert_none "$L" "ShareRowExclusiveLock" L4
   "${PSQL[@]}" -q -d "$DB_LOCK" -c "ALTER TABLE teacher_assignments DROP CONSTRAINT t01l_fk"
-  echo "## L5 ADD … NOT VALID puis VALIDATE dans la MÊME transaction : les verrous de L2 restent détenus"
-  locks L5 "$FK NOT VALID; ALTER TABLE teacher_assignments VALIDATE CONSTRAINT t01l_fk;"
+  echo "## L5 ADD … NOT VALID puis VALIDATE dans la MÊME transaction"
+  L="$(locks L5 "$FK NOT VALID; ALTER TABLE teacher_assignments VALIDATE CONSTRAINT t01l_fk;")"; echo "$L"
+  assert_has "$L" "teacher_assignments | ShareRowExclusiveLock" L5; assert_has "$L" "subjects | ShareRowExclusiveLock" L5
   echo
-  echo "## L6 Rétention jusqu'au COMMIT : session 1 = ADD … NOT VALID puis pg_sleep(4) ; session 2 tente INSERT / SELECT (lock_timeout 1s)"
-  ( "${PSQL[@]}" -q -d "$DB_LOCK" -c "BEGIN; $FK NOT VALID; SELECT pg_sleep(4); ROLLBACK;" >/dev/null 2>&1 & )
-  sleep 1.5
-  set +e
-  "${PSQL[@]}" -tA -d "$DB_LOCK" -c "SET lock_timeout = '1s'; BEGIN; INSERT INTO teacher_assignments (school_id, teacher_id, class_id, subject_id, academic_year_id, assignment_role) SELECT school_id, teacher_id, class_id, subject_id, academic_year_id, 't01l6' FROM teacher_assignments LIMIT 1; ROLLBACK;" 2>&1 | sed 's/^/S2 INSERT teacher_assignments : /'
-  "${PSQL[@]}" -tA -d "$DB_LOCK" -c "SET lock_timeout = '1s'; SELECT count(*) >= 0 FROM teacher_assignments;" 2>&1 | sed 's/^/S2 SELECT teacher_assignments : /'
-  "${PSQL[@]}" -tA -d "$DB_LOCK" -c "SET lock_timeout = '1s'; BEGIN; UPDATE subjects SET updated_at = updated_at WHERE id = (SELECT id FROM subjects LIMIT 1); ROLLBACK;" 2>&1 | sed 's/^/S2 UPDATE subjects (parent) : /'
-  "${PSQL[@]}" -tA -d "$DB_LOCK" -c "SET lock_timeout = '1s'; SELECT count(*) >= 0 FROM subjects;" 2>&1 | sed 's/^/S2 SELECT subjects (parent) : /'
-  sleep 3
+  echo "## L6 Rétention jusqu'au COMMIT : S1 = ADD … NOT VALID non commité ; S2 (lock_timeout 1s)"
+  hold_start; s1_start "$FK NOT VALID;" teacher_assignments ShareRowExclusiveLock
+  s2 "INSERT teacher_assignments" TIMEOUT "$INS_TA"
+  s2 "SELECT teacher_assignments" OK "SELECT count(*) FROM teacher_assignments"
+  s2 "UPDATE subjects (parent)" TIMEOUT "BEGIN; UPDATE subjects SET updated_at = updated_at WHERE id = (SELECT id FROM subjects LIMIT 1); ROLLBACK;"
+  s2 "SELECT subjects (parent)" OK "SELECT count(*) FROM subjects"
+  s1_end
   echo
-  echo "## L7 VALIDATE n'empêche pas les écritures : session 1 = VALIDATE puis pg_sleep(4) ; session 2 INSERT (lock_timeout 1s)"
+  echo "## L7 VALIDATE n'empêche pas les écritures : S1 = VALIDATE non commité ; S2 INSERT"
   "${PSQL[@]}" -q -d "$DB_LOCK" -c "$FK NOT VALID"
-  ( "${PSQL[@]}" -q -d "$DB_LOCK" -c "BEGIN; ALTER TABLE teacher_assignments VALIDATE CONSTRAINT t01l_fk; SELECT pg_sleep(4); ROLLBACK;" >/dev/null 2>&1 & )
-  sleep 1.5
-  "${PSQL[@]}" -tA -d "$DB_LOCK" -c "SET lock_timeout = '1s'; BEGIN; INSERT INTO teacher_assignments (school_id, teacher_id, class_id, subject_id, academic_year_id, assignment_role) SELECT school_id, teacher_id, class_id, subject_id, academic_year_id, 't01l7' FROM teacher_assignments LIMIT 1; ROLLBACK;" 2>&1 | sed 's/^/S2 INSERT teacher_assignments : /'
-  sleep 3
+  hold_start; s1_start "ALTER TABLE teacher_assignments VALIDATE CONSTRAINT t01l_fk;" teacher_assignments ShareUpdateExclusiveLock
+  s2 "INSERT teacher_assignments" OK "$INS_TA"
+  s1_end
   "${PSQL[@]}" -q -d "$DB_LOCK" -c "ALTER TABLE teacher_assignments DROP CONSTRAINT t01l_fk"
   echo
-  echo "## L8 lock_timeout côté migration : session 1 = écriture non commitée sur teacher_assignments (4s) ; session 2 ADD … NOT VALID (lock_timeout 1s)"
-  ( "${PSQL[@]}" -q -d "$DB_LOCK" -c "BEGIN; UPDATE teacher_assignments SET updated_at = updated_at WHERE id = (SELECT id FROM teacher_assignments LIMIT 1); SELECT pg_sleep(4); ROLLBACK;" >/dev/null 2>&1 & )
-  sleep 1.5
-  "${PSQL[@]}" -tA -d "$DB_LOCK" -c "SET lock_timeout = '1s'; $FK NOT VALID;" 2>&1 | sed 's/^/S2 ADD FK : /'
-  sleep 3
-  echo "contrainte t01l_fk présente après échec : $("${PSQL[@]}" -tA -d "$DB_LOCK" -c "SELECT count(*) FROM pg_constraint WHERE conname = 't01l_fk'")"
-  set -e
-} > "$EVID/05-lock-modes.txt" 2>&1
+  echo "## L8 lock_timeout côté migration : S1 = écriture non commitée sur teacher_assignments ; S2 = ADD … NOT VALID"
+  hold_start; s1_start "UPDATE teacher_assignments SET updated_at = updated_at WHERE id = (SELECT id FROM teacher_assignments LIMIT 1);" teacher_assignments RowExclusiveLock
+  s2 "ADD FK NOT VALID" TIMEOUT "$FK NOT VALID"
+  s1_end
+  n="$("${PSQL[@]}" -tA -d "$DB_LOCK" -c "SELECT count(*) FROM pg_constraint WHERE conname = 't01l_fk'")"
+  echo "contrainte t01l_fk présente après échec : $n"; [ "$n" = 0 ] || die "L8 : contrainte partielle"
+} > "$EVID/05-lock-modes.txt"
 
 # --- 03 : inventaire catalogue -----------------------------------------------------------------------
 { hdr "Inventaire catalogue après repository.init() (base vide, sans seed, après rollback du prototype)"
@@ -190,10 +306,16 @@ FK="ALTER TABLE teacher_assignments ADD CONSTRAINT t01l_fk FOREIGN KEY (school_i
     -c "SELECT tgrelid::regclass AS tbl, tgname, tgenabled FROM pg_trigger WHERE NOT tgisinternal AND tgrelid::regclass::text IN ('teacher_assignments','enrollments','classes','subjects','teachers','students','academic_years') ORDER BY 1,2"
 } > "$EVID/03-catalog-inventory.txt"
 
-# --- 00 : caractérisation existante ------------------------------------------------------------------
+# --- 00 : caractérisation existante (échec = arrêt) ----------------------------------------------------
 { hdr "node --test lib/schoolSetupGuided.audit10.pg.test.js (crée et supprime sa propre base)"
-  (cd "$REPO/backend" && DATABASE_URL="$(url postgres)" node --test lib/schoolSetupGuided.audit10.pg.test.js 2>&1 \
-     | grep -E 'CARACTERISATION|^# (tests|pass|fail|skipped)|^(not )?ok') || true
+  set +e
+  out="$(cd "$REPO/backend" && DATABASE_URL="$(url postgres)" node --test lib/schoolSetupGuided.audit10.pg.test.js 2>&1)"; rc=$?
+  set -e
+  printf '%s\n' "$out" | grep -E 'CARACTERISATION|^# (tests|pass|fail|skipped)|^(not )?ok'
+  echo "exit=$rc"
+  [ "$rc" -eq 0 ] || die "audit10 : code de sortie $rc"
+  printf '%s\n' "$out" | grep -qx '# fail 0' || die "audit10 : échecs"
+  printf '%s\n' "$out" | grep -qx '# skipped 0' || die "audit10 : tests sautés"
 } > "$EVID/00-audit10-characterization.txt"
 
-echo "Preuves écrites dans $EVID (suffixe $SFX). Nettoyage des bases jetables…"
+echo "OK : preuves écrites dans $EVID (suffixe $SFX). Nettoyage des seuls objets créés par ce run."

@@ -3,9 +3,11 @@
 -- Retour arrière : feasibility_composite_fk_prototype.rollback.sql.
 --
 -- Limites connues (traitées par la conception LOT 1, pas ici) :
---  * ADD ... NOT VALID puis VALIDATE dans la MÊME transaction : les verrous AccessExclusiveLock
---    pris par ADD sur l'enfant et le parent sont conservés jusqu'au COMMIT ; VALIDATE ne raccourcit
---    donc rien ici. Le découpage NOT VALID / VALIDATE n'a d'intérêt qu'en transactions séparées.
+--  * ADD ... NOT VALID puis VALIDATE dans la MÊME transaction : le ShareRowExclusiveLock pris par ADD
+--    sur l'enfant ET sur le parent (écritures bloquées, lectures libres) est conservé jusqu'au COMMIT,
+--    y compris pendant le scan de VALIDATE ; le découpage NOT VALID / VALIDATE n'a d'intérêt qu'en
+--    transactions séparées (mesures : evidence/05-lock-modes.txt, L2 à L7).
+--  * CREATE UNIQUE INDEX (non CONCURRENTLY) prend un ShareLock sur le parent (écritures bloquées).
 --  * Pas de CREATE INDEX CONCURRENTLY, pas de gestion d'objets homonymes incompatibles.
 \set ON_ERROR_STOP on
 -- Garde locale explicite : base jetable somafrik_tenant01_* et serveur loopback / socket Unix uniquement.

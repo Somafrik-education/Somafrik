@@ -1,7 +1,7 @@
 # node --test lib/schoolSetupGuided.audit10.pg.test.js (crée et supprime sa propre base)
 # PostgreSQL : 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
 # Backend : inchangé depuis develop@1d3429d93b5fd3245e33c3e02628b14d50e37c26 ; scripts d'audit : docs/audit/security-tenant-01 (arbre de travail)
-# Bases jetables locales, suffixe 37922b53 (supprimées en fin d'exécution)
+# Bases jetables locales, suffixe 60440f0a (supprimées en fin d'exécution)
 
 ok 1 - AUDIT10-PG-00 — établissement complet : les 10 étapes sont satisfaites sur données PostgreSQL réelles
 ok 2 - AUDIT10-PG-01 — anomalie prod : adresse vide → seule l'adresse est signalée manquante
@@ -26,3 +26,4 @@ ok 17 - AUDIT10-PG-C06 — inscription vers une classe d'un autre établissement
 # pass 17
 # fail 0
 # skipped 0
+exit=0

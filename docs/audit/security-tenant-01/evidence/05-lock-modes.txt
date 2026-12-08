@@ -1,75 +1,48 @@
-# Verrous — chaque instruction mesurée seule, dans sa propre transaction (ROLLBACK)
+# Verrous — chaque instruction mesurée seule, dans sa propre transaction (ROLLBACK) ; scénarios concurrents synchronisés sur pg_locks
 # PostgreSQL : 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
 # Backend : inchangé depuis develop@1d3429d93b5fd3245e33c3e02628b14d50e37c26 ; scripts d'audit : docs/audit/security-tenant-01 (arbre de travail)
-# Bases jetables locales, suffixe 37922b53 (supprimées en fin d'exécution)
+# Bases jetables locales, suffixe 60440f0a (supprimées en fin d'exécution)
 
 Rappel : un verrou de table est conservé jusqu'à la fin de la transaction (COMMIT ou ROLLBACK).
 
 ## L1 CREATE UNIQUE INDEX (non CONCURRENTLY) sur le parent
-BEGIN
-CREATE INDEX
-L1 | classes | ShareLock | t
-ROLLBACK
-## L2 ADD FOREIGN KEY … NOT VALID seul (parent subjects déjà muni de UNIQUE (school_id, id))
-BEGIN
-ALTER TABLE
-L2 | subjects | AccessShareLock | t
-L2 | subjects | ShareRowExclusiveLock | t
-L2 | teacher_assignments | AccessShareLock | t
-L2 | teacher_assignments | ShareRowExclusiveLock | t
-ROLLBACK
-## L3 ADD FOREIGN KEY validée immédiatement (scan dans la même instruction)
-BEGIN
-ALTER TABLE
-L3 | subjects | AccessShareLock | t
-L3 | subjects | RowShareLock | t
-L3 | subjects | ShareRowExclusiveLock | t
-L3 | teacher_assignments | AccessShareLock | t
-L3 | teacher_assignments | ShareRowExclusiveLock | t
-ROLLBACK
+classes | ShareLock
+## L2 ADD FOREIGN KEY … NOT VALID seul
+subjects | AccessShareLock
+subjects | ShareRowExclusiveLock
+teacher_assignments | AccessShareLock
+teacher_assignments | ShareRowExclusiveLock
+## L3 ADD FOREIGN KEY validée immédiatement
+subjects | AccessShareLock
+subjects | RowShareLock
+subjects | ShareRowExclusiveLock
+teacher_assignments | AccessShareLock
+teacher_assignments | ShareRowExclusiveLock
 ## L4 VALIDATE CONSTRAINT seul (contrainte NOT VALID déjà commitée)
-BEGIN
-ALTER TABLE
-L4 | subjects | AccessShareLock | t
-L4 | subjects | RowShareLock | t
-L4 | teacher_assignments | AccessShareLock | t
-L4 | teacher_assignments | ShareUpdateExclusiveLock | t
-ROLLBACK
-## L5 ADD … NOT VALID puis VALIDATE dans la MÊME transaction : les verrous de L2 restent détenus
-BEGIN
-ALTER TABLE
-ALTER TABLE
-L5 | subjects | AccessShareLock | t
-L5 | subjects | RowShareLock | t
-L5 | subjects | ShareRowExclusiveLock | t
-L5 | teacher_assignments | AccessShareLock | t
-L5 | teacher_assignments | ShareRowExclusiveLock | t
-L5 | teacher_assignments | ShareUpdateExclusiveLock | t
-ROLLBACK
+subjects | AccessShareLock
+subjects | RowShareLock
+teacher_assignments | AccessShareLock
+teacher_assignments | ShareUpdateExclusiveLock
+## L5 ADD … NOT VALID puis VALIDATE dans la MÊME transaction
+subjects | AccessShareLock
+subjects | RowShareLock
+subjects | ShareRowExclusiveLock
+teacher_assignments | AccessShareLock
+teacher_assignments | ShareRowExclusiveLock
+teacher_assignments | ShareUpdateExclusiveLock
 
-## L6 Rétention jusqu'au COMMIT : session 1 = ADD … NOT VALID puis pg_sleep(4) ; session 2 tente INSERT / SELECT (lock_timeout 1s)
-S2 INSERT teacher_assignments : SET
-S2 INSERT teacher_assignments : BEGIN
+## L6 Rétention jusqu'au COMMIT : S1 = ADD … NOT VALID non commité ; S2 (lock_timeout 1s)
+S1 : ShareRowExclusiveLock sur teacher_assignments acquis et détenu (synchronisé sur pg_locks, sans sleep)
 S2 INSERT teacher_assignments : ERROR:  canceling statement due to lock timeout
-S2 INSERT teacher_assignments : LINE 1: SET lock_timeout = '1s'; BEGIN; INSERT INTO teacher_assignme...
-S2 INSERT teacher_assignments :                                                     ^
-S2 SELECT teacher_assignments : SET
-S2 SELECT teacher_assignments : t
-S2 UPDATE subjects (parent) : SET
-S2 UPDATE subjects (parent) : BEGIN
+S2 SELECT teacher_assignments : OK
 S2 UPDATE subjects (parent) : ERROR:  canceling statement due to lock timeout
-S2 UPDATE subjects (parent) : LINE 1: SET lock_timeout = '1s'; BEGIN; UPDATE subjects SET updated_...
-S2 UPDATE subjects (parent) :                                                ^
-S2 SELECT subjects (parent) : SET
-S2 SELECT subjects (parent) : t
+S2 SELECT subjects (parent) : OK
 
-## L7 VALIDATE n'empêche pas les écritures : session 1 = VALIDATE puis pg_sleep(4) ; session 2 INSERT (lock_timeout 1s)
-S2 INSERT teacher_assignments : SET
-S2 INSERT teacher_assignments : BEGIN
-S2 INSERT teacher_assignments : INSERT 0 1
-S2 INSERT teacher_assignments : ROLLBACK
+## L7 VALIDATE n'empêche pas les écritures : S1 = VALIDATE non commité ; S2 INSERT
+S1 : ShareUpdateExclusiveLock sur teacher_assignments acquis et détenu (synchronisé sur pg_locks, sans sleep)
+S2 INSERT teacher_assignments : OK
 
-## L8 lock_timeout côté migration : session 1 = écriture non commitée sur teacher_assignments (4s) ; session 2 ADD … NOT VALID (lock_timeout 1s)
-S2 ADD FK : SET
-S2 ADD FK : ERROR:  canceling statement due to lock timeout
+## L8 lock_timeout côté migration : S1 = écriture non commitée sur teacher_assignments ; S2 = ADD … NOT VALID
+S1 : RowExclusiveLock sur teacher_assignments acquis et détenu (synchronisé sur pg_locks, sans sleep)
+S2 ADD FK NOT VALID : ERROR:  canceling statement due to lock timeout
 contrainte t01l_fk présente après échec : 0
