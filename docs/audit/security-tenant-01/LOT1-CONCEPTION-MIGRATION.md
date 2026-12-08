@@ -65,6 +65,27 @@ Règles de propriété :
 
 ## 3. Procédure opérateur (après GO CTO uniquement, jamais automatique)
 
+**Connexion.** La connexion passe par les variables `PG*`, un service ou `.pgpass` de l'opérateur.
+**Jamais** d'URL contenant un secret en argument de `psql` : elle serait visible dans la liste des
+processus. Chaque script fixe `search_path = pg_catalog, public, pg_temp`.
+
+**Identité obligatoire dans chaque script.** Elle reprend l'empreinte du gate LOT 0 #1211 : nom de
+la base, version majeure, nombre d'établissements, date du premier établissement et hachage agrégé
+des identifiants.
+
+- **Étape A** : `-v expected_db=<base> -v expected_fingerprint=identify` affiche l'empreinte puis
+  s'arrête (code 3), sans aucune action.
+- **Étape B** : l'empreinte est confirmée par un canal indépendant, puis on relance avec
+  `-v expected_fingerprint=<empreinte>`.
+
+Une base différente, une empreinte différente (par exemple après un ajout d'établissement) ou une
+variable absente provoque `TENANT_INTEGRITY_IDENTITY` (STOP).
+
+**Sérialisation.** Les scripts mutants prennent le verrou consultatif `(735011, 1208)`, de session
+ou de transaction. Un second opérateur reçoit `TENANT_INTEGRITY_CONCURRENT_OPERATOR`, sans effet.
+
+**Étapes**
+
 1. **Gate d'environnement LOT 0** (#1211) : identité, empreinte, rôle lecture seule. Verdict GO
    exigé.
 2. `20261208_tenant_integrity.preflight.sql` : verdict GO exigé. Un STOP (code psql 3) arrête tout :
@@ -72,11 +93,49 @@ Règles de propriété :
 3. `…_01_parent_keys.sql` (sans `--single-transaction`).
 4. `…_02_teacher_assignments.sql` (`--single-transaction`), puis `…_02_….validate.sql` (sans).
 5. `…_03_enrollments.sql` (`--single-transaction`), puis `…_03_….validate.sql` (sans).
-6. `20261208_tenant_integrity.verify.sql` : on attend `READY|teacher_assignments|…|t` et
-   `READY|enrollments|…|t`.
+6. `20261208_tenant_integrity.verify.sql -v gate=all` : code 0 et `TENANT_INTEGRITY_READY : all`
+   exigés. Sinon `TENANT_INTEGRITY_NOT_READY`, code 3.
 
 Rollback : 03, puis 02, puis 01. L'ordre est imposé par les dépendances : le rollback 01 est refusé
 (`TENANT_INTEGRITY_ROLLBACK_DEPENDENT`) tant qu'une FK existe.
+
+### 3.1 Propriété des objets créés (revue CTO 08/12 19:57, point b)
+
+**Index.**
+- Chaque clé parente n'est créée que si son état est `absent`.
+- La création se fait par `CREATE UNIQUE INDEX CONCURRENTLY <nom>`, **sans** `IF NOT EXISTS`. Un
+  homonyme apparu entre le contrôle et la création fait échouer la création (42P07) : il n'est
+  **jamais adopté**.
+- Chaque création est **immédiatement** suivie de son `COMMENT` (marqueur).
+- Interruption entre la création et le marquage :
+  - si la création elle-même a échoué, l'index est INVALID et non marqué ;
+  - si la création a réussi mais pas le marquage, l'index est valide mais non marqué.
+  - Dans les deux cas, la relance refuse et la procédure §3.2 s'applique.
+
+**FK.** La création et le marquage ont lieu dans la **même** transaction : aucune FK n'existe sans
+marqueur.
+
+### 3.2 Procédure manuelle : index interrompu ou non marqué (revue CTO, point a)
+
+Le rollback ne supprime **que** les objets de provenance vérifiée, c'est-à-dire ceux dont le
+commentaire est exactement `somafrik:security-tenant-01:l1-migration`, valides ou non. Un index
+réservé non valide **sans** marqueur, ou portant un autre commentaire, n'est **jamais** supprimé
+automatiquement : refus `TENANT_INTEGRITY_ROLLBACK_FOREIGN_OBJECT`.
+
+Procédure, uniquement sur décision CTO consignée dans #1178 :
+
+1. Consigner l'état : nom, table, `indisvalid`, `indisready`, `indislive`, commentaire,
+   `pg_get_indexdef`.
+2. Vérifier qu'aucune construction n'est en cours sur ce nom (`pg_stat_progress_create_index`) et
+   qu'aucun autre opérateur ne détient le verrou consultatif `(735011, 1208)`.
+3. Vérifier que la définition est exactement celle du LOT 1 et qu'aucune contrainte ne s'appuie sur
+   l'index (`pg_constraint.conindid`).
+4. Exécuter `DROP INDEX CONCURRENTLY public.<nom>;` : une commande nominative et isolée, sans
+   CASCADE.
+5. Relancer `…_01_parent_keys.sql`, puis `verify.sql`.
+
+Le test 09 exécute exactement cette séquence. Le test 13 prouve que les index étrangers (non valides
+ou marqués schéma) ne sont jamais supprimés.
 
 ## 4. Verrous (mesurés par le test 10, sur PostgreSQL réel)
 
@@ -111,8 +170,19 @@ PR indépendante et sur GO CTO.
 
 - **Environnements existants** : pas d'application au démarrage. La migration est contrôlée (§3)
   avant le déploiement du code qui suppose les FK.
-- **Garde de readiness/démarrage** (LOT 2/3) : au démarrage, lecture de la requête de
-  `verify.sql`. Le comportement proposé :
+- **Readiness** (`verify.sql`, revue CTO points c et d). Un périmètre est prêt si toutes ces
+  conditions sont réunies :
+  - `session_replication_role = origin`, à la fois dans la session et sans forçage
+    `ALTER DATABASE` ou `ALTER ROLE … SET` (`pg_db_role_setting`) ;
+  - les clés parentes sont exactes : btree UNIQUE, `indisvalid`, `indisready`, `indislive`,
+    `indimmediate`, opclass par défaut, ordre ASC, sans INCLUDE, expression, prédicat ni
+    NULLS NOT DISTINCT ;
+  - chaque FK est exacte, marquée, VALIDÉE, et a **exactement 4 triggers RI**, tous en mode `O` ou
+    `A`. `R` (replica seulement) ou `D` signifie « non prêt ».
+
+  En mode `-v gate=…`, un READY faux produit l'exception `TENANT_INTEGRITY_NOT_READY` (code 3).
+- **Garde de readiness/démarrage** (LOT 2/3) : au démarrage, la même logique que le mode gate
+  s'applique. Le comportement proposé :
   - `READY=f` : refus de démarrer, ou readiness rouge, selon la décision CTO ;
   - message `TENANT_INTEGRITY_NOT_READY` donnant la liste des objets manquants ;
   - aucune création automatique.
@@ -140,10 +210,14 @@ chemin réel de l'opérateur.
 | 06 | Rollback : refus tant qu'une dépendance existe, puis retour exact au catalogue du démarrage, données inchangées, rollback idempotent. |
 | 07 | Écart préexistant : STOP, 23503 au VALIDATE, FK NOT VALID, aucune correction. |
 | 08 | Homonymes (index non marqué, autre définition, CHECK homonyme, FK exacte d'un autre chantier) : refus sans effet partiel, rollback refusé, objet intact, préflight STOP. |
-| 09 | lock_timeout sur ADD NOT VALID et sur CONCURRENTLY : 55P03, puis traitement de l'index INVALID. |
-| 10 | Verrous effectivement pris et écritures concurrentes pendant VALIDATE. |
+| 09 | lock_timeout sur ADD NOT VALID et sur CONCURRENTLY : 55P03. L'index INVALID non marqué est refusé à la relance et par le rollback, puis traité par la procédure manuelle §3.2. |
+| 10 | Verrous effectivement pris pendant l'exécution réelle du fichier par psql, transaction laissée ouverte et synchronisation sur un marqueur émis après acquisition. Écritures concurrentes acceptées pendant VALIDATE. |
 | 11 | Un rôle non propriétaire est refusé sans effet partiel. Le préflight reste exécutable en lecture seule. |
 | 12 | Base vide : refus explicite, aucun objet créé. |
+| 13 | Index INVALID étranger, ou marqué schéma : jamais supprimé. INVALID marqué migration : supprimé. |
+| 14 | Opérateurs sérialisés : tous les scripts mutants refusent sans effet. Création sans `IF NOT EXISTS`, chaque CREATE suivi de son COMMENT. |
+| 15 | Readiness : trigger RI parent en R puis D, puis non prêt avec gate en code 3. `session_replication_role` replica (session, puis base) : non prêt et préflight STOP. Gate inconnu refusé. |
+| 16 | Identité : `expected_db` ou empreinte absente, mauvaise base, étape identify, empreinte périmée : STOP sans aucune action. |
 
 ## 7. Prérequis avant toute application (gates)
 

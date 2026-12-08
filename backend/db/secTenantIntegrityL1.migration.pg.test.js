@@ -99,13 +99,42 @@ async function boot(name) {
   }
 }
 
-/** Exécute un fichier de migration avec psql, comme l'opérateur. */
-function psql(name, file, { url } = {}) {
-  const args = [url || withDatabase(DATABASE_URL, name), "-X", "-A", "-F", "|", "-v", "ON_ERROR_STOP=1"];
+/** Empreinte d'identité (même formule que pg_temp.t01_fingerprint et le gate LOT 0). */
+async function fingerprint(name) {
+  const hasSchools = (await one(name, "SELECT to_regclass('public.schools') IS NOT NULL AS ok")).ok;
+  const sql = hasSchools
+    ? `SELECT md5(concat_ws('|', current_database(), current_setting('server_version_num')::int / 10000,
+         (SELECT count(*) FROM public.schools), (SELECT min(created_at)::date FROM public.schools),
+         (SELECT string_agg(md5(id::text), ',' ORDER BY id) FROM public.schools))) AS f`
+    : "SELECT md5(concat_ws('|', current_database(), current_setting('server_version_num')::int / 10000, 'no-schools')) AS f";
+  return (await one(name, sql)).f;
+}
+
+/**
+ * Exécute un fichier de migration avec psql, comme l'opérateur. La connexion passe par les
+ * variables PG* de l'environnement du processus enfant, JAMAIS par une URL contenant un secret
+ * en argument (visible dans la liste des processus).
+ */
+async function psql(name, file, { user, password, vars, fingerprint: fp, env: extraEnv } = {}) {
+  const parsed = new URL(withDatabase(DATABASE_URL, name));
+  const vs = { expected_db: name, expected_fingerprint: fp ?? (await fingerprint(name)), ...vars };
+  const args = ["-X", "-A", "-F", "|", "-v", "ON_ERROR_STOP=1"];
+  for (const [k, v] of Object.entries(vs)) if (v !== undefined) args.push("-v", `${k}=${v}`);
   if (SINGLE_TRANSACTION.has(file)) args.push("--single-transaction");
   args.push("-f", path.join(MIGRATIONS, file));
+  assert.ok(!args.some((a) => /:\/\/|password/i.test(a)), "aucun secret ni URL en argument");
+  const env = {
+    PATH: process.env.PATH,
+    PGCONNECT_TIMEOUT: "10",
+    PGHOST: parsed.hostname,
+    PGPORT: parsed.port || "5432",
+    PGDATABASE: name,
+    PGUSER: user || decodeURIComponent(parsed.username),
+    PGPASSWORD: password ?? decodeURIComponent(parsed.password),
+    ...extraEnv,
+  };
   return new Promise((resolve, reject) => {
-    const child = spawn("psql", args, { env: { PATH: process.env.PATH, PGCONNECT_TIMEOUT: "10" } });
+    const child = spawn("psql", args, { env });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (d) => (stdout += d));
@@ -128,8 +157,8 @@ async function psqlFails(name, file, pattern, opts) {
   return res;
 }
 
-async function readiness(name) {
-  const { stdout } = await psqlOk(name, F.verify);
+async function readiness(name, opts) {
+  const { stdout } = await psqlOk(name, F.verify, opts);
   const rows = stdout.split("\n").map((l) => l.split("|")).filter((c) => c.length === 5 && c[0] !== "kind");
   const objects = Object.fromEntries(rows.filter((c) => c[0] !== "READY").map((c) => [c[2], { state: c[3], ok: c[4] === "t" }]));
   const ready = Object.fromEntries(rows.filter((c) => c[0] === "READY").map((c) => [c[1], c[4] === "t"]));
@@ -174,7 +203,7 @@ async function seedSchool(name, short) {
   await p.query("ALTER TABLE schools DISABLE TRIGGER USER");
   const schoolId = (await one(name,
     "INSERT INTO schools (country_id, school_code, login_code, short_code, name, status) VALUES ($1,$2,$3,$4,$5,'active') RETURNING id",
-    [countryId, short === "LA" ? "CD-2026-0921" : "CD-2026-0922", `CD-${short}-26-001`, short, `École ${short}`])).id;
+    [countryId, { LA: "CD-2026-0921", LB: "CD-2026-0922", LC: "CD-2026-0923" }[short], `CD-${short}-26-001`, short, `École ${short}`])).id;
   await p.query("ALTER TABLE schools ENABLE TRIGGER USER");
   const yearId = (await one(name, "INSERT INTO academic_years (school_id, name) VALUES ($1,'2026-2027') RETURNING id", [schoolId])).id;
   const classId = (await one(name,
@@ -252,13 +281,10 @@ const main = {};
 before(async () => {
   if (skip) return;
   execFileSync("psql", ["--version"], { stdio: "ignore" }); // psql obligatoire : chemin réel de l'opérateur.
-  const admin = adminPool();
-  try {
-    const host = (await admin.query("SELECT inet_server_addr()::text AS a")).rows[0].a;
-    assert.ok(host === null || /^(127\.|::1)/.test(host), `cluster de test non local : ${host}`);
-  } finally {
-    await admin.end();
-  }
+  // Cluster de test : hôte de connexion loopback (en CI, le serveur conteneurisé voit une adresse
+  // interne ; la garde porte donc sur l'hôte auquel le client se connecte, comme la baseline).
+  const host = new URL(DATABASE_URL).hostname;
+  assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(host), `cluster de test non local : ${host}`);
   Object.assign(main, await seededDatabase("main"));
   main.bootCatalog = await catalog(main.name);
   main.bootData = await dataFingerprint(main.name);
@@ -466,11 +492,18 @@ test("09. verrous et lock_timeout : échec propre 55P03 sans objet partiel ; ind
     await holder.query("ROLLBACK");
     const leftover = (await catalog(db.name)).find((r) => r.name === "uq_classes_school_id_id");
     assert.ok(leftover && leftover.state === "false", "index INVALID laissé par CONCURRENTLY");
-    await psqlFails(db.name, F.keys, /TENANT_INTEGRITY_INVALID_LEFTOVER : index uq_classes_school_id_id INVALID/);
+    assert.equal(leftover.note, "", "interrompu avant marquage : aucune provenance");
+    await psqlFails(db.name, F.keys, /TENANT_INTEGRITY_INVALID_LEFTOVER : index uq_classes_school_id_id non valide \(invalid_unmarked\)/);
     const pre = await psqlFails(db.name, F.preflight, /TENANT_INTEGRITY_PREFLIGHT_STOP/);
-    assert.match(pre.stdout, /^parent_key\|uq_classes_school_id_id\|state:invalid_exact\|\|t$/m);
-    await psqlOk(db.name, F.keysRollback);
-    assert.ok(!(await catalog(db.name)).some((r) => r.name === "uq_classes_school_id_id"));
+    assert.match(pre.stdout, /^parent_key\|uq_classes_school_id_id\|state:invalid_unmarked\|\|t$/m);
+    // Sans provenance vérifiée, le rollback REFUSE de supprimer (revue CTO a).
+    await psqlFails(db.name, F.keysRollback, /TENANT_INTEGRITY_ROLLBACK_FOREIGN_OBJECT : uq_classes_school_id_id \(état invalid_unmarked\)/);
+    assert.ok((await catalog(db.name)).some((r) => r.name === "uq_classes_school_id_id"), "rien de supprimé");
+    // Procédure manuelle explicite (LOT1-CONCEPTION-MIGRATION.md §3.2), exécutée ici par « l'opérateur » :
+    // aucune construction en cours sur ce nom, puis DROP INDEX CONCURRENTLY nominatif.
+    assert.equal((await one(db.name, `SELECT count(*)::int AS n FROM pg_stat_progress_create_index p
+      JOIN pg_class c ON c.oid = p.index_relid WHERE c.relname = 'uq_classes_school_id_id'`)).n, 0);
+    await pool(db.name).query("DROP INDEX CONCURRENTLY public.uq_classes_school_id_id");
     await psqlOk(db.name, F.keys);
     assert.equal((await readiness(db.name)).objects.uq_classes_school_id_id.state, "owned");
   } finally {
@@ -479,24 +512,59 @@ test("09. verrous et lock_timeout : échec propre 55P03 sans objet partiel ; ind
   }
 });
 
+/**
+ * Session psql interactive (stdin) : permet de garder une transaction ouverte après l'exécution
+ * réelle d'un fichier, de se synchroniser sur un marqueur émis APRÈS acquisition des verrous, puis
+ * de valider. Connexion par variables PG*, jamais d'URL en argument.
+ */
+async function openPsql(name) {
+  const parsed = new URL(withDatabase(DATABASE_URL, name));
+  const args = ["-X", "-A", "-q", "-v", "ON_ERROR_STOP=1", "-v", `expected_db=${name}`,
+    "-v", `expected_fingerprint=${await fingerprint(name)}`];
+  const child = spawn("psql", args, { env: {
+    PATH: process.env.PATH, PGHOST: parsed.hostname, PGPORT: parsed.port || "5432", PGDATABASE: name,
+    PGUSER: decodeURIComponent(parsed.username), PGPASSWORD: decodeURIComponent(parsed.password) } });
+  let out = "";
+  let err = "";
+  const waiters = [];
+  const check = () => {
+    for (const w of [...waiters]) {
+      const m = out.match(w.re);
+      if (m) { waiters.splice(waiters.indexOf(w), 1); w.resolve(m); }
+    }
+  };
+  child.stdout.on("data", (d) => { out += d; check(); });
+  child.stderr.on("data", (d) => { err += d; });
+  const closed = new Promise((resolve) => child.on("close", (code) => {
+    for (const w of waiters) w.reject(new Error(`psql terminé (${code}) : ${err}`));
+    resolve(code);
+  }));
+  return {
+    send: (text) => child.stdin.write(`${text}\n`),
+    waitFor: (re) => new Promise((resolve, reject) => { waiters.push({ re, resolve, reject }); check(); }),
+    end: async () => { child.stdin.end(); return { code: await closed, err }; },
+  };
+}
+
 test("10. verrous réellement pris : NOT VALID bloque les écritures (lectures libres) ; VALIDATE laisse écrire", { skip }, async () => {
   const db = await seededDatabase("concurrency");
   await psqlOk(db.name, F.keys);
-  const fs = require("node:fs");
-  const migrator = await pool(db.name).connect();
   const writer = await pool(db.name).connect();
   try {
-    const migratorPid = (await migrator.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
     await writer.query("SET lock_timeout = '300ms'");
-    // a) Étape NOT VALID ouverte (non validée) : la synchronisation est la fin de l'instruction
-    //    (verrou acquis et vérifié dans pg_locks), pas une attente temporelle.
-    await migrator.query("BEGIN");
-    await migrator.query(fs.readFileSync(path.join(MIGRATIONS, F.ta), "utf8"));
-    const held = await lockModes(db.name, migratorPid);
+    // a) Fichier NOT VALID réellement exécuté par psql dans une transaction laissée ouverte ;
+    //    synchronisation sur le marqueur émis après l'acquisition des verrous, vérifiés dans pg_locks.
+    const m = await openPsql(db.name);
+    m.send("BEGIN;");
+    m.send(`\\i ${path.join(MIGRATIONS, F.ta)}`);
+    m.send("SELECT pg_backend_pid() AS t01_pid \\gset");
+    m.send("\\echo T01_HELD :t01_pid");
+    const pid = Number((await m.waitFor(/T01_HELD (\d+)/))[1]);
+    const held = await lockModes(db.name, pid);
     for (const rel of ["teacher_assignments", "classes", "teachers", "academic_years", "subjects"]) {
       assert.ok(held.includes(`${rel}:ShareRowExclusiveLock`), `${rel} : ${held.join(", ")}`);
     }
-    assert.ok(!held.some((m) => /AccessExclusiveLock/.test(m)), held.join(", "));
+    assert.ok(!held.some((x) => /AccessExclusiveLock/.test(x)), held.join(", "));
     assert.ok((await writer.query("SELECT count(*)::int AS n FROM teacher_assignments")).rows[0].n >= 1, "lecture libre");
     await assert.rejects(
       writer.query(`INSERT INTO teacher_assignments (school_id, teacher_id, class_id, subject_id, academic_year_id)
@@ -505,13 +573,21 @@ test("10. verrous réellement pris : NOT VALID bloque les écritures (lectures l
     );
     await assert.rejects(writer.query("UPDATE classes SET updated_at = updated_at WHERE id = $1", [db.a.classId]),
       (err) => err.code === "55P03");
-    await migrator.query("COMMIT");
+    m.send("COMMIT;");
+    m.send("\\echo T01_COMMITTED");
+    await m.waitFor(/T01_COMMITTED/);
+    assert.equal((await m.end()).code, 0);
 
     // b) VALIDATE ouvert : ShareUpdateExclusiveLock sur l'enfant, RowShareLock sur le parent ;
     //    les écritures concurrentes passent.
-    await migrator.query("BEGIN");
-    await migrator.query("ALTER TABLE teacher_assignments VALIDATE CONSTRAINT teacher_assignments_class_tenant_fk");
-    const heldValidate = await lockModes(db.name, migratorPid);
+    const v = await openPsql(db.name);
+    v.send("BEGIN;");
+    v.send("SET LOCAL lock_timeout = '5s';");
+    v.send("ALTER TABLE public.teacher_assignments VALIDATE CONSTRAINT teacher_assignments_class_tenant_fk;");
+    v.send("SELECT pg_backend_pid() AS t01_pid \\gset");
+    v.send("\\echo T01_HELD :t01_pid");
+    const vpid = Number((await v.waitFor(/T01_HELD (\d+)/))[1]);
+    const heldValidate = await lockModes(db.name, vpid);
     assert.ok(heldValidate.includes("teacher_assignments:ShareUpdateExclusiveLock"), heldValidate.join(", "));
     assert.ok(heldValidate.includes("classes:RowShareLock"), heldValidate.join(", "));
     const ins = await writer.query(
@@ -521,12 +597,13 @@ test("10. verrous réellement pris : NOT VALID bloque les écritures (lectures l
     );
     assert.equal(ins.rowCount, 1, "écriture concurrente acceptée pendant VALIDATE");
     await writer.query("UPDATE classes SET updated_at = updated_at WHERE id = $1", [db.a.classId]);
-    await migrator.query("COMMIT");
+    v.send("COMMIT;");
+    v.send("\\echo T01_COMMITTED");
+    await v.waitFor(/T01_COMMITTED/);
+    assert.equal((await v.end()).code, 0);
     await psqlOk(db.name, F.taValidate);
     assert.equal((await readiness(db.name)).ready.teacher_assignments, true);
   } finally {
-    await migrator.query("ROLLBACK").catch(() => {});
-    migrator.release();
     writer.release();
   }
   await psqlOk(db.name, F.taRollback);
@@ -547,18 +624,16 @@ test("11. propriété : un rôle non propriétaire des tables est refusé sans e
   }
   await pool(db.name).query(`GRANT USAGE ON SCHEMA public TO ${NON_OWNER_ROLE};
     GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${NON_OWNER_ROLE}`);
-  const url = new URL(withDatabase(DATABASE_URL, db.name));
-  url.username = NON_OWNER_ROLE;
-  url.password = password;
+  const as = { user: NON_OWNER_ROLE, password };
   const before1 = await catalog(db.name);
-  await psqlFails(db.name, F.keys, /must be owner|doit être le propriétaire/, { url: url.toString() });
+  await psqlFails(db.name, F.keys, /must be owner|doit être le propriétaire/, as);
   assert.deepEqual(await catalog(db.name), before1);
   await psqlOk(db.name, F.keys);
-  await psqlFails(db.name, F.ta, /must be owner|doit être le propriétaire/, { url: url.toString() });
-  await psqlFails(db.name, F.keysRollback, /must be owner|doit être le propriétaire/, { url: url.toString() });
+  await psqlFails(db.name, F.ta, /must be owner|doit être le propriétaire/, as);
+  await psqlFails(db.name, F.keysRollback, /must be owner|doit être le propriétaire/, as);
   assert.ok((await catalog(db.name)).some((r) => r.name === "uq_classes_school_id_id"));
   // Le préflight reste exécutable par un rôle en lecture seule.
-  const pre = await psqlOk(db.name, F.preflight, { url: url.toString() });
+  const pre = await psqlOk(db.name, F.preflight, as);
   assert.match(pre.stderr, /TENANT_INTEGRITY_PREFLIGHT_GO/);
   await pool(db.name).query(`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${NON_OWNER_ROLE};
     REVOKE USAGE ON SCHEMA public FROM ${NON_OWNER_ROLE}`);
@@ -577,4 +652,129 @@ test("12. base vide : refus explicite, aucun objet créé ; readiness non prête
   await psqlOk(name, F.keysRollback);
   assert.equal(await count(), 0);
   assert.deepEqual((await readiness(name)).ready, { enrollments: false, teacher_assignments: false });
+});
+
+/** Construit un index uq_classes_school_id_id INVALID (CONCURRENTLY interrompu par lock_timeout). */
+async function interruptedIndex(name, a) {
+  const holder = await pool(name).connect();
+  const builder = await pool(name).connect();
+  try {
+    await holder.query("BEGIN");
+    await holder.query("UPDATE classes SET updated_at = updated_at WHERE id = $1", [a.classId]);
+    await builder.query("SET lock_timeout = '300ms'");
+    await assert.rejects(builder.query("CREATE UNIQUE INDEX CONCURRENTLY uq_classes_school_id_id ON classes (school_id, id)"),
+      (err) => err.code === "55P03");
+  } finally {
+    await holder.query("ROLLBACK").catch(() => {});
+    holder.release();
+    builder.release();
+  }
+  assert.equal((await catalog(name)).find((r) => r.name === "uq_classes_school_id_id").state, "false");
+}
+
+test("13. index INVALID étranger ou marqué : rollback limité à la provenance vérifiée (revue CTO a)", { skip }, async () => {
+  const db = await seededDatabase("invalid");
+  // a) index INVALID portant le commentaire d'un autre chantier : jamais supprimé.
+  await interruptedIndex(db.name, db.a);
+  await pool(db.name).query("COMMENT ON INDEX uq_classes_school_id_id IS 'autre-chantier'");
+  await psqlFails(db.name, F.keys, /TENANT_INTEGRITY_FOREIGN_OBJECT : uq_classes_school_id_id/);
+  await psqlFails(db.name, F.keysRollback, /TENANT_INTEGRITY_ROLLBACK_FOREIGN_OBJECT : uq_classes_school_id_id \(état foreign\)/);
+  assert.equal((await catalog(db.name)).find((r) => r.name === "uq_classes_school_id_id").note, "autre-chantier");
+  // b) index INVALID marqué schéma : jamais supprimé par le rollback de migration.
+  await pool(db.name).query("COMMENT ON INDEX uq_classes_school_id_id IS 'somafrik:security-tenant-01:schema'");
+  await psqlFails(db.name, F.keysRollback, /TENANT_INTEGRITY_ROLLBACK_FOREIGN_OBJECT : uq_classes_school_id_id \(état foreign\)/);
+  // c) index INVALID portant le marqueur de migration : provenance vérifiée, supprimé.
+  await pool(db.name).query(`COMMENT ON INDEX uq_classes_school_id_id IS '${MARKER}'`);
+  await psqlFails(db.name, F.keys, /TENANT_INTEGRITY_INVALID_LEFTOVER : index uq_classes_school_id_id non valide \(invalid_owned\)/);
+  await psqlOk(db.name, F.keysRollback);
+  assert.ok(!(await catalog(db.name)).some((r) => r.name === "uq_classes_school_id_id"));
+  await psqlOk(db.name, F.keys);
+  await psqlOk(db.name, F.keysRollback);
+});
+
+test("14. sérialisation des opérateurs et création sans IF NOT EXISTS (revue CTO b)", { skip }, async () => {
+  const db = await seededDatabase("serial");
+  const other = await pool(db.name).connect();
+  try {
+    // Un autre opérateur détient le verrou consultatif : tous les scripts mutants refusent, sans effet.
+    assert.equal((await other.query("SELECT pg_try_advisory_lock(735011, 1208) AS ok")).rows[0].ok, true);
+    const before1 = await catalog(db.name);
+    for (const file of [F.keys, F.keysRollback, F.ta, F.taValidate, F.taRollback, F.en, F.enValidate, F.enRollback]) {
+      await psqlFails(db.name, file, /TENANT_INTEGRITY_CONCURRENT_OPERATOR/);
+    }
+    assert.deepEqual(await catalog(db.name), before1);
+    await other.query("SELECT pg_advisory_unlock(735011, 1208)");
+    await psqlOk(db.name, F.keys);
+  } finally {
+    await other.query("SELECT pg_advisory_unlock_all()").catch(() => {});
+    other.release();
+  }
+  // Aucun « IF NOT EXISTS » : un homonyme apparu après le contrôle ferait échouer la création (42P07)
+  // au lieu d'être adopté ; chaque CREATE est immédiatement suivi de son COMMENT.
+  const sql = require("node:fs").readFileSync(path.join(MIGRATIONS, F.keys), "utf8").replace(/--[^\n]*/g, "");
+  assert.doesNotMatch(sql, /IF NOT EXISTS/i);
+  const creates = [...sql.matchAll(/CREATE UNIQUE INDEX CONCURRENTLY (\w+) ON [^\n]+\nCOMMENT ON INDEX public\.(\w+) IS/g)];
+  assert.deepEqual(creates.map((m) => [m[1], m[2]]),
+    [["uq_classes_school_id_id", "uq_classes_school_id_id"], ["uq_teachers_school_id_id", "uq_teachers_school_id_id"],
+     ["uq_academic_years_school_id_id", "uq_academic_years_school_id_id"]]);
+  await psqlOk(db.name, F.keysRollback);
+});
+
+test("15. readiness : triggers RI R/D, session_replication_role et mode gate (revue CTO c, d)", { skip }, async () => {
+  const db = await seededDatabase("ri");
+  const p = pool(db.name);
+  await psqlFails(db.name, F.verify, /TENANT_INTEGRITY_NOT_READY : périmètre\(s\) non prêt\(s\) : teacher_assignments/,
+    { vars: { gate: "teacher_assignments" } });
+  await psqlFails(db.name, F.verify, /TENANT_INTEGRITY_NOT_READY : gate « x » inconnu/, { vars: { gate: "x" } });
+  await applyAll(db.name);
+  const ok = await psqlOk(db.name, F.verify, { vars: { gate: "all" } });
+  assert.match(ok.stderr, /TENANT_INTEGRITY_READY : all/);
+  const triggers = (await p.query(
+    `SELECT t.tgname, t.tgrelid::regclass::text AS rel FROM pg_trigger t JOIN pg_constraint c ON c.oid = t.tgconstraint
+      WHERE c.conname = 'teacher_assignments_class_tenant_fk' ORDER BY 2, 1`)).rows;
+  assert.equal(triggers.length, 4, "4 triggers RI par FK");
+  const parentTrigger = triggers.find((t) => t.rel === "classes");
+  for (const [mode, label] of [["ENABLE REPLICA", "R"], ["DISABLE", "D"]]) {
+    await p.query(`ALTER TABLE classes ${mode} TRIGGER "${parentTrigger.tgname}"`);
+    const r = await readiness(db.name);
+    assert.equal(r.ready.teacher_assignments, false, `trigger ${label} : non prêt`);
+    assert.match(r.objects.teacher_assignments_class_tenant_fk.state, new RegExp(`^valid:migration:ri_bad\\(4:.*${label}`));
+    assert.equal(r.ready.enrollments, true);
+    await psqlFails(db.name, F.verify, /TENANT_INTEGRITY_NOT_READY/, { vars: { gate: "teacher_assignments" } });
+    await p.query(`ALTER TABLE classes ENABLE TRIGGER "${parentTrigger.tgname}"`);
+  }
+  assert.deepEqual((await readiness(db.name)).ready, { enrollments: true, teacher_assignments: true });
+  // session_replication_role : session replica, puis forçage au niveau de la base.
+  const session = await readiness(db.name, { env: { PGOPTIONS: "-c session_replication_role=replica" } });
+  assert.deepEqual(session.ready, { enrollments: false, teacher_assignments: false });
+  assert.equal(session.objects.session_replication_role.state, "session:replica");
+  await p.query(`ALTER DATABASE ${db.name} SET session_replication_role = replica`);
+  try {
+    const forced = await readiness(db.name, { env: { PGOPTIONS: "-c session_replication_role=origin" } });
+    assert.equal(forced.objects.session_replication_role.state, "forced_by_db_or_role_setting");
+    assert.deepEqual(forced.ready, { enrollments: false, teacher_assignments: false });
+    const pre = await psqlFails(db.name, F.preflight, /TENANT_INTEGRITY_PREFLIGHT_STOP/);
+    assert.match(pre.stdout, /^environment\|session_replication_role\|state:session:replica\|\|t$/m);
+  } finally {
+    await p.query(`ALTER DATABASE ${db.name} RESET session_replication_role`);
+  }
+  assert.deepEqual((await readiness(db.name)).ready, { enrollments: true, teacher_assignments: true });
+});
+
+test("16. garde d'identité : base et empreinte obligatoires, étape identify sans effet", { skip }, async () => {
+  const db = await seededDatabase("identity");
+  const before1 = await catalog(db.name);
+  const fp = await fingerprint(db.name);
+  for (const file of [F.keys, F.ta, F.preflight, F.verify]) {
+    await psqlFails(db.name, file, /TENANT_INTEGRITY_IDENTITY : -v expected_db=<base> est obligatoire/, { vars: { expected_db: undefined } });
+    await psqlFails(db.name, file, /TENANT_INTEGRITY_IDENTITY : -v expected_fingerprint/, { vars: { expected_fingerprint: undefined } });
+    await psqlFails(db.name, file, /TENANT_INTEGRITY_IDENTITY : base courante différente/, { vars: { expected_db: "somafrik_autre_base" } });
+    const identify = await psqlFails(db.name, file, /étape 1 \(identify\) terminée/, { fingerprint: "identify" });
+    assert.match(identify.stdout + identify.stderr, new RegExp(`fingerprint= ${fp}`));
+    await psqlFails(db.name, file, /TENANT_INTEGRITY_IDENTITY : empreinte différente/, { fingerprint: "0".repeat(32) });
+  }
+  assert.deepEqual(await catalog(db.name), before1, "aucune action sans identité confirmée");
+  // L'empreinte change si les établissements changent : une confirmation périmée est refusée.
+  await seedSchool(db.name, "LC");
+  await psqlFails(db.name, F.keys, /TENANT_INTEGRITY_IDENTITY : empreinte différente/, { fingerprint: fp });
 });

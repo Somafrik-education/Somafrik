@@ -90,14 +90,23 @@ test("en-têtes : mode d'exécution, verrous bornés, statut LOT 1 non activé",
   for (const name of FILES) {
     const sql = read(name);
     assert.match(sql, /^-- SECURITY-TENANT-01 \/ LOT 1/, name);
-    assert.match(sql, /psql "<url>" -X/, name);
+    assert.match(sql, /psql -X /, name);
+    assert.doesNotMatch(sql, /<url>|postgres(ql)?:\/\//i, `${name} : jamais d'URL (secret) en argument`);
+    assert.match(sql, /SET search_path = pg_catalog, public, pg_temp;/, name);
+    assert.match(sql, /\\if :\{\?expected_db\}/, `${name} : garde d'identité`);
+    assert.match(sql, /pg_temp\.t01_fingerprint\(\) AS t01_fingerprint \\gset/, name);
     if (!/\.(verify|preflight)\.sql$/.test(name)) assert.match(sql, /lock_timeout/, name);
   }
   for (const name of FILES.filter((n) => /_0\d_[a-z_]+\.sql$/.test(n) && !/\.(rollback|validate)\.sql$/.test(n))) {
     assert.match(read(name), /jamais appliqué au démarrage|NI au démarrage/, name);
     assert.ok(FILES.includes(name.replace(/\.sql$/, ".rollback.sql")), `${name} sans rollback`);
   }
-  assert.match(read("20261208_tenant_integrity_01_parent_keys.sql"), /HORS transaction/);
+  for (const name of FILES.filter((n) => !/\.(verify|preflight)\.sql$/.test(n))) {
+    assert.match(read(name), /pg_try_advisory(_xact)?_lock\(735011, 1208\)/, `${name} : opérateurs sérialisés`);
+  }
+  const keys = read("20261208_tenant_integrity_01_parent_keys.sql");
+  assert.match(keys, /HORS transaction/);
+  assert.doesNotMatch(keys.replace(/--[^\n]*/g, ""), /IF NOT EXISTS/i, "aucune adoption d'un homonyme concurrent");
   assert.match(read("20261208_tenant_integrity_02_teacher_assignments.sql"), /--single-transaction/);
   assert.match(read("20261208_tenant_integrity_03_enrollments.sql"), /--single-transaction/);
 });
