@@ -1,0 +1,90 @@
+# Inventaire catalogue PostgreSQL après repository.init() — develop@1d3429d9
+
+         tbl         |                   conname                   | contype | convalidated |                                                                                                               def                                                                                                               
+---------------------+---------------------------------------------+---------+--------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ academic_years      | academic_years_pkey                         | p       | t            | PRIMARY KEY (id)
+ academic_years      | academic_years_school_id_fkey               | f       | t            | FOREIGN KEY (school_id) REFERENCES schools(id)
+ academic_years      | academic_years_school_id_name_key           | u       | t            | UNIQUE (school_id, name)
+ classes             | classes_academic_year_id_fkey               | f       | t            | FOREIGN KEY (academic_year_id) REFERENCES academic_years(id)
+ classes             | classes_class_code_key                      | u       | t            | UNIQUE (class_code)
+ classes             | classes_group_id_fkey                       | f       | t            | FOREIGN KEY (group_id) REFERENCES education_class_groups(id)
+ classes             | classes_level_id_fkey                       | f       | t            | FOREIGN KEY (level_id) REFERENCES education_levels(id)
+ classes             | classes_pkey                                | p       | t            | PRIMARY KEY (id)
+ classes             | classes_school_id_fkey                      | f       | t            | FOREIGN KEY (school_id) REFERENCES schools(id)
+ classes             | classes_status_check                        | c       | t            | CHECK ((status = ANY (ARRAY['active'::text, 'inactive'::text])))
+ classes             | classes_stream_id_fkey                      | f       | t            | FOREIGN KEY (stream_id) REFERENCES education_streams(id)
+ subjects            | subjects_display_order_check                | c       | t            | CHECK (((display_order IS NULL) OR (display_order >= 0)))
+ subjects            | subjects_parent_not_self                    | c       | t            | CHECK (((parent_subject_id IS NULL) OR (parent_subject_id <> id)))
+ subjects            | subjects_parent_same_school_fk              | f       | t            | FOREIGN KEY (school_id, parent_subject_id) REFERENCES subjects(school_id, id) ON DELETE RESTRICT
+ subjects            | subjects_pkey                               | p       | t            | PRIMARY KEY (id)
+ subjects            | subjects_school_id_fkey                     | f       | t            | FOREIGN KEY (school_id) REFERENCES schools(id)
+ teachers            | teachers_pkey                               | p       | t            | PRIMARY KEY (id)
+ teachers            | teachers_school_id_fkey                     | f       | t            | FOREIGN KEY (school_id) REFERENCES schools(id)
+ teachers            | teachers_teacher_code_key                   | u       | t            | UNIQUE (teacher_code)
+ teachers            | teachers_user_id_fkey                       | f       | t            | FOREIGN KEY (user_id) REFERENCES users(id)
+ students            | students_address_len_check                  | c       | t            | CHECK (((address IS NULL) OR (char_length(address) <= 500)))
+ students            | students_administrative_notes_len_check     | c       | t            | CHECK (((administrative_notes IS NULL) OR (char_length(administrative_notes) <= 2000)))
+ students            | students_canonical_identifier_format_check  | c       | f            | CHECK ((((student_code)::text ~ '^[A-Z]{2}-[A-Z0-9]{2,5}-EL-[0-9]{2}-[0-9]{3}$'::text) AND (NOT (login_code IS DISTINCT FROM (student_code)::text)) AND (NOT (identity_code IS DISTINCT FROM (student_code)::text)))) NOT VALID
+ students            | students_nationality_len_check              | c       | t            | CHECK (((nationality IS NULL) OR (char_length(nationality) <= 120)))
+ students            | students_pkey                               | p       | t            | PRIMARY KEY (id)
+ students            | students_preferred_name_len_check           | c       | t            | CHECK (((preferred_name IS NULL) OR (char_length(preferred_name) <= 120)))
+ students            | students_school_id_fkey                     | f       | t            | FOREIGN KEY (school_id) REFERENCES schools(id)
+ students            | students_student_code_key                   | u       | t            | UNIQUE (student_code)
+ students            | students_user_id_fkey                       | f       | t            | FOREIGN KEY (user_id) REFERENCES users(id)
+ enrollments         | enrollments_academic_year_id_fkey           | f       | t            | FOREIGN KEY (academic_year_id) REFERENCES academic_years(id)
+ enrollments         | enrollments_class_id_fkey                   | f       | t            | FOREIGN KEY (class_id) REFERENCES classes(id)
+ enrollments         | enrollments_pkey                            | p       | t            | PRIMARY KEY (id)
+ enrollments         | enrollments_school_id_fkey                  | f       | t            | FOREIGN KEY (school_id) REFERENCES schools(id)
+ enrollments         | enrollments_student_id_academic_year_id_key | u       | t            | UNIQUE (student_id, academic_year_id)
+ enrollments         | enrollments_student_id_fkey                 | f       | t            | FOREIGN KEY (student_id) REFERENCES students(id)
+ teacher_assignments | teacher_assignments_academic_year_id_fkey   | f       | t            | FOREIGN KEY (academic_year_id) REFERENCES academic_years(id)
+ teacher_assignments | teacher_assignments_class_id_fkey           | f       | t            | FOREIGN KEY (class_id) REFERENCES classes(id)
+ teacher_assignments | teacher_assignments_pkey                    | p       | t            | PRIMARY KEY (id)
+ teacher_assignments | teacher_assignments_school_id_fkey          | f       | t            | FOREIGN KEY (school_id) REFERENCES schools(id)
+ teacher_assignments | teacher_assignments_subject_id_fkey         | f       | t            | FOREIGN KEY (subject_id) REFERENCES subjects(id)
+ teacher_assignments | teacher_assignments_teacher_id_fkey         | f       | t            | FOREIGN KEY (teacher_id) REFERENCES teachers(id)
+(41 rows)
+
+      tablename      |                      indexname                       |                                                                                                             indexdef                                                                                                              
+---------------------+------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ academic_years      | academic_years_pkey                                  | CREATE UNIQUE INDEX academic_years_pkey ON public.academic_years USING btree (id)
+ academic_years      | academic_years_school_id_name_key                    | CREATE UNIQUE INDEX academic_years_school_id_name_key ON public.academic_years USING btree (school_id, name)
+ classes             | classes_class_code_key                               | CREATE UNIQUE INDEX classes_class_code_key ON public.classes USING btree (class_code)
+ classes             | classes_pkey                                         | CREATE UNIQUE INDEX classes_pkey ON public.classes USING btree (id)
+ classes             | idx_classes_school_updated_at_id                     | CREATE INDEX idx_classes_school_updated_at_id ON public.classes USING btree (school_id, updated_at, id)
+ classes             | uq_classes_structural_offering                       | CREATE UNIQUE INDEX uq_classes_structural_offering ON public.classes USING btree (school_id, academic_year_id, level_id, stream_id, group_id) NULLS NOT DISTINCT WHERE (level_id IS NOT NULL)
+ enrollments         | enrollments_pkey                                     | CREATE UNIQUE INDEX enrollments_pkey ON public.enrollments USING btree (id)
+ enrollments         | enrollments_student_id_academic_year_id_key          | CREATE UNIQUE INDEX enrollments_student_id_academic_year_id_key ON public.enrollments USING btree (student_id, academic_year_id)
+ enrollments         | idx_enrollments_school_class_status_student          | CREATE INDEX idx_enrollments_school_class_status_student ON public.enrollments USING btree (school_id, class_id, status, student_id)
+ enrollments         | idx_enrollments_school_student_updated_at            | CREATE INDEX idx_enrollments_school_student_updated_at ON public.enrollments USING btree (school_id, student_id, updated_at)
+ students            | idx_students_school_id                               | CREATE INDEX idx_students_school_id ON public.students USING btree (school_id)
+ students            | idx_students_school_search                           | CREATE INDEX idx_students_school_search ON public.students USING btree (school_id, student_code, first_name, last_name)
+ students            | students_identity_code_unique                        | CREATE UNIQUE INDEX students_identity_code_unique ON public.students USING btree (identity_code) WHERE (identity_code IS NOT NULL)
+ students            | students_pkey                                        | CREATE UNIQUE INDEX students_pkey ON public.students USING btree (id)
+ students            | students_school_id_id_uidx                           | CREATE UNIQUE INDEX students_school_id_id_uidx ON public.students USING btree (school_id, id)
+ students            | students_school_login_code_unique                    | CREATE UNIQUE INDEX students_school_login_code_unique ON public.students USING btree (school_id, login_code) WHERE (login_code IS NOT NULL)
+ students            | students_student_code_key                            | CREATE UNIQUE INDEX students_student_code_key ON public.students USING btree (student_code)
+ students            | students_user_id_unique                              | CREATE UNIQUE INDEX students_user_id_unique ON public.students USING btree (user_id) WHERE (user_id IS NOT NULL)
+ subjects            | idx_subjects_parent_subject_id                       | CREATE INDEX idx_subjects_parent_subject_id ON public.subjects USING btree (parent_subject_id) WHERE (parent_subject_id IS NOT NULL)
+ subjects            | subjects_pkey                                        | CREATE UNIQUE INDEX subjects_pkey ON public.subjects USING btree (id)
+ subjects            | uq_subjects_parent_child_name                        | CREATE UNIQUE INDEX uq_subjects_parent_child_name ON public.subjects USING btree (school_id, parent_subject_id, lower(btrim(name))) WHERE (parent_subject_id IS NOT NULL)
+ subjects            | uq_subjects_school_id_id                             | CREATE UNIQUE INDEX uq_subjects_school_id_id ON public.subjects USING btree (school_id, id)
+ subjects            | uq_subjects_school_subject_code                      | CREATE UNIQUE INDEX uq_subjects_school_subject_code ON public.subjects USING btree (school_id, subject_code)
+ teacher_assignments | idx_teacher_assignments_school_teacher_updated_at_id | CREATE INDEX idx_teacher_assignments_school_teacher_updated_at_id ON public.teacher_assignments USING btree (school_id, teacher_id, updated_at, id)
+ teacher_assignments | idx_teacher_assignments_school_updated_at_id         | CREATE INDEX idx_teacher_assignments_school_updated_at_id ON public.teacher_assignments USING btree (school_id, updated_at, id)
+ teacher_assignments | teacher_assignments_pkey                             | CREATE UNIQUE INDEX teacher_assignments_pkey ON public.teacher_assignments USING btree (id)
+ teacher_assignments | uq_teacher_assignments_active_tuple                  | CREATE UNIQUE INDEX uq_teacher_assignments_active_tuple ON public.teacher_assignments USING btree (teacher_id, class_id, subject_id, academic_year_id, assignment_role) WHERE (COALESCE(status, 'active'::text) = 'active'::text)
+ teachers            | idx_teachers_school_legacy_code                      | CREATE INDEX idx_teachers_school_legacy_code ON public.teachers USING btree (school_id, legacy_teacher_code) WHERE (legacy_teacher_code IS NOT NULL)
+ teachers            | teachers_pkey                                        | CREATE UNIQUE INDEX teachers_pkey ON public.teachers USING btree (id)
+ teachers            | teachers_school_user_unique                          | CREATE UNIQUE INDEX teachers_school_user_unique ON public.teachers USING btree (school_id, user_id) WHERE (user_id IS NOT NULL)
+ teachers            | teachers_teacher_code_key                            | CREATE UNIQUE INDEX teachers_teacher_code_key ON public.teachers USING btree (teacher_code)
+(31 rows)
+
+   tbl    |                tgname                 | tgenabled 
+----------+---------------------------------------+-----------
+ subjects | trg_subjects_hierarchy                | O
+ teachers | teachers_business_profile_exclusivity | O
+ students | students_permanent_identity_immutable | O
+ students | students_permanent_identity_insert    | O
+(4 rows)
+

@@ -1,0 +1,74 @@
+# Base : somafrik_tenant01_proto (clone jetable + feasibility_composite_fk_prototype.sql)
+
+Pager usage is off.
+BEGIN
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+CREATE TABLE
+INSERT 0 1
+INSERT 0 1
+psql:repro_cross_tenant_writes.sql:32: ERROR:  insert or update on table "teacher_assignments" violates foreign key constraint "t01p_ta_class_tenant_fk"
+DETAIL:  Key (school_id, class_id)=(2b729b6f-32b0-4fc8-a69a-c02d6113ec6e, d50c0368-80f7-4321-b2ea-5808a73d174f) is not present in table "classes".
+INSERT 0 1
+psql:repro_cross_tenant_writes.sql:37: ERROR:  insert or update on table "teacher_assignments" violates foreign key constraint "t01p_ta_subject_tenant_fk"
+DETAIL:  Key (school_id, subject_id)=(2b729b6f-32b0-4fc8-a69a-c02d6113ec6e, 8fe205b8-c981-49f3-b541-b8516215709c) is not present in table "subjects".
+INSERT 0 1
+psql:repro_cross_tenant_writes.sql:42: ERROR:  insert or update on table "teacher_assignments" violates foreign key constraint "t01p_ta_teacher_tenant_fk"
+DETAIL:  Key (school_id, teacher_id)=(2b729b6f-32b0-4fc8-a69a-c02d6113ec6e, 6476f8a6-7bef-41ee-9ca5-575da7a8c80f) is not present in table "teachers".
+INSERT 0 1
+psql:repro_cross_tenant_writes.sql:47: ERROR:  insert or update on table "teacher_assignments" violates foreign key constraint "t01p_ta_year_tenant_fk"
+DETAIL:  Key (school_id, academic_year_id)=(2b729b6f-32b0-4fc8-a69a-c02d6113ec6e, 2639f75f-1f80-4680-a053-6b45db2dc974) is not present in table "academic_years".
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+psql:repro_cross_tenant_writes.sql:57: ERROR:  insert or update on table "teacher_assignments" violates foreign key constraint "t01p_ta_class_tenant_fk"
+DETAIL:  Key (school_id, class_id)=(2b729b6f-32b0-4fc8-a69a-c02d6113ec6e, d50c0368-80f7-4321-b2ea-5808a73d174f) is not present in table "classes".
+INSERT 0 1
+DO
+INSERT 0 1
+INSERT 0 1
+psql:repro_cross_tenant_writes.sql:82: ERROR:  insert or update on table "enrollments" violates foreign key constraint "t01p_en_class_tenant_fk"
+DETAIL:  Key (school_id, class_id)=(2b729b6f-32b0-4fc8-a69a-c02d6113ec6e, d50c0368-80f7-4321-b2ea-5808a73d174f) is not present in table "classes".
+INSERT 0 1
+psql:repro_cross_tenant_writes.sql:87: ERROR:  insert or update on table "enrollments" violates foreign key constraint "t01p_en_student_tenant_fk"
+DETAIL:  Key (school_id, student_id)=(463effe2-ecd2-470a-a129-43d6dc480845, 096ac9e5-e9b5-4abc-b18f-8cb95d0cfa99) is not present in table "students".
+INSERT 0 1
+DELETE 0
+psql:repro_cross_tenant_writes.sql:93: ERROR:  insert or update on table "enrollments" violates foreign key constraint "t01p_en_year_tenant_fk"
+DETAIL:  Key (school_id, academic_year_id)=(2b729b6f-32b0-4fc8-a69a-c02d6113ec6e, 2639f75f-1f80-4680-a053-6b45db2dc974) is not present in table "academic_years".
+INSERT 0 1
+psql:repro_cross_tenant_writes.sql:97: ERROR:  insert or update on table "enrollments" violates foreign key constraint "t01p_en_class_tenant_fk"
+DETAIL:  Key (school_id, class_id)=(2b729b6f-32b0-4fc8-a69a-c02d6113ec6e, d50c0368-80f7-4321-b2ea-5808a73d174f) is not present in table "classes".
+INSERT 0 1
+psql:repro_cross_tenant_writes.sql:103: ERROR:  insert or update on table "enrollments" violates foreign key constraint "t01p_en_class_tenant_fk"
+DETAIL:  Key (school_id, class_id)=(2b729b6f-32b0-4fc8-a69a-c02d6113ec6e, d50c0368-80f7-4321-b2ea-5808a73d174f) is not present in table "classes".
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+ case_id | accepted |                                                            description                                                            
+---------+----------+-----------------------------------------------------------------------------------------------------------------------------------
+ C03a    | f        | teacher_assignments.class_id = classe de B
+ C03b    | f        | teacher_assignments.subject_id = matière de B
+ C03c    | f        | teacher_assignments.teacher_id = enseignant de B
+ C03d    | f        | teacher_assignments.academic_year_id = année de B
+ C03e    | t        | teacher_assignments.academic_year_id ≠ classes.academic_year_id (même établissement)
+ C03u    | f        | UPDATE teacher_assignments SET class_id = classe de B
+ C03x    | f        | UPSERT materializeBackOfficeAssignment rejeté : there is no unique or exclusion constraint matching the ON CONFLICT specification
+ C06     | f        | enrollments.class_id = classe de B
+ C06b    | f        | enrollments.student_id = élève de A sous school_id = B
+ C06c    | f        | enrollments.academic_year_id = année de B
+ C06u    | f        | UPDATE enrollments SET class_id = classe de B
+ C06x    | f        | ON CONFLICT (student_id, academic_year_id) DO UPDATE SET class_id = classe de B
+ C07     | t        | classes.academic_year_id = année de B
+ EN-OK   | t        | inscription cohérente A/A/A
+ TA-OK   | t        | affectation cohérente A/A/A/A
+(15 rows)
+
+ROLLBACK

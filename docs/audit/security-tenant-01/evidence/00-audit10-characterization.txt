@@ -1,0 +1,24 @@
+# node --test lib/schoolSetupGuided.audit10.pg.test.js — PostgreSQL 16.15 loopback — develop@1d3429d9
+ok 1 - AUDIT10-PG-00 — établissement complet : les 10 étapes sont satisfaites sur données PostgreSQL réelles
+ok 2 - AUDIT10-PG-01 — anomalie prod : adresse vide → seule l'adresse est signalée manquante
+ok 3 - AUDIT10-PG-02 — devise : `currency: ""` dans profile_payload ne masque pas la devise du pays (lecture canonique)
+ok 4 - AUDIT10-PG-03 — adresse/téléphone historiques dans profile_payload : l'assistant lit la valeur présentée par l'API
+ok 5 - AUDIT10-PG-04 — matière archivée : l'étape 4 n'est plus satisfaite
+ok 6 - AUDIT10-PG-05 — enseignant archivé (affectation encore active) : l'étape 5 n'est plus satisfaite
+ok 7 - AUDIT10-PG-06 — inscription retirée (WITHDRAWN) : l'étape 6 n'est plus satisfaite
+ok 8 - AUDIT10-PG-06b — inscription `active` (minuscule) reste une inscription valide
+ok 9 - AUDIT10-PG-08 — type d'évaluation archivé : l'étape 8 n'est plus satisfaite
+ok 10 - AUDIT10-PG-10 — utilisateur archivé seul : l'étape 10 n'est plus satisfaite
+ok 11 - AUDIT10-PG-ISO — isolation : les données d'un autre établissement ne satisfont aucune étape
+ok 12 - AUDIT10-PG-C01 — affectation sur une classe inactive (tombstone) : l'étape 5 n'est pas satisfaite
+ok 13 - AUDIT10-PG-C02 — affectation sur une matière archivée : l'étape 5 n'est pas satisfaite
+# \# CARACTERISATION C03 {"crossClass":{"accepted":true},"crossSubject":{"accepted":true}}
+ok 14 - AUDIT10-PG-C03 — affectation vers une classe ou une matière d'un autre établissement : refusée ou non comptée
+ok 15 - AUDIT10-PG-C04 — inscription dans une classe inactive (tombstone) : l'étape 6 n'est pas satisfaite
+ok 16 - AUDIT10-PG-C05 — seule classe inactive (tombstone) : l'étape 3 n'est pas satisfaite
+# \# CARACTERISATION C06 {"cross":{"accepted":true}}
+ok 17 - AUDIT10-PG-C06 — inscription vers une classe d'un autre établissement : refusée ou non comptée
+# tests 17
+# pass 17
+# fail 0
+# skipped 0

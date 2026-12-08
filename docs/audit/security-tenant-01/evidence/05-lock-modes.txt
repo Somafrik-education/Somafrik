@@ -1,0 +1,15 @@
+# Verrous mesurés (clone jetable)
+BEGIN
+ALTER TABLE
+ALTER TABLE
+ADD ... NOT VALID|classes|AccessExclusiveLock
+ADD ... NOT VALID|classes|AccessShareLock
+ADD ... NOT VALID|classes|ShareRowExclusiveLock
+ADD ... NOT VALID|teacher_assignments|AccessExclusiveLock
+ADD ... NOT VALID|teacher_assignments|AccessShareLock
+ADD ... NOT VALID|teacher_assignments|ShareRowExclusiveLock
+ROLLBACK
+BEGIN
+ALTER TABLE
+VALIDATE CONSTRAINT|teacher_assignments|ShareUpdateExclusiveLock
+ROLLBACK
