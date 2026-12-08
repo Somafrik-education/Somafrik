@@ -43,6 +43,7 @@ DB_PROTO="somafrik_tenant01_proto_$SFX"   # clone seed + prototype FK
 DB_LOCK="somafrik_tenant01_lock_$SFX"     # clone seed, mesures de verrous
 DB_STOP="somafrik_tenant01_stop_$SFX"     # clone seed + anomalie injectée (précontrôle STOP)
 DB_RLS="somafrik_tenant01_rls_$SFX"       # clone seed + politique RLS filtrante
+DB_RI="somafrik_tenant01_ri_$SFX"         # clone seed : fixture H3/H4, triggers RI, session_replication_role
 RO_ROLE="t01_ro_$SFX"
 CREATED_DBS=()
 CREATED_ROLE=""
@@ -107,7 +108,7 @@ create_db "$DB_EMPTY"; create_db "$DB_SEED"
 # Base seedée propre (un seul boot) pour les clones.
 admin "DROP DATABASE $DB_SEED WITH (FORCE)"; admin "CREATE DATABASE $DB_SEED"
 boot "$DB_SEED" true OK "boot seed (base de clonage)" > /dev/null
-for db in "$DB_PROTO" "$DB_LOCK" "$DB_STOP" "$DB_RLS"; do create_db "$db" "$DB_SEED"; done
+for db in "$DB_PROTO" "$DB_LOCK" "$DB_STOP" "$DB_RLS" "$DB_RI"; do create_db "$db" "$DB_SEED"; done
 
 # --- 01 / 02 : reproduction, prototype, rollback --------------------------------------------------
 { hdr "Reproduction sur develop (sans contrainte) — attendu : baseline (row_count > 0 pour chaque cas accepté)"
@@ -156,7 +157,7 @@ for db in "$DB_PROTO" "$DB_LOCK" "$DB_STOP" "$DB_RLS"; do create_db "$db" "$DB_S
 
 # --- 04 : précontrôle --------------------------------------------------------------------------------
 admin "CREATE ROLE $RO_ROLE LOGIN PASSWORD '$RO_ROLE'"; CREATED_ROLE="$RO_ROLE"
-for db in "$DB_SEED" "$DB_STOP" "$DB_RLS"; do
+for db in "$DB_SEED" "$DB_STOP" "$DB_RLS" "$DB_RI"; do
   "${PSQL[@]}" -q -d "$db" -c "GRANT USAGE ON SCHEMA public TO $RO_ROLE; GRANT SELECT ON ALL TABLES IN SCHEMA public TO $RO_ROLE"
 done
 # Anomalie injectée sur le clone STOP uniquement (aucune contrainte n'existe : l'écriture passe, cf. C06).
@@ -194,6 +195,46 @@ PF="$HERE/preflight_cross_tenant_readonly.sql"
   out="$(ro -v expected_db="$DB_SEED" -v expected_fingerprint="$FP_SEED" -d "$DB_SEED" -f "$PF" 2>&1)" || die "GO attendu : échec"
   printf '%s\n' "$out"
   printf '%s\n' "$out" | grep -q 'VERDICT = GO' || die "GO attendu"
+
+  echo "## 9. Fixture H3/H4 (INFO, non bloquant) → GO, info_anomaly_rows = somme EXPLICITE des 4 compteurs H3/H4"
+  "${PSQL[@]}" -q -d "$DB_RI" <<'SQL'
+-- H3 : la classe d'une affectation existante passe sur une autre année du MÊME établissement.
+INSERT INTO academic_years (school_id, name) SELECT c.school_id, 'T01-H3' FROM classes c
+ WHERE c.id = (SELECT class_id FROM teacher_assignments ORDER BY id LIMIT 1);
+UPDATE classes SET academic_year_id = (SELECT id FROM academic_years WHERE name = 'T01-H3')
+ WHERE id = (SELECT class_id FROM teacher_assignments ORDER BY id LIMIT 1);
+-- H4 : une classe (sans affectation ni inscription) rattachée à l'année d'un AUTRE établissement.
+INSERT INTO classes (school_id, academic_year_id, class_code, name)
+SELECT s.id, (SELECT y.id FROM academic_years y WHERE y.school_id <> s.id ORDER BY y.id LIMIT 1), 'T01-H4-CLS', 'T01 H4'
+  FROM schools s ORDER BY s.school_code LIMIT 1;
+SQL
+  FP_RI="$(fingerprint "$DB_RI")"; [ -n "$FP_RI" ] || die "empreinte RI introuvable"
+  out="$(ro -v expected_db="$DB_RI" -v expected_fingerprint="$FP_RI" -d "$DB_RI" -f "$PF" 2>&1)" || die "fixture H3/H4 : GO attendu"
+  printf '%s\n' "$out" | grep -E '_H[34] |VERDICT'
+  sum="$(printf '%s\n' "$out" | awk -F' *\\| *' '$1 ~ /INFO/ && $2 ~ /^(TA_info_year_differs_from_class_year_H3|EN_info_year_differs_from_class_year_H3|CLS_info_year_other_school_H4|CLS_info_orphan_year_H4)$/ {s += $3} END {print s + 0}' | head -1)"
+  h4="$(printf '%s\n' "$out" | awk -F' *\\| *' '$2 == "CLS_info_year_other_school_H4" {print $3; exit}')"
+  echo "somme explicite H3/H4 = $sum ; CLS_info_year_other_school_H4 = $h4"
+  [ "${h4:-0}" -ge 1 ] || die "fixture H4 non détectée"
+  [ "$sum" -ge 2 ] || die "fixture H3/H4 : au moins 2 anomalies attendues"
+  printf '%s\n' "$out" | grep -Eq "VERDICT = GO .*info_anomaly_rows = $sum \\)" || die "info_anomaly_rows différent de la somme explicite ($sum)"
+
+  echo "## 10. Trigger RI d'une FK existante en mode REPLICA (R) → STOP attendu (R seul ≠ actif en origin)"
+  TRG="$("${PSQL[@]}" -tA -d "$DB_RI" -c "SELECT t.tgname FROM pg_trigger t JOIN pg_constraint c ON c.oid = t.tgconstraint WHERE c.contype = 'f' AND c.conrelid = 'teacher_assignments'::regclass AND c.confrelid = 'classes'::regclass AND t.tgrelid = 'classes'::regclass ORDER BY 1 LIMIT 1")"
+  [ -n "$TRG" ] || die "trigger RI introuvable"
+  "${PSQL[@]}" -q -d "$DB_RI" -c "ALTER TABLE classes ENABLE REPLICA TRIGGER \"$TRG\""
+  expect_fail 'VERDICT STOP' "RI replica" ro -v expected_db="$DB_RI" -v expected_fingerprint="$FP_RI" -d "$DB_RI" -f "$PF"
+  out="$(ro -v expected_db="$DB_RI" -v expected_fingerprint="$FP_RI" -d "$DB_RI" -f "$PF" 2>&1)" || true  # STOP attendu (code 3), vérifié par expect_fail ci-dessus
+  printf '%s\n' "$out" | grep -E 'FK_ri_triggers_not_origin *\| *1$' || die "FK_ri_triggers_not_origin = 1 attendu"
+  "${PSQL[@]}" -q -d "$DB_RI" -c "ALTER TABLE classes ENABLE TRIGGER \"$TRG\""
+
+  echo "## 11. session_replication_role = replica forcé sur la base → STOP attendu"
+  admin "ALTER DATABASE $DB_RI SET session_replication_role = replica"
+  expect_fail 'VERDICT STOP' "session_replication_role" ro -v expected_db="$DB_RI" -v expected_fingerprint="$FP_RI" -d "$DB_RI" -f "$PF"
+  out="$(ro -v expected_db="$DB_RI" -v expected_fingerprint="$FP_RI" -d "$DB_RI" -f "$PF" 2>&1)" || true  # STOP attendu (code 3), vérifié par expect_fail ci-dessus
+  printf '%s\n' "$out" | grep -E 'ENV_session_replication_role_not_origin *\| *2$' || die "ENV_session_replication_role_not_origin = 2 attendu (session + forçage base)"
+  admin "ALTER DATABASE $DB_RI RESET session_replication_role"
+  ro -v expected_db="$DB_RI" -v expected_fingerprint="$FP_RI" -d "$DB_RI" -f "$PF" 2>&1 | grep -q 'VERDICT = GO' || die "GO attendu après restauration"
+  echo "restauration : GO"
 } > "$EVID/04-preflight-local-go-stop.txt"
 
 # --- 05 : verrous ------------------------------------------------------------------------------------

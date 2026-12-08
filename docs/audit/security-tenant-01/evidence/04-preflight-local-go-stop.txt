@@ -1,54 +1,54 @@
 # Précontrôle lecture seule (gate)
 # PostgreSQL : 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
 # Backend : inchangé depuis develop@1d3429d93b5fd3245e33c3e02628b14d50e37c26 ; scripts d'audit : docs/audit/security-tenant-01 (arbre de travail)
-# Bases jetables locales, suffixe 60440f0a (supprimées en fin d'exécution)
+# Bases jetables locales, suffixe 65899a65 (supprimées en fin d'exécution)
 
 ## 1. Compte superuser local → refus attendu
 role_read_only = f
-psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:95: ERROR:  T01_PREFLIGHT : le compte n'est pas en lecture seule (superuser, bypassrls ou droit d'écriture). STOP.
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:97: ERROR:  T01_PREFLIGHT : le compte n'est pas en lecture seule (superuser, bypassrls ou droit d'écriture). STOP.
 exit=3
 ## 2. expected_db erroné → refus attendu
-psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:77: ERROR:  T01_PREFLIGHT : base courante différente de expected_db. STOP.
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:79: ERROR:  T01_PREFLIGHT : base courante différente de expected_db. STOP.
 exit=3
 ## 3. expected_schema erroné → refus attendu
-psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:81: ERROR:  T01_PREFLIGHT : les 8 tables attendues ne sont pas toutes dans expected_schema. STOP.
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:83: ERROR:  T01_PREFLIGHT : les 8 tables attendues ne sont pas toutes dans expected_schema. STOP.
 exit=3
 ## 4. Étape 1 identify → signaux d'identité puis arrêt sans comptage
 role_read_only = t
-IDENTITÉ : database= somafrik_tenant01_seed_60440f0a  server_major= 16  in_recovery= f  tx_read_only= on  row_security= off
-IDENTITÉ : schools_count= 50  first_school_created_on= 2026-12-08  snapshot_at= 2026-12-08 19:32:48.034292+00
-IDENTITÉ : fingerprint= 76c3bf1930b8f3f9fb733722c2194229
-psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:119: ERROR:  T01_PREFLIGHT : étape 1 (identify) terminée — confirmer les signaux d'identité par un canal indépendant, puis relancer avec -v expected_fingerprint=<empreinte>. Aucun comptage exécuté.
+IDENTITÉ : database= somafrik_tenant01_seed_65899a65  server_major= 16  in_recovery= f  tx_read_only= on  row_security= off
+IDENTITÉ : schools_count= 50  first_school_created_on= 2026-12-08  snapshot_at= 2026-12-08 20:10:07.042217+00
+IDENTITÉ : fingerprint= fccefcbae55dcfbea48b7e0a5e67ae67
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:121: ERROR:  T01_PREFLIGHT : étape 1 (identify) terminée — confirmer les signaux d'identité par un canal indépendant, puis relancer avec -v expected_fingerprint=<empreinte>. Aucun comptage exécuté.
 exit=3
 ## 5. Empreinte d'une autre base (clone STOP) → refus attendu
 role_read_only = t
-IDENTITÉ : database= somafrik_tenant01_stop_60440f0a  server_major= 16  in_recovery= f  tx_read_only= on  row_security= off
-IDENTITÉ : schools_count= 50  first_school_created_on= 2026-12-08  snapshot_at= 2026-12-08 19:32:48.141004+00
-IDENTITÉ : fingerprint= 36db8fedd6d668dc4343659b4d812671
-psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:123: ERROR:  T01_PREFLIGHT : empreinte différente de expected_fingerprint (mauvaise base ou données modifiées depuis l'étape 1). STOP.
+IDENTITÉ : database= somafrik_tenant01_stop_65899a65  server_major= 16  in_recovery= f  tx_read_only= on  row_security= off
+IDENTITÉ : schools_count= 50  first_school_created_on= 2026-12-08  snapshot_at= 2026-12-08 20:10:07.155808+00
+IDENTITÉ : fingerprint= 07793b4a6b9b55bdcfb72a38d378a190
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:125: ERROR:  T01_PREFLIGHT : empreinte différente de expected_fingerprint (mauvaise base ou données modifiées depuis l'étape 1). STOP.
 exit=3
 ## 6. Politique RLS filtrante → échec attendu (pas de visibilité partielle)
 role_read_only = t
-IDENTITÉ : database= somafrik_tenant01_rls_60440f0a  server_major= 16  in_recovery= f  tx_read_only= on  row_security= off
-IDENTITÉ : schools_count= 50  first_school_created_on= 2026-12-08  snapshot_at= 2026-12-08 19:32:48.257068+00
-IDENTITÉ : fingerprint= b4876087d67a43f7547f5d11056df460
-psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:194: ERROR:  query would be affected by row-level security policy for table "enrollments"
+IDENTITÉ : database= somafrik_tenant01_rls_65899a65  server_major= 16  in_recovery= f  tx_read_only= on  row_security= off
+IDENTITÉ : schools_count= 50  first_school_created_on= 2026-12-08  snapshot_at= 2026-12-08 20:10:07.267844+00
+IDENTITÉ : fingerprint= e4ab57416b95213edc488a1326546e40
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:209: ERROR:  query would be affected by row-level security policy for table "enrollments"
 exit=3
 ## 7. Anomalie injectée (1 inscription → classe d'un autre établissement) → STOP attendu
 role_read_only = t
-IDENTITÉ : database= somafrik_tenant01_stop_60440f0a  server_major= 16  in_recovery= f  tx_read_only= on  row_security= off
-IDENTITÉ : schools_count= 50  first_school_created_on= 2026-12-08  snapshot_at= 2026-12-08 19:32:48.369421+00
-IDENTITÉ : fingerprint= 36db8fedd6d668dc4343659b4d812671
+IDENTITÉ : database= somafrik_tenant01_stop_65899a65  server_major= 16  in_recovery= f  tx_read_only= on  row_security= off
+IDENTITÉ : schools_count= 50  first_school_created_on= 2026-12-08  snapshot_at= 2026-12-08 20:10:07.402426+00
+IDENTITÉ : fingerprint= 07793b4a6b9b55bdcfb72a38d378a190
  BLOQUANT | EN_class_other_school                   |    1
 SECURITY-TENANT-01 PREFLIGHT VERDICT = STOP  (blocking_rows = 1 , info_anomaly_rows = 1 )
-psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:316: ERROR:  T01_PREFLIGHT : VERDICT STOP — écart bloquant non nul. Aucune réparation automatique.
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:347: ERROR:  T01_PREFLIGHT : VERDICT STOP — écart bloquant non nul. Aucune réparation automatique.
 exit=3
 ## 8. Base saine → GO attendu (sortie complète)
 Pager usage is off.
 role_read_only = t
-IDENTITÉ : database= somafrik_tenant01_seed_60440f0a  server_major= 16  in_recovery= f  tx_read_only= on  row_security= off
-IDENTITÉ : schools_count= 50  first_school_created_on= 2026-12-08  snapshot_at= 2026-12-08 19:32:48.461555+00
-IDENTITÉ : fingerprint= 76c3bf1930b8f3f9fb733722c2194229
+IDENTITÉ : database= somafrik_tenant01_seed_65899a65  server_major= 16  in_recovery= f  tx_read_only= on  row_security= off
+IDENTITÉ : schools_count= 50  first_school_created_on= 2026-12-08  snapshot_at= 2026-12-08 20:10:07.491131+00
+IDENTITÉ : fingerprint= fccefcbae55dcfbea48b7e0a5e67ae67
      table_name      | rls_enabled | rls_forced | policies 
 ---------------------+-------------+------------+----------
  academic_years      | f           | f          |        0
@@ -63,6 +63,7 @@ IDENTITÉ : fingerprint= 76c3bf1930b8f3f9fb733722c2194229
 
    kind   |                check_id                 | rows 
 ----------+-----------------------------------------+------
+ BLOQUANT | ENV_session_replication_role_not_origin |    0
  BLOQUANT | EN_class_other_school                   |    0
  BLOQUANT | EN_null_school_id                       |    0
  BLOQUANT | EN_null_student_id                      |    0
@@ -74,7 +75,8 @@ IDENTITÉ : fingerprint= 76c3bf1930b8f3f9fb733722c2194229
  BLOQUANT | EN_student_other_school                 |    0
  BLOQUANT | EN_year_other_school                    |    0
  BLOQUANT | FK_existing_not_validated               |    0
- BLOQUANT | FK_ri_triggers_disabled                 |    0
+ BLOQUANT | FK_ri_triggers_count_mismatch           |    0
+ BLOQUANT | FK_ri_triggers_not_origin               |    0
  BLOQUANT | PARENT_null_school_academic_years       |    0
  BLOQUANT | PARENT_null_school_classes              |    0
  BLOQUANT | PARENT_null_school_students             |    0
@@ -102,7 +104,7 @@ IDENTITÉ : fingerprint= 76c3bf1930b8f3f9fb733722c2194229
  INFO     | TA_info_active                          |   57
  INFO     | TA_info_total                           |   57
  INFO     | TA_info_year_differs_from_class_year_H3 |    0
-(39 rows)
+(41 rows)
 
      table_name      |                   conname                   | contype | convalidated | condeferrable | condeferred | confmatchtype | confupdtype | confdeltype | has_comment | t01_marker |                                            definition                                            
 ---------------------+---------------------------------------------+---------+--------------+---------------+-------------+---------------+-------------+-------------+-------------+------------+--------------------------------------------------------------------------------------------------
@@ -213,3 +215,31 @@ IDENTITÉ : fingerprint= 76c3bf1930b8f3f9fb733722c2194229
 
 SECURITY-TENANT-01 PREFLIGHT VERDICT = GO  (blocking_rows = 0 , info_anomaly_rows = 0 )
 ROLLBACK
+## 9. Fixture H3/H4 (INFO, non bloquant) → GO, info_anomaly_rows = somme EXPLICITE des 4 compteurs H3/H4
+ INFO     | CLS_info_orphan_year_H4                 |    0
+ INFO     | CLS_info_year_other_school_H4           |    1
+ INFO     | EN_info_year_differs_from_class_year_H3 |    1
+ INFO     | TA_info_year_differs_from_class_year_H3 |    1
+SECURITY-TENANT-01 PREFLIGHT VERDICT = GO  (blocking_rows = 0 , info_anomaly_rows = 3 )
+somme explicite H3/H4 = 3 ; CLS_info_year_other_school_H4 = 1
+## 10. Trigger RI d'une FK existante en mode REPLICA (R) → STOP attendu (R seul ≠ actif en origin)
+role_read_only = t
+IDENTITÉ : database= somafrik_tenant01_ri_65899a65  server_major= 16  in_recovery= f  tx_read_only= on  row_security= off
+IDENTITÉ : schools_count= 50  first_school_created_on= 2026-12-08  snapshot_at= 2026-12-08 20:10:07.946732+00
+IDENTITÉ : fingerprint= 0aa5f6be9db76e813cf4e71fae87cca6
+ BLOQUANT | EN_class_other_school                   |    0
+SECURITY-TENANT-01 PREFLIGHT VERDICT = STOP  (blocking_rows = 1 , info_anomaly_rows = 3 )
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:347: ERROR:  T01_PREFLIGHT : VERDICT STOP — écart bloquant non nul. Aucune réparation automatique.
+exit=3
+ BLOQUANT | FK_ri_triggers_not_origin               |    1
+## 11. session_replication_role = replica forcé sur la base → STOP attendu
+role_read_only = t
+IDENTITÉ : database= somafrik_tenant01_ri_65899a65  server_major= 16  in_recovery= f  tx_read_only= on  row_security= off
+IDENTITÉ : schools_count= 50  first_school_created_on= 2026-12-08  snapshot_at= 2026-12-08 20:10:08.24168+00
+IDENTITÉ : fingerprint= 0aa5f6be9db76e813cf4e71fae87cca6
+ BLOQUANT | EN_class_other_school                   |    0
+SECURITY-TENANT-01 PREFLIGHT VERDICT = STOP  (blocking_rows = 2 , info_anomaly_rows = 3 )
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:347: ERROR:  T01_PREFLIGHT : VERDICT STOP — écart bloquant non nul. Aucune réparation automatique.
+exit=3
+ BLOQUANT | ENV_session_replication_role_not_origin |    2
+restauration : GO

@@ -1,7 +1,7 @@
 # Reproduction sur develop (sans contrainte) — attendu : baseline (row_count > 0 pour chaque cas accepté)
 # PostgreSQL : 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
 # Backend : inchangé depuis develop@1d3429d93b5fd3245e33c3e02628b14d50e37c26 ; scripts d'audit : docs/audit/security-tenant-01 (arbre de travail)
-# Bases jetables locales, suffixe 60440f0a (supprimées en fin d'exécution)
+# Bases jetables locales, suffixe 65899a65 (supprimées en fin d'exécution)
 
 Pager usage is off.
 BEGIN

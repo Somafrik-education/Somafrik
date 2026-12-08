@@ -8,7 +8,7 @@
 | Préproduction | Précontrôle autorisé (GO CTO du 2026-12-08), **non exécuté** : compte lecture seule non disponible (§ 10) |
 | Production | **NO-GO**, ni lue ni modifiée |
 | Modification métier | **Aucune** : code, schéma et migrations inchangés. La PR ajoute de la documentation et des scripts d'audit gardés. |
-| Statut | **DRAFT / HOLD — NO MERGE** (révision 3 : corrections ciblées demandées par le CTO le 2026-12-08 18:59 UTC) |
+| Statut | **DRAFT / HOLD — NO MERGE** (révision 4 : corrections demandées par le CTO le 2026-12-08 19:57 UTC ; révision 3 : 18:59 UTC) |
 
 ## 0. Décisions CTO prises en compte (#1178, 2026-12-08 18:09 UTC)
 
@@ -30,6 +30,14 @@
 | R4 | Description de la PR à mettre à jour (H1 code mort, nombre de fichiers) | Faite |
 | R5 | Préprod : ne pas créer de rôle ni extraire `DATABASE_URL` ; demander un rôle dédié ou une exécution supervisée | § 10 |
 | R6 | LOT 1 : PR Draft distincte, dépendance explicite à #1211, pas de merge ; le gate reste obligatoire avant application | PR LOT 1 séparée |
+
+**Revue CTO de la révision 3 (19:57 UTC) → révision 4**
+
+| # | Correction demandée | Traitement |
+|---|---|---|
+| R7 | Filtre INFO `LIKE '%\_H_'` à vérifier sur fixture H3/H4 et à remplacer par une liste explicite | **Vérifié sur fixture** : avec `standard_conforming_strings = on`, l'ancien motif retenait bien les 4 identifiants H3/H4 et rien d'autre. Il dépendait cependant de ce réglage. Il est **remplacé par une liste explicite** de 4 identifiants. Le scénario 9 du runner construit une fixture H3 + H4 et vérifie : verdict GO, H4 détecté, `info_anomaly_rows` égal à la somme des 4 compteurs explicites. |
+| R8 | Vérifier `session_replication_role = origin` et des triggers RI actifs en mode origin : un trigger en mode R seulement ne suffit pas | Trois nouveaux contrôles **BLOQUANTS** : `FK_ri_triggers_not_origin` (`tgenabled` R **ou** D, et plus seulement D), `FK_ri_triggers_count_mismatch` (exactement 4 triggers RI par FK), `ENV_session_replication_role_not_origin` (session, plus forçage `ALTER DATABASE/ROLE … SET`). Scénario 10 : trigger RI parent en mode REPLICA, d'où STOP. Scénario 11 : `ALTER DATABASE … SET session_replication_role = replica`, d'où STOP (compteur 2), puis GO après restauration. |
+| R9 | Ne pas réexécuter sur prod | Aucun accès prod ; le préflight préprod n'est toujours **pas** exécuté (§ 10). |
 
 ## 1. Synthèse
 
@@ -224,12 +232,13 @@ Le précontrôle est un **gate bloquant** : aucune contrainte ne s'applique sur 
 | Identité d'environnement | `-v expected_db` égal à `current_database()`, **plus** une empreinte en deux temps. Étape 1 (`expected_fingerprint=identify`) : affiche nom de base, version majeure, `in_recovery`, nombre d'établissements, date du premier établissement et empreinte (hachage de hachages d'identifiants), puis **s'arrête avant tout comptage**. L'opérateur et le CTO confirment ces signaux par un canal indépendant (par exemple le nombre d'établissements dans le Superadmin préprod). Étape 2 : `expected_fingerprint=<empreinte confirmée>`, avec refus si elle diffère. | arrêt identify ; refus d'empreinte d'une autre base |
 | Compte lecture seule | refus si `rolsuper`, `rolbypassrls`, ou droit `INSERT/UPDATE/DELETE/TRUNCATE` sur l'une des 8 tables | refus superuser ; GO avec rôle `SELECT` seul |
 | Anonymisation | comptages agrégés et définitions de schéma ; **aucun** nom de rôle ni de propriétaire, **aucun** contenu de commentaire (booléens `has_comment` et `t01_marker`), aucun identifiant de ligne, aucun hôte, aucune URL, aucun secret | revue de la sortie (04) |
-| Contenu | NULL, **orphelins**, inter-établissements, FK simples non validées, triggers RI désactivés, INFO H3/H4/`class_id NULL` ; **définitions exactes** (`pg_get_constraintdef`, `pg_get_indexdef`, validité, `confmatchtype`/`confupdtype`/`confdeltype`) ; **noms réservés LOT 1** (homonymes) ; volumes | STOP sur 1 inscription inter-établissements injectée ; GO sur base saine |
+| Mode de réplication et triggers RI | `session_replication_role` doit valoir `origin` dans la session, sans forçage par base ou rôle (`pg_db_role_setting`) ; triggers RI des FK en `O` ou `A` uniquement (R ou D bloquant) ; exactement 4 triggers RI par FK | STOP sur trigger RI en REPLICA ; STOP sur `session_replication_role` forcé ; GO après restauration |
+| Contenu | NULL, **orphelins**, inter-établissements, FK simples non validées, INFO H3/H4 (liste explicite)/`class_id NULL` ; **définitions exactes** (`pg_get_constraintdef`, `pg_get_indexdef`, validité, `confmatchtype`/`confupdtype`/`confdeltype`) ; **noms réservés LOT 1** (homonymes) ; volumes | STOP sur 1 inscription inter-établissements injectée ; GO sur base saine |
 
 **Limites du script :**
 1. Photographie à l'instant T : une écriture postérieure peut créer un écart. Il faut rejouer le gate juste avant l'application, dans la même fenêtre.
 2. `READ ONLY` n'empêche pas les écritures des autres sessions, et le script ne verrouille aucune table.
-3. Les orphelins supposent qu'une FK simple a été contournée (`session_replication_role`, triggers RI désactivés). Le script compte ces deux situations.
+3. Les orphelins supposent qu'une FK simple a été contournée (`session_replication_role`, triggers RI désactivés ou en mode REPLICA). Le script bloque sur ces situations **au moment du contrôle** ; il ne prouve pas qu'elles n'ont jamais existé auparavant (d'où le comptage des orphelins).
 4. Périmètre limité à `teacher_assignments`, `enrollments` et à leurs parents directs (H5 exclu).
 5. Les compteurs INFO ne bloquent pas le gate LOT 2/3 mais doivent être reportés (H3, H4).
 6. La liste des noms réservés suppose les noms LOT 1 proposés au § 9 ; elle sera mise à jour si la conception change.

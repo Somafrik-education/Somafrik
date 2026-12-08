@@ -29,6 +29,8 @@
 --     aucun verrou de table (pas de LOCK) et ne bloquent donc pas l'application ;
 --   * les orphelins ne peuvent exister que si une FK simple a été désactivée ou contournée
 --     (session_replication_role = replica, triggers RI désactivés) : leur comptage le détecte ;
+--   * BLOQUANT : triggers RI non actifs en mode origin (tgenabled R ou D, pas seulement D), FK sans
+--     exactement 4 triggers RI, session_replication_role différent de origin (session, base ou rôle) ;
 --   * l'empreinte lie l'étape 2 à la base vue à l'étape 1 ; elle ne prouve pas seule qu'il s'agit de la
 --     préproduction : c'est la confirmation indépendante de l'étape 1 qui le fait ;
 --   * le script ne vérifie que teacher_assignments, enrollments et leurs parents directs (H5 hors périmètre) ;
@@ -186,10 +188,23 @@ SELECT 'CLS_info_orphan_year_H4',       'INFO', COUNT(*) FROM classes c WHERE NO
 SELECT 'FK_existing_not_validated', 'BLOQUANT', COUNT(*) FROM pg_constraint
   WHERE contype = 'f' AND NOT convalidated
     AND conrelid IN ('teacher_assignments'::regclass, 'enrollments'::regclass) UNION ALL
-SELECT 'FK_ri_triggers_disabled', 'BLOQUANT', COUNT(*) FROM pg_trigger
-  WHERE tgisinternal AND tgenabled = 'D'
-    AND tgrelid IN ('teacher_assignments'::regclass, 'enrollments'::regclass, 'classes'::regclass, 'subjects'::regclass,
-                    'teachers'::regclass, 'students'::regclass, 'academic_years'::regclass)
+-- Triggers RI : actifs en mode origin uniquement si tgenabled IN ('O','A') ; 'R' (replica seul) ou 'D' => FK non appliquée.
+SELECT 'FK_ri_triggers_not_origin', 'BLOQUANT', COUNT(*) FROM pg_trigger t JOIN pg_constraint c ON c.oid = t.tgconstraint
+  WHERE c.contype = 'f' AND t.tgenabled NOT IN ('O', 'A')
+    AND t.tgrelid IN ('teacher_assignments'::regclass, 'enrollments'::regclass, 'classes'::regclass, 'subjects'::regclass,
+                      'teachers'::regclass, 'students'::regclass, 'academic_years'::regclass) UNION ALL
+-- Chaque FK touchant ces tables doit porter exactement 4 triggers RI (2 enfant, 2 parent).
+SELECT 'FK_ri_triggers_count_mismatch', 'BLOQUANT', COUNT(*) FROM pg_constraint c
+  WHERE c.contype = 'f'
+    AND (c.conrelid IN ('teacher_assignments'::regclass, 'enrollments'::regclass)
+         OR c.confrelid IN ('classes'::regclass, 'subjects'::regclass, 'teachers'::regclass, 'students'::regclass, 'academic_years'::regclass))
+    AND (SELECT count(*) FROM pg_trigger t WHERE t.tgconstraint = c.oid) <> 4 UNION ALL
+-- session_replication_role : origin dans la session ET aucun forçage ALTER DATABASE/ROLE ... SET.
+SELECT 'ENV_session_replication_role_not_origin', 'BLOQUANT',
+       (current_setting('session_replication_role') <> 'origin')::int
+       + (SELECT count(*) FROM pg_db_role_setting s CROSS JOIN LATERAL unnest(s.setconfig) AS cfg(v)
+           WHERE s.setdatabase IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()))
+             AND cfg.v LIKE 'session\_replication\_role=%' ESCAPE '\' AND cfg.v <> 'session_replication_role=origin')
 )
 SELECT kind, check_id, rows FROM t01_checks ORDER BY kind, check_id;
 
@@ -299,13 +314,29 @@ SELECT 'CLS_info_orphan_year_H4',       'INFO', COUNT(*) FROM classes c WHERE NO
 SELECT 'FK_existing_not_validated', 'BLOQUANT', COUNT(*) FROM pg_constraint
   WHERE contype = 'f' AND NOT convalidated
     AND conrelid IN ('teacher_assignments'::regclass, 'enrollments'::regclass) UNION ALL
-SELECT 'FK_ri_triggers_disabled', 'BLOQUANT', COUNT(*) FROM pg_trigger
-  WHERE tgisinternal AND tgenabled = 'D'
-    AND tgrelid IN ('teacher_assignments'::regclass, 'enrollments'::regclass, 'classes'::regclass, 'subjects'::regclass,
-                    'teachers'::regclass, 'students'::regclass, 'academic_years'::regclass)
+-- Triggers RI : actifs en mode origin uniquement si tgenabled IN ('O','A') ; 'R' (replica seul) ou 'D' => FK non appliquée.
+SELECT 'FK_ri_triggers_not_origin', 'BLOQUANT', COUNT(*) FROM pg_trigger t JOIN pg_constraint c ON c.oid = t.tgconstraint
+  WHERE c.contype = 'f' AND t.tgenabled NOT IN ('O', 'A')
+    AND t.tgrelid IN ('teacher_assignments'::regclass, 'enrollments'::regclass, 'classes'::regclass, 'subjects'::regclass,
+                      'teachers'::regclass, 'students'::regclass, 'academic_years'::regclass) UNION ALL
+-- Chaque FK touchant ces tables doit porter exactement 4 triggers RI (2 enfant, 2 parent).
+SELECT 'FK_ri_triggers_count_mismatch', 'BLOQUANT', COUNT(*) FROM pg_constraint c
+  WHERE c.contype = 'f'
+    AND (c.conrelid IN ('teacher_assignments'::regclass, 'enrollments'::regclass)
+         OR c.confrelid IN ('classes'::regclass, 'subjects'::regclass, 'teachers'::regclass, 'students'::regclass, 'academic_years'::regclass))
+    AND (SELECT count(*) FROM pg_trigger t WHERE t.tgconstraint = c.oid) <> 4 UNION ALL
+-- session_replication_role : origin dans la session ET aucun forçage ALTER DATABASE/ROLE ... SET.
+SELECT 'ENV_session_replication_role_not_origin', 'BLOQUANT',
+       (current_setting('session_replication_role') <> 'origin')::int
+       + (SELECT count(*) FROM pg_db_role_setting s CROSS JOIN LATERAL unnest(s.setconfig) AS cfg(v)
+           WHERE s.setdatabase IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()))
+             AND cfg.v LIKE 'session\_replication\_role=%' ESCAPE '\' AND cfg.v <> 'session_replication_role=origin')
 )
 SELECT COALESCE(SUM(rows) FILTER (WHERE kind = 'BLOQUANT'), 0) AS blocking_rows,
-       COALESCE(SUM(rows) FILTER (WHERE kind = 'INFO' AND check_id LIKE '%\_H_' ESCAPE '\'), 0) AS info_anomaly_rows
+       COALESCE(SUM(rows) FILTER (WHERE kind = 'INFO' AND check_id IN (
+         -- Liste EXPLICITE des compteurs d'anomalie H3/H4 (aucun motif LIKE dépendant de standard_conforming_strings).
+         'TA_info_year_differs_from_class_year_H3', 'EN_info_year_differs_from_class_year_H3',
+         'CLS_info_year_other_school_H4', 'CLS_info_orphan_year_H4')), 0) AS info_anomaly_rows
   FROM t01_checks \gset
 SELECT CASE WHEN :blocking_rows = 0 THEN 'GO' ELSE 'STOP' END AS t01_verdict \gset
 \echo 'SECURITY-TENANT-01 PREFLIGHT VERDICT =' :t01_verdict ' (blocking_rows =' :blocking_rows ', info_anomaly_rows =' :info_anomaly_rows ')'
