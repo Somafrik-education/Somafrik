@@ -88,13 +88,45 @@ function isUsersSchoolEmailUniquenessViolation(error) {
   );
 }
 
+const BOOTSTRAP_APPROVAL_KEYS = [
+  "SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_TARGET",
+  "SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_SYSTEM_IDENTIFIER",
+  "SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_DATABASE_OID",
+];
+
+/**
+ * #1219 (option 2 CTO) : le démarrage ne bootstrape une base vierge qu'avec une approbation
+ * indépendante. Ce test approuve explicitement SA base jetable (endpoint exact, identifiant
+ * système du cluster et OID lus avant le démarrage), comme un opérateur.
+ */
+async function approvedBootstrapEnv(connectionString) {
+  const parsed = new URL(connectionString);
+  const pool = new Pool({ connectionString });
+  try {
+    const { rows } = await pool.query(
+      `SELECT current_database() AS database,
+              (SELECT system_identifier::text FROM pg_control_system()) AS system_identifier,
+              (SELECT oid::text FROM pg_database WHERE datname = current_database()) AS database_oid`,
+    );
+    return {
+      SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_TARGET: `${parsed.hostname}:${parsed.port || "5432"}/${rows[0].database}`,
+      SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_SYSTEM_IDENTIFIER: rows[0].system_identifier,
+      SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_DATABASE_OID: rows[0].database_oid,
+    };
+  } finally {
+    await pool.end();
+  }
+}
+
 async function bootOfficialSeed(connectionString, { allowNonUniquenessFailure = false } = {}) {
   const previousSkip = process.env.SOMAFRIK_SKIP_DEMO_SEED;
   const previousAuthorized = process.env.SOMAFRIK_DEMO_SEED_AUTHORIZED;
+  const previousApproval = Object.fromEntries(BOOTSTRAP_APPROVAL_KEYS.map((key) => [key, process.env[key]]));
   process.env.SOMAFRIK_SKIP_DEMO_SEED = "false";
   // #1219 : le seed PostgreSQL exige un consentement explicite ; ce test l'accorde
   // uniquement pour sa base jetable, puis restaure la valeur précédente.
   process.env.SOMAFRIK_DEMO_SEED_AUTHORIZED = "true";
+  Object.assign(process.env, await approvedBootstrapEnv(connectionString));
   const repo = createPostgresRepository(connectionString);
   try {
     await repo.init();
@@ -122,6 +154,10 @@ async function bootOfficialSeed(connectionString, { allowNonUniquenessFailure = 
       delete process.env.SOMAFRIK_DEMO_SEED_AUTHORIZED;
     } else {
       process.env.SOMAFRIK_DEMO_SEED_AUTHORIZED = previousAuthorized;
+    }
+    for (const [key, value] of Object.entries(previousApproval)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
     }
   }
 }

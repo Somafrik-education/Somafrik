@@ -235,7 +235,10 @@ PostgreSQL, non modifié).
   sa base jetable : job Risk-targeted), `verify-demo-entry-api.js` (nouvelles gardes du reset).
 - Révision 4 : `postgresSeedUserRoles.pg.test.js`, seul banc de la baseline qui démarre le serveur en
   `NODE_ENV=development`, reçoit l'approbation opérateur explicite de sa base jetable (endpoint,
-  cluster, OID lus avant le démarrage) ; assertions inchangées.
+  cluster, OID lus avant le démarrage) ; assertions inchangées. Même traitement pour
+  `demoSeedUserLoginIdentity.pg.test.js` (job Risk-targeted, sans approbation de cluster : il
+  accorde déjà son propre consentement), révélé par la première exécution réelle de Risk-targeted
+  après #1224.
 
 ## 7. Preuves
 
