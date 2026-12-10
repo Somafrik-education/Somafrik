@@ -25,7 +25,7 @@ Le rôle **ne peut pas** appliquer de migration (il ne possède aucune table) et
 | Attribut | Valeur | Raison |
 |---|---|---|
 | Nom | `somafrik_audit_ro` | Nom dédié, révocable |
-| Attributs | `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS` | Le gate LOT 0 refuse tout compte superuser, `bypassrls` ou disposant d'un droit d'écriture |
+| Attributs | `NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS`, **créé `NOLOGIN`** ; `LOGIN` n'est accordé que par la porte d'activation (§ 3.7) | Le gate LOT 0 refuse tout compte superuser, `bypassrls` ou disposant d'un droit d'écriture ; aucune connexion possible tant que les privilèges effectifs ne sont pas validés |
 | `CONNECTION LIMIT` | `2` | Usage opérateur ponctuel |
 | `VALID UNTIL` | date du jour + 7 jours | Expiration automatique |
 | Base | `CONNECT`, `TEMPORARY` | Les scripts utilisent des tables et fonctions `pg_temp` |
@@ -52,9 +52,9 @@ Avec le profil retenu, `SELECT first_name FROM students` renvoie `permission den
 
 ### 3.1 Avant de commencer
 
-**Prérequis Render — vérifiés dans la documentation officielle le 2026-12-10** (voir § 3.5 pour les sources et extraits) :
-- **Créer le rôle uniquement en SQL (`CREATE ROLE`, § 3.3). Ne pas utiliser « + New default credential » du tableau de bord, ni l'endpoint API « Create PostgreSQL User ».** D'après Render, tout utilisateur ajouté par ces voies **devient le nouvel utilisateur par défaut** : les URL de connexion affichées changent, et les variables d'environnement Blueprint qui référencent la chaîne de connexion prennent sa valeur à la prochaine synchronisation. L'application de préproduction pourrait alors se connecter avec le rôle d'audit, ou échouer. Les rôles créés par `CREATE USER`/`CREATE ROLE` ne sont pas gérés par Render, ne remplacent pas l'utilisateur par défaut et n'apparaissent ni dans le tableau de bord ni dans l'API.
-- La documentation Render **ne précise pas** les attributs de l'utilisateur par défaut. Avant toute commande, vérifier `CREATEROLE` avec la requête du § 3.2. Si le résultat est `f` : **STOP**, et retour au CTO. Aucun contournement n'est permis, en particulier pas par le tableau de bord.
+**Prérequis Render — vérifiés dans la documentation officielle le 2026-12-10** (voir § 3.6 pour les sources et extraits) :
+- **Créer le rôle uniquement en SQL (`CREATE ROLE`, § 3.4). Ne pas utiliser « + New default credential » du tableau de bord, ni l'endpoint API « Create PostgreSQL User ».** D'après Render, tout utilisateur ajouté par ces voies **devient le nouvel utilisateur par défaut** : les URL de connexion affichées changent, et les variables d'environnement Blueprint qui référencent la chaîne de connexion prennent sa valeur à la prochaine synchronisation. L'application de préproduction pourrait alors se connecter avec le rôle d'audit, ou échouer. Les rôles créés par `CREATE USER`/`CREATE ROLE` ne sont pas gérés par Render, ne remplacent pas l'utilisateur par défaut et n'apparaissent ni dans le tableau de bord ni dans l'API.
+- La documentation Render **ne précise pas** les attributs de l'utilisateur par défaut. Avant toute commande, vérifier `CREATEROLE` : l'étape d'identification le contrôle (§ 3.3). Si le résultat est `f` : **STOP**, et retour au CTO. Aucun contournement n'est permis, en particulier pas par le tableau de bord.
 - **Accès réseau.** Les règles IP entrantes (« Networking », `render pg update --ip-allow-list`, ou paramètre API `ipAllowList`) ne s'appliquent **qu'à l'URL externe**. Par défaut, la base est joignable depuis `0.0.0.0/0`. Les services Render de la même région passent toujours par l'URL interne, quelles que soient ces règles. `--ip-allow-list` **remplace** la liste existante : c'est une **modification de configuration de la préproduction**, qui exige un GO CTO distinct. Avant la modification, relever la liste existante pour pouvoir la restaurer à l'identique (§ 6).
 - **TLS.** En connexion externe, Render chiffre toujours le trafic avec des certificats gérés par Render, et rejette `sslmode=disable`. TLS 1.2 minimum. Utiliser `sslmode=require`, ou `verify-full` si la chaîne de certificats se valide avec les autorités de confiance du poste opérateur (`sslrootcert=system`, libpq ≥ 16). Ne jamais descendre sous `require`. En connexion interne, les certificats sont auto-signés : `verify-ca` et `verify-full` ne sont pas supportés, et `sslmode=require` évite le repli en clair.
 
@@ -62,51 +62,89 @@ Avec le profil retenu, `SELECT first_name FROM students` renvoie `permission den
 - se connecter via `~/.pg_service.conf` et `~/.pgpass` (`chmod 600`) ;
 - **jamais** d'URL `postgres://…` ni de mot de passe en argument, ni dans l'historique du shell.
 
-### 3.2 Identifier la base (lecture seule)
+### 3.2 Fichiers de la procédure et règles d'exécution
+
+Toutes les commandes sont des fichiers versionnés dans [`ro/`](ro/). Elles sont exécutées par `psql -f`, en mode **non interactif**. En session interactive, ON_ERROR_STOP ne fait que rendre la main : des lignes collées après une erreur seraient tout de même exécutées. Avec `-f`, la première erreur arrête psql (exit 3).
+
+| Fichier | Étape | Écrit ? |
+|---|---|---|
+| `ro_10_identify.sql` | Identification formelle (§ 3.3) | non |
+| `ro_00_require_identity.sql` | Garde incluse par les étapes d'écriture : refus si l'identité n'a pas été validée **dans la même session** | — |
+| `ro_20_create.sql` | Création **sans LOGIN** (§ 3.4) | oui (rôle, droits) |
+| `ro_30_checks.sql` | Privilèges effectifs, diagnostic détaillé (§ 4) | non |
+| `ro_35_other_databases.sql` | Exposition dans chaque autre base du cluster (§ 4.12) | non |
+| `ro_40_activate.sql` | Porte d'activation : `LOGIN` seulement si tout est conforme (§ 3.7) | oui (`LOGIN`) |
+| `ro_90_revoke.sql` | Révocation idempotente, y compris après un échec partiel (§ 6) | oui |
+| `ro_probe_local.sh` / `.expected.txt` | Exécution intégrale sur PostgreSQL 16 local jetable (§ 3.8) | base locale uniquement |
+
+Variables shell. Aucune valeur n'est à remplacer dans une commande : chaque valeur est saisie une fois par `read`, puis passée entre guillemets.
 
 ```bash
-export PGSERVICE=somafrik_preprod_owner        # service local de l'opérateur
-psql -X -v ON_ERROR_STOP=1 -c "SELECT current_database(), current_user, version()"
+cd docs/audit/security-tenant-01/ro
+export PGSERVICE=somafrik_preprod_owner          # service local de l'opérateur (~/.pg_service.conf), mot de passe dans ~/.pgpass
+read -r -p "Nom de la base (tableau de bord Render, service de PRÉPRODUCTION) : " EXPECTED_DB
+read -r -p "Hôte externe (même page Render)                                   : " EXPECTED_HOST
 ```
 
-Attributs de l'utilisateur connecté (lecture seule). La documentation Render ne les précise pas :
+### 3.3 Identification formelle de la base (lecture seule)
 
-```sql
-SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls
-FROM pg_roles WHERE rolname = current_user;
--- Attendu : rolcreaterole = t. Si f : STOP, retour au CTO (ne pas passer par le tableau de bord, voir § 3.1).
+```bash
+psql -X -v ON_ERROR_STOP=1 -v expected_db="$EXPECTED_DB" -v expected_host="$EXPECTED_HOST" \
+     -v expected_fingerprint=identify -f ro_10_identify.sql
 ```
 
-### 3.3 Création du rôle
+Le script affiche les signaux d'identité, puis s'arrête volontairement (exit 3, rien n'est créé) :
+- base, hôte effectivement connecté (`:HOST`), version majeure ;
+- serveur primaire ou réplique ;
+- nombre d'établissements, date du premier établissement ;
+- **empreinte** : même formule que le gate LOT 0 (#1211) ;
+- `CREATEROLE` de l'opérateur.
 
-Ces commandes s'exécutent dans une session psql interactive. Le mot de passe est saisi via `\password` : psql le hache côté client (SCRAM), il n'apparaît donc ni dans les journaux du serveur ni dans l'historique.
+**Vérification par un canal indépendant**, avant toute écriture :
+1. L'opérateur compare la base et l'hôte avec la page *Info* du service PostgreSQL de **préproduction** dans le tableau de bord Render. Il vérifie aussi qu'ils diffèrent de ceux du service de production.
+2. Il compare le nombre d'établissements avec le Superadmin de `preprod.somafrik.app`.
+3. Il publie dans #1178 **uniquement** l'empreinte, le nombre d'établissements et la version. Jamais l'hôte, le nom de base ni un identifiant.
+4. Le CTO confirme l'empreinte dans #1178. Elle est ensuite enregistrée :
 
-```sql
-\set ON_ERROR_STOP 1
-SELECT current_database() AS db \gset
-BEGIN;
-CREATE ROLE somafrik_audit_ro LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS
-  CONNECTION LIMIT 2 VALID UNTIL '<AAAA-MM-JJ, J+7>';
-GRANT CONNECT, TEMPORARY ON DATABASE :"db" TO somafrik_audit_ro;
-GRANT USAGE ON SCHEMA public TO somafrik_audit_ro;
-GRANT SELECT (id, created_at) ON public.schools TO somafrik_audit_ro;
-GRANT SELECT (id, school_id) ON public.academic_years, public.subjects, public.teachers, public.students TO somafrik_audit_ro;
-GRANT SELECT (id, school_id, academic_year_id) ON public.classes TO somafrik_audit_ro;
-GRANT SELECT (id, school_id, teacher_id, class_id, subject_id, academic_year_id, status) ON public.teacher_assignments TO somafrik_audit_ro;
-GRANT SELECT (id, school_id, student_id, class_id, academic_year_id, status) ON public.enrollments TO somafrik_audit_ro;
-ALTER ROLE somafrik_audit_ro SET statement_timeout = '120s';
-ALTER ROLE somafrik_audit_ro SET lock_timeout = '2s';
-ALTER ROLE somafrik_audit_ro SET idle_in_transaction_session_timeout = '60s';
-COMMIT;
-\password somafrik_audit_ro
+```bash
+read -r -p "Empreinte confirmée par le CTO dans #1178 : " EXPECTED_FINGERPRINT
 ```
 
-### 3.4 Gestion du mot de passe
+Le script refuse (exit 3, rien n'est créé) dans les cas suivants :
+- variable manquante ;
+- base ≠ `expected_db`, ou hôte ≠ `expected_host` (mauvais endpoint, URL interne au lieu de l'externe) ;
+- serveur en recovery (réplique) ;
+- opérateur sans `CREATEROLE` : STOP et retour au CTO, **jamais** le tableau de bord ni l'API Render (§ 3.1) ;
+- empreinte différente : mauvaise base, ou données modifiées depuis l'étape 1.
 
-- Le mot de passe est généré localement (par exemple `openssl rand -base64 32`) et conservé uniquement dans le gestionnaire de secrets de l'opérateur et dans son `~/.pgpass`.
+Si tout est conforme, il fixe `identity_ok = t` pour la suite de la **même** session.
+
+### 3.4 Création du rôle, sans LOGIN
+
+```bash
+psql -X -v ON_ERROR_STOP=1 -v expected_db="$EXPECTED_DB" -v expected_host="$EXPECTED_HOST" \
+     -v expected_fingerprint="$EXPECTED_FINGERPRINT" -f ro_10_identify.sql -f ro_20_create.sql
+```
+
+- **Refus si le rôle existe déjà** (`RO_ROLE_EXISTS`) : pas de réutilisation ni de modification d'un rôle existant. On révoque (§ 6), puis on recommence.
+- Une seule transaction. En cas d'erreur à mi-parcours (testé avec une table absente), **rien** n'est créé.
+- Le rôle est créé **`NOLOGIN`**. `VALID UNTIL` est calculé par le serveur (J+7) : aucune date à saisir.
+- Le rôle reçoit `CONNECT` et `TEMPORARY` sur la base, `USAGE` sur `public`, et `SELECT` par colonne sur les 26 colonnes clés, ainsi que les 3 timeouts (§ 2).
+
+### 3.5 Gestion du mot de passe
+
+Le mot de passe est posé sur le rôle encore `NOLOGIN`, en session **interactive** :
+
+```bash
+psql -X -c '\password somafrik_audit_ro'
+```
+
+psql le hache côté client (SCRAM). Il n'apparaît ni dans les journaux du serveur, ni dans l'historique, ni en argument.
+- Il est généré localement (par exemple `openssl rand -base64 32`).
+- Il est conservé uniquement dans le gestionnaire de secrets de l'opérateur et dans son `~/.pgpass` (`chmod 600`).
 - Il n'est **jamais** transmis à Claude, ni dans GitHub ou dans un chat.
 
-### 3.5 Sources Render consultées (documentation officielle, 2026-12-10)
+### 3.6 Sources Render consultées (documentation officielle, 2026-12-10)
 
 | Page | Point retenu |
 |---|---|
@@ -115,7 +153,7 @@ COMMIT;
 | `render.com/docs/postgresql-read-replicas` | Une réplique de lecture « n'autorise que les opérations de lecture ». Elle est facturée comme la base primaire. Voir l'alternative ci-dessous. |
 
 **Points que la documentation ne couvre pas**, à vérifier en base par l'opérateur :
-- les attributs de l'utilisateur par défaut (§ 3.2) ;
+- les attributs de l'utilisateur par défaut (§ 3.3) ;
 - d'éventuelles appartenances ou privilèges accordés automatiquement par Render (§ 4.2 à 4.4) ;
 - les réglages `ALTER ROLE … SET`.
 
@@ -126,71 +164,91 @@ La documentation ne garantit pas l'absence de ces éléments : seules les requê
 - le rôle `somafrik_audit_ro` doit tout de même être créé sur la base primaire (il est répliqué) ;
 - les données de la réplique sont asynchrones, donc potentiellement en retard.
 
+### 3.7 Porte d'activation (LOGIN)
+
+1. Exécuter les contrôles détaillés du § 4 (`ro_30_checks.sql`).
+2. Exécuter `ro_35_other_databases.sql` **connecté à chaque base** listée par 4.12. Chaque base doit être entièrement à 0.
+3. Ouvrir la porte :
+
+```bash
+read -r -p "Nombre de bases 4.12 examinées avec ro_35 et trouvées à 0 : " OTHER_DBS_REVIEWED
+psql -X -v ON_ERROR_STOP=1 -v expected_db="$EXPECTED_DB" -v expected_host="$EXPECTED_HOST" \
+     -v expected_fingerprint="$EXPECTED_FINGERPRINT" -v other_dbs_reviewed="$OTHER_DBS_REVIEWED" \
+     -f ro_10_identify.sql -f ro_40_activate.sql
+```
+
+La porte refait l'identification, puis recalcule **tous** les contrôles du § 4 en une requête. Elle n'accorde `LOGIN` que si toutes ces conditions sont réunies :
+- 4.1 (rôle encore `NOLOGIN`, attributs, J+8 au plus), 4.2, 4.3, 4.3 bis, 4.5, 4.6, 4.7, 4.8, 4.11 et **4.12 bis** sont à 0 ;
+- 4.4 ne présente **aucun écart** avec les 26 colonnes accordées ;
+- 4.9 ne contient que les 3 timeouts ;
+- 4.12 est égal à `other_dbs_reviewed`.
+
+Sinon : `RO_ACTIVATION_REFUSED`, le rôle reste `NOLOGIN`, et on révoque (§ 6).
+
+### 3.8 Exécution intégrale sur PostgreSQL 16 local jetable
+
+`ro_probe_local.sh` rejoue la procédure de bout en bout avec un **propriétaire simulé non superuser doté de `CREATEROLE`** (profil probable de l'utilisateur Render par défaut) :
+- propriétaire du schéma applicatif ;
+- données fictives ;
+- garde loopback ;
+- mot de passe dans un `PGPASSFILE` temporaire.
+
+Résultat : **30 étapes sur 30 conformes à l'attendu**, 0 résidu (sortie de référence : `ro/ro_probe_local.expected.txt`).
+
+| Étape | Résultat |
+|---|---|
+| Identification sans variables, mauvais hôte, mauvaise base, mauvaise empreinte | refus (exit 3), rien créé |
+| Mode `identify`, puis empreinte confirmée | arrêt volontaire, puis `RO_IDENTIFY_OK` |
+| Création sans identité dans la session | `RO_IDENTITY_REQUIRED` |
+| Création avec erreur en cours de transaction | refus, **0 rôle** (transaction annulée) |
+| Création nominale | `NOLOGIN` ; connexion refusée (« not permitted to log in ») |
+| Création répétée | `RO_ROLE_EXISTS` |
+| Porte sans `other_dbs_reviewed`, ou avec une valeur fausse | refus |
+| Porte avec un écart injecté : `pg_write_all_data`, `SELECT students` à PUBLIC, `UPDATE(name)` à PUBLIC, droits par défaut, `default_transaction_read_only`, fonction `SECURITY DEFINER` | refus ×6, `rolcanlogin` reste `f` |
+| Porte avec un droit du rôle sur une table d'**une autre base** (invisible depuis la base principale) | refus par **4.12 bis** (`pg_shdepend`) |
+| `ro_35` sur une autre base contenant une table lisible par PUBLIC | détecté (table 1, colonnes 2) |
+| Porte conforme | `LOGIN` accordé |
+| Rôle RO : TLS, lecture de `students.first_name`, `INSERT`, `SET ROLE` | `ssl = t`, TLSv1.3 ; puis `permission denied` ×3 |
+| Gate LOT 0 en mode `identify` exécuté par le rôle RO | **même empreinte** que l'étape propriétaire (même base) |
+| Révocation avec une session RO active, propriétaire non superuser | session coupée, rôle supprimé, **0 session orpheline** |
+| Révocation répétée | `RO_ABSENT`, exit 0 |
+| Échec partiel : droits résiduels dans une autre base | `DROP ROLE` bloqué en nommant la base, rôle `NOLOGIN` ; révocation dans cette base, puis rôle supprimé |
+
 ## 4. Vérifications post-création des privilèges **effectifs** (propriétaire, lecture seule)
 
-Chaque requête renvoie **0 ligne** si tout est conforme, sauf deux : 4.4 doit lister exactement les 26 colonnes accordées, et 4.9 les 3 réglages de timeout. Toute ligne inattendue impose d'arrêter et de révoquer (§ 6) avant usage.
+```bash
+psql -X -v ON_ERROR_STOP=1 -f ro_30_checks.sql
+```
 
 Les fonctions `has_*_privilege` et `pg_has_role` calculent les droits **effectifs**. Elles incluent donc les droits accordés à `PUBLIC` et ceux hérités par appartenance, y compris aux rôles prédéfinis (`pg_read_all_data`, `pg_write_all_data`, etc.).
 
-```sql
--- 4.1 Attributs : aucune ligne attendue.
-SELECT rolname FROM pg_roles WHERE rolname = 'somafrik_audit_ro'
-   AND (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolinherit OR rolreplication
-        OR rolconnlimit NOT BETWEEN 1 AND 2 OR rolvaliduntil IS NULL);
--- 4.2 Appartenances directes ou héritées (dont rôles prédéfinis pg_*) : aucune ligne attendue.
---     Indispensable : avec NOINHERIT, une appartenance (ex. pg_write_all_data) n'apparaît PAS en 4.3,
---     mais le rôle peut l'endosser par SET ROLE.
-SELECT r.rolname FROM pg_roles r
- WHERE r.rolname <> 'somafrik_audit_ro' AND pg_has_role('somafrik_audit_ro', r.oid, 'MEMBER');
--- 4.3 Écriture effective (PUBLIC et héritage compris) sur TOUTE table, vue ou table partitionnée hors catalogue : aucune ligne attendue.
-SELECT n.nspname, c.relname, p.priv FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
- CROSS JOIN unnest(ARRAY['INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p(priv)
- WHERE c.relkind IN ('r','p','v','m','f') AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%'
-   AND has_table_privilege('somafrik_audit_ro', c.oid, p.priv);
--- 4.3 bis Écriture de colonne (UPDATE/INSERT par colonne) : aucune ligne attendue.
-SELECT n.nspname, c.relname, a.attname, p.priv FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
- CROSS JOIN unnest(ARRAY['INSERT','UPDATE','REFERENCES']) p(priv)
- WHERE a.attnum > 0 AND NOT a.attisdropped AND c.relkind IN ('r','p','v','f') AND n.nspname NOT IN ('pg_catalog','information_schema')
-   AND has_column_privilege('somafrik_audit_ro', c.oid, a.attnum, p.priv);
--- 4.4 Lecture effective : doit lister EXACTEMENT les colonnes du § 3.3 (26 lignes), rien d'autre.
---     Une table lisible en entier (droit SELECT de table, par exemple via PUBLIC) y apparaîtrait colonne par colonne.
-SELECT c.relname, a.attname FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
- WHERE a.attnum > 0 AND NOT a.attisdropped AND c.relkind IN ('r','p','v','m','f') AND n.nspname NOT IN ('pg_catalog','information_schema')
-   AND n.nspname NOT LIKE 'pg_toast%' AND has_column_privilege('somafrik_audit_ro', c.oid, a.attnum, 'SELECT')
- ORDER BY 1, 2;
--- 4.5 Séquences (nextval/setval écrivent) : aucune ligne attendue.
-SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
- WHERE c.relkind = 'S' AND (has_sequence_privilege('somafrik_audit_ro', c.oid, 'USAGE') OR has_sequence_privilege('somafrik_audit_ro', c.oid, 'UPDATE'));
--- 4.6 Création d'objets : aucune ligne attendue (CREATE sur un schéma, via PUBLIC compris ; CREATE sur la base).
-SELECT 'schema:' || nspname FROM pg_namespace
- WHERE nspname NOT LIKE 'pg_%' AND nspname <> 'information_schema' AND has_schema_privilege('somafrik_audit_ro', oid, 'CREATE')
-UNION ALL SELECT 'database:' || current_database() WHERE has_database_privilege('somafrik_audit_ro', current_database(), 'CREATE');
--- 4.7 Fonctions SECURITY DEFINER exécutables par le rôle (EXECUTE est accordé à PUBLIC par défaut) :
---     à examiner une par une ; toute fonction qui écrit doit être retirée (REVOKE EXECUTE … FROM PUBLIC sur décision CTO) avant usage.
-SELECT n.nspname, p.proname, pg_get_function_identity_arguments(p.oid) AS args, pg_get_userbyid(p.proowner) AS owner
-  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
- WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog','information_schema')
-   AND has_function_privilege('somafrik_audit_ro', p.oid, 'EXECUTE');
--- 4.8 RLS sur les 8 tables auditées : avec RLS active, les comptes du rôle NOBYPASSRLS seraient
---     partiels ; le gate LOT 0 refuse alors (STOP). Aucune ligne attendue.
-SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class
- WHERE oid IN ('public.schools'::regclass, 'public.academic_years'::regclass, 'public.classes'::regclass, 'public.subjects'::regclass,
-               'public.teachers'::regclass, 'public.students'::regclass, 'public.teacher_assignments'::regclass, 'public.enrollments'::regclass)
-   AND (relrowsecurity OR relforcerowsecurity);
--- 4.9 Réglages forcés pour le rôle ou la base : seuls statement_timeout, lock_timeout et idle_in_transaction_session_timeout attendus.
-SELECT coalesce(d.datname, '*') AS db, cfg FROM pg_db_role_setting s LEFT JOIN pg_database d ON d.oid = s.setdatabase
- CROSS JOIN LATERAL unnest(s.setconfig) cfg
- WHERE s.setrole = 'somafrik_audit_ro'::regrole
-    OR (s.setrole = 0 AND cfg LIKE ANY (ARRAY['default_transaction_read_only=%', 'session_replication_role=%', 'row_security=%']));
--- 4.11 Droits par défaut (ALTER DEFAULT PRIVILEGES) : ils s'appliqueraient aux tables créées plus tard par le propriétaire
---      (par exemple par une migration) et pourraient accorder une écriture différée. Aucune ligne attendue.
-SELECT pg_get_userbyid(d.defaclrole) AS owner, CASE WHEN d.defaclnamespace = 0 THEN '*' ELSE d.defaclnamespace::regnamespace::text END AS schema,
-       d.defaclobjtype AS objtype, CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END AS grantee, a.privilege_type
-  FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) a
- WHERE a.grantee = 0 OR pg_has_role('somafrik_audit_ro', a.grantee, 'MEMBER');
-```
+| Contrôle | Objet | Attendu |
+|---|---|---|
+| 4.1 | Attributs : superuser, bypassrls, createrole, createdb, inherit, replication, limite de connexions, expiration ; `rolcanlogin` affiché | 0 ligne |
+| 4.2 | Appartenances directes ou héritées, dont `pg_*`. Avec NOINHERIT, elles restent utilisables par `SET ROLE` : elles n'apparaissent pas en 4.3, d'où ce contrôle. | 0 |
+| 4.3 / 4.3 bis | Écriture de table / de colonne | 0 |
+| 4.4 | Lecture effective comparée à la liste accordée (`+` en trop, `-` manquante) | 0 écart |
+| 4.5 | Séquences | 0 |
+| 4.6 | `CREATE` sur un schéma ou sur la base | 0 |
+| 4.7 | Fonctions `SECURITY DEFINER` exécutables | 0 (sinon examen et décision CTO) |
+| 4.8 | RLS sur les 8 tables auditées | 0 |
+| 4.9 | Réglages forcés | uniquement les 3 timeouts |
+| 4.11 | Droits par défaut vers PUBLIC ou vers un rôle dont le rôle RO est membre | 0 |
+| 4.12 | Autres bases du cluster accessibles par `CONNECT` (accordé à PUBLIC par défaut) | à examiner une par une avec `ro_35_other_databases.sql` |
+| 4.12 bis | Droits accordés **au rôle** dans d'autres bases (`pg_shdepend`, visible pour tout le cluster) | 0 |
 
-**Contrôle de ces requêtes sur PostgreSQL 16 réel** (base jetable, rôle créé selon le § 3.3). Le profil conforme donne 0 partout, avec 4.4 = 26 et 4.9 = 3. Chaque écart injecté est détecté :
+### 4.12 Autres bases du cluster
+
+`CONNECT` est accordé à PUBLIC sur chaque base par défaut. Le rôle peut donc se connecter aux autres bases du cluster : `postgres`, `template1`, d'éventuelles bases annexes.
+
+Ses droits **dans** une base ne sont visibles qu'en s'y connectant. Les contrôles se répartissent ainsi :
+- `ro_35_other_databases.sql` compte, dans chaque base, les droits de table, de colonne et de séquence, `CREATE` sur un schéma ou sur la base, les fonctions `SECURITY DEFINER` et les droits par défaut ouverts à PUBLIC ou au rôle ;
+- les droits accordés **nominativement** au rôle, dans n'importe quelle base, sont vus depuis la base principale par 4.12 bis ;
+- seule l'exposition via PUBLIC exige l'examen base par base.
+
+Si une valeur n'est pas nulle : STOP. La correction possible, `REVOKE CONNECT … FROM PUBLIC` ou retrait du droit en cause, est une modification de la préproduction soumise à un GO CTO distinct.
+
+**Historique (révision précédente, requêtes équivalentes)** : chaque écart injecté a été détecté par le contrôle correspondant. La version actuelle compare 4.4 à la liste exacte et ajoute 4.12 et 4.12 bis :
 
 | Écart injecté | Détecté par |
 |---|---|
@@ -214,8 +272,8 @@ SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid();
 -- Attendu : ssl = t, version TLSv1.2 ou TLSv1.3. Sinon : déconnexion et STOP.
 ```
 
-**Droits Render**, à confirmer par l'opérateur avant usage (documentation vérifiée au § 3.5, valeurs effectives à lire en base) :
-1. `rolcreaterole = t` pour l'utilisateur par défaut (§ 3.2). Sinon STOP. **Jamais** le tableau de bord ni l'API « Create PostgreSQL User », qui changeraient l'utilisateur par défaut.
+**Droits Render**, à confirmer par l'opérateur avant usage (documentation vérifiée au § 3.6, valeurs effectives à lire en base) :
+1. `rolcreaterole = t` pour l'utilisateur par défaut (§ 3.3). Sinon STOP. **Jamais** le tableau de bord ni l'API « Create PostgreSQL User », qui changeraient l'utilisateur par défaut.
 2. Règles IP entrantes : modification de la préproduction sous GO CTO distinct. Relever la liste existante, puis restreindre temporairement à l'adresse IP de l'opérateur. Rappel : l'URL interne n'est pas filtrée par ces règles.
 3. `sslmode=require` au minimum ; `verify-full` seulement si la chaîne de certificats se valide (URL externe uniquement) ; contrôle `pg_stat_ssl` ci-dessus.
 4. Aucune appartenance ni aucun privilège supplémentaire hérité d'un mécanisme Render. Les requêtes 4.2 à 4.4 le vérifient : un écart entraîne la révocation (§ 6).
@@ -230,11 +288,16 @@ Ce réglage n'est pas retenu, pour trois raisons :
 
 ## 5. Utilisation (audit) avec le rôle RO
 
+Le gate `preflight_cross_tenant_readonly.sql` est fourni par #1211 (LOT 0). Les commandes ci-dessous supposent sa présence dans `docs/audit/security-tenant-01/`.
+
 ```bash
-export PGSERVICE=somafrik_preprod_audit_ro     # user=somafrik_audit_ro, mot de passe dans ~/.pgpass
-psql -X -v ON_ERROR_STOP=1 -v expected_db=<base> -v expected_fingerprint=identify \
-     -f docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql
-# confirmer l'empreinte par un canal indépendant, puis relancer avec -v expected_fingerprint=<empreinte>
+export PGSERVICE=somafrik_preprod_audit_ro     # user=somafrik_audit_ro, sslmode=require, mot de passe dans ~/.pgpass
+psql -X -v ON_ERROR_STOP=1 -c "SELECT ssl, version FROM pg_stat_ssl WHERE pid = pg_backend_pid()"   # ssl = t, TLSv1.2+ ; sinon STOP
+psql -X -v ON_ERROR_STOP=1 -v expected_db="$EXPECTED_DB" -v expected_fingerprint=identify \
+     -f ../preflight_cross_tenant_readonly.sql
+# L'empreinte affichée doit être IDENTIQUE à $EXPECTED_FINGERPRINT (même formule) : sinon STOP.
+psql -X -v ON_ERROR_STOP=1 -v expected_db="$EXPECTED_DB" -v expected_fingerprint="$EXPECTED_FINGERPRINT" \
+     -f ../preflight_cross_tenant_readonly.sql
 ```
 
 - Utiliser la même paire `identify`, puis empreinte confirmée, pour les préflights et verify LOT 1 et H4.
@@ -246,20 +309,23 @@ Deux voies d'exécution sont possibles :
 
 La session Claude Code dans le cloud ne joint que des hôtes HTTPS via un proxy. Elle ne peut pas ouvrir de connexion PostgreSQL vers Render, et elle ne doit pas recevoir le mot de passe.
 
-## 6. Révocation (fin de fenêtre d'audit, ou en cas de doute)
+## 6. Révocation (fin de fenêtre d'audit, échec partiel, ou en cas de doute)
 
-```sql
-\set ON_ERROR_STOP 1
-SELECT current_database() AS db \gset
-BEGIN;
-ALTER ROLE somafrik_audit_ro NOLOGIN;
-SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'somafrik_audit_ro';
-REVOKE ALL ON ALL TABLES IN SCHEMA public FROM somafrik_audit_ro;
-REVOKE USAGE ON SCHEMA public FROM somafrik_audit_ro;
-REVOKE ALL ON DATABASE :"db" FROM somafrik_audit_ro;
-COMMIT;
-DROP ROLE somafrik_audit_ro;
+```bash
+psql -X -v ON_ERROR_STOP=1 -f ro_90_revoke.sql
 ```
+
+Révoquer est toujours permis, sans étape d'identité. Le script est idempotent : sans rôle, il affiche `RO_ABSENT`.
+
+Ordre fail-closed, éprouvé avec un propriétaire **non superuser** :
+1. **`NOLOGIN`** : plus aucune nouvelle connexion.
+2. **Coupure des sessions ouvertes avant la suppression.**
+   - Constat sur PostgreSQL 16 : une session déjà ouverte **survit** à `DROP ROLE` (`usename = NULL`, toujours active). La version précédente pouvait donc laisser une session orpheline.
+   - Un propriétaire non superuser ne peut ni `pg_terminate_backend` ni `DROP OWNED BY` sur ce rôle : « permission denied ».
+   - Le script s'accorde donc les privilèges du rôle (`GRANT … WITH INHERIT TRUE, SET FALSE`, permis par l'ADMIN OPTION du créateur en PostgreSQL 16), puis coupe les sessions avec `pg_terminate_backend(pid, 5000)`.
+   - Si une session reste ouverte : STOP, le rôle reste `NOLOGIN`, et on relance.
+3. **Retrait des droits** : tables, séquences, schéma et base. Les droits de niveau base sur les autres bases sont aussi retirés, puis `DROP ROLE`.
+4. **Échec partiel.** Si `DROP ROLE` échoue parce que des droits subsistent sur des objets d'une autre base, l'erreur nomme cette base. Le rôle reste `NOLOGIN` et sans session. On exécute alors `ro_90_revoke.sql` connecté à cette base : il y retire les droits et supprime le rôle.
 
 Après révocation :
 - restaurer à l'identique la liste IP relevée avant la fenêtre d'audit (`--ip-allow-list` remplace la liste entière). Il s'agit d'une modification de la préproduction, couverte par le même GO CTO ;

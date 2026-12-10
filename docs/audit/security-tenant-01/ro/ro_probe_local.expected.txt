@@ -1,0 +1,59 @@
+== 1. Identification formelle
+identify sans variables                                                  exit=3 [attendu 3] RO_IDENTIFY : -v expected_db=<nom de base> obligatoire
+identify (étape 1)                                                      exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY : étape 1 terminée, rien créé
+mauvais hôte                                                            exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY : hôte connecté différent de expected_host (mauvais endpoint ou URL interne/externe)
+mauvaise base                                                            exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY : base connectée différente de expected_db
+mauvaise empreinte                                                       exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY : empreinte différente de expected_fingerprint (mauvaise base, ou données modifiées depuis l'étape 1)
+empreinte confirmée                                                     exit=0 [attendu 0] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+== 2. Création sans LOGIN
+création sans identité dans la session                                 exit=3 [attendu 3] RO_IDENTITY_REQUIRED : charger d'abord ro_10_identify
+création avec échec en cours de transaction (table absente)            exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+    rôle après échec partiel : 0 (0 attendu : transaction annulée)
+création nominale                                                       exit=0 [attendu 0] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+    rolcanlogin=false (f attendu)
+création répétée (rôle existant)                                    exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+connexion du rôle avant activation                                      exit=2 [attendu 2] is not permitted to log in
+== 3. Contrôles et autres bases
+    ro_30_checks.sql : exit=0 ; lignes 4.4 (écarts)=0
+    4.12 : 3 base(s) accessibles par CONNECT (PUBLIC) : postgres, somafrik_ro_probe_other, template1
+    ro_35 sur somafrik_ro_probe_other, table lisible par PUBLIC : somafrik_ro_probe_other 1 2 0 0 0 0
+    ro_35 sur postgres : postgres 0 0 0 0 0 0
+    ro_35 sur somafrik_ro_probe_other : somafrik_ro_probe_other 0 0 0 0 0 0
+    ro_35 sur template1 : template1 0 0 0 0 0 0
+== 4. Porte d'activation
+activation sans other_dbs_reviewed                                       exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+activation avec other_dbs_reviewed faux                                  exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+écart injecté : appartenance pg_write_all_data                         exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+    rolcanlogin=false
+écart injecté : SELECT students à PUBLIC                              exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+    rolcanlogin=false
+écart injecté : UPDATE(name) classes à PUBLIC                         exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+    rolcanlogin=false
+écart injecté : droits par défaut INSERT PUBLIC                       exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+    rolcanlogin=false
+écart injecté : réglage default_transaction_read_only                 exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+    rolcanlogin=false
+écart injecté : fonction SECURITY DEFINER                              exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+    rolcanlogin=false
+activation conforme                                                      exit=0 [attendu 0] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+    rolcanlogin=true (t attendu)
+== 5. Usage par le rôle RO
+connexion RO + TLS (pg_stat_ssl)                                         exit=0 [attendu 0] 
+    ssl=true version=TLSv1.3
+lecture colonne personnelle students.first_name                          exit=1 [attendu 1] permission denied for table students
+écriture INSERT schools                                                 exit=1 [attendu 1] permission denied for table schools
+SET ROLE vers le propriétaire                                           exit=1 [attendu 1] permission denied to set role 
+    empreinte gate LOT 0 (rôle RO) = empreinte propriétaire : OUI
+== 6. Révocation
+    session RO ouverte : 1
+révocation, session active, propriétaire non superuser                 exit=0 [attendu 0] RO_REVOKE : sessions coupées = 1 RO_REVOKED : rôle supprimé
+    rôle=0 ; sessions orphelines (pg_sleep(60))=0
+révocation répétée (rôle absent)                                    exit=0 [attendu 0] RO_ABSENT : aucun rôle somafrik_audit_ro, rien à révoquer
+-- échec partiel : rôle créé, activation refusée, droits résiduels dans une autre base
+re-création nominale                                                    exit=0 [attendu 0] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+activation (refusée : droit résiduel dans une autre base, 4.12 bis)    exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+révocation dans la base principale (DROP bloqué attendu)               exit=3 [attendu 3] RO_REVOKE : droits de base retirés sur somafrik_ro_probe_other RO_REVOKE : sessions coupées = 0
+    DETAIL:  1 object in database somafrik_ro_probe_other ; rolcanlogin=false
+révocation dans l'autre base                                            exit=0 [attendu 0] RO_REVOKE : sessions coupées = 0 RO_REVOKED : rôle supprimé
+    rôle=0 (0 attendu)
+résidus : bases=0 rôles=0
