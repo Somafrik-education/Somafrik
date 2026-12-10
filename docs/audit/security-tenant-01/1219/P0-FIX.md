@@ -9,7 +9,11 @@ Révision 2 : arbitrage CTO [7582347981](https://github.com/Somafrik-education/S
 
 Révision 3 : mandat CTO « Correction des derniers blocages P0 » — LOT A identité stricte de la
 base (oid compris, tous modes, bootstrap approuvé, virginité métier), LOT B reset en **une**
-transaction, LOT C intégrité complète des objets PostgreSQL. Point soumis à arbitrage : §3.2.
+transaction, LOT C intégrité complète des objets PostgreSQL.
+
+Révision 4 : mandat CTO « Levée des derniers blocages #1222 » — **option 2 retenue** : le
+démarrage du backend ne qualifie plus jamais une base non marquée sans approbation indépendante ;
+l'exception « boot » est supprimée (§3.2).
 
 ## 1. Règles appliquées
 
@@ -19,8 +23,8 @@ transaction, LOT C intégrité complète des objets PostgreSQL. Point soumis à 
 | 2 | Autorisation explicite | `SOMAFRIK_DEMO_SEED_AUTHORIZED=true` (valeur exacte). CLI : `assertDemoSeedCliAllowed()`. |
 | 3 | Interdit si `NODE_ENV=production` ou `SOMAFRIK_SKIP_DEMO_SEED=true` | Refus prioritaire, même autorisé (boot et CLI). Le canal reset a ses propres gardes (§4), sans repli. |
 | 4 | Base vierge ≠ autorisation | La virginité n'autorise rien : elle n'est examinée qu'**après** l'autorisation, pour choisir entre bootstrap non destructif et refus. Vierge = **aucune ligne dans aucune table publique**, hors six catalogues de référence posés par le boot canonique (rôles, permissions, modules) et sans ligne rattachée à un établissement ou un pays ; toute autre table non vide, même inconnue, rend la base non vierge (fail-closed). Un pays, un `backoffice_state` ou tout autre résidu métier suffit à refuser. |
-| 4 bis | Identité approuvée avant bootstrap | CLI (`demo:bootstrap`, bulk sans `--fresh`) : `SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_TARGET` (endpoint exact), `…_SYSTEM_IDENTIFIER`, `…_DATABASE_OID` comparés à la base réelle **avant** tout DDL, sinon `DEMO_BOOTSTRAP_NOT_APPROVED`. `demo:bootstrap -- --print-identity` lit l'identité en transaction `READ ONLY`. Boot : §3.2. |
-| 4 ter | Marqueur d'une autre base | Identité du marqueur (cluster, nom, oid) ≠ base courante → `DEMO_DATABASE_IDENTITY_MISMATCH` dans **tous** les modes (`seed`, `boot`, `existing`, `reset`), avant toute écriture et avant la GUC (copie, restauration, homonyme recréé, autre cluster). Au boot : seed refusé, démarrage poursuivi sans écriture. |
+| 4 bis | Identité approuvée avant bootstrap | CLI (`demo:bootstrap`, bulk sans `--fresh`) : `SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_TARGET` (endpoint exact), `…_SYSTEM_IDENTIFIER`, `…_DATABASE_OID` comparés à la base réelle **avant** tout DDL, sinon `DEMO_BOOTSTRAP_NOT_APPROVED`. `demo:bootstrap -- --print-identity` lit l'identité en transaction `READ ONLY`. Démarrage du backend : même exigence, approbation résolue par `db/demoBootApproval.js` (§3.2). |
+| 4 ter | Marqueur d'une autre base | Identité du marqueur (cluster, nom, oid) ≠ base courante → `DEMO_DATABASE_IDENTITY_MISMATCH` dans **tous** les modes (`seed` — y compris au démarrage —, `existing`, `reset`), avant toute écriture et avant la GUC (copie, restauration, homonyme recréé, autre cluster). Au boot : seed refusé, démarrage poursuivi sans écriture. |
 | 5 | Marqueur démo dédié, non inscriptible par les API | Marqueur persistant **de base** `demo_seed_database` (identifiant système du cluster, nom et oid de la base) + marqueurs `demo_seed_schools` / `seed_account_provenance`. Trigger `BEFORE INSERT OR UPDATE` : refus `42501` sauf transaction détenant le verrou consultatif du seed **et** ayant posé la GUC locale. Aucun chemin API ne les pose (§5, test statique). |
 | 6 | Jamais déduit du `school_code` | Marqueur d'établissement écrit seulement pour l'id renvoyé par `INSERT … ON CONFLICT (school_code) DO NOTHING RETURNING id`. |
 | 7 | Jamais attribué aux établissements existants | Base non vierge sans marqueur de base : **aucun DDL, aucune écriture** (boot : seed ignoré ; CLI : `DEMO_DATABASE_NOT_DEMO`). Établissement existant non marqué dans une base démo : `TENANT_SEED_SCHOOL_NOT_DEMO`. |
@@ -106,26 +110,41 @@ identité courante → objets → virginité → identité approuvée → DDL �
   `pg_advisory_xact_lock` ; un reset lancé pendant une transaction de seed attend, sans écrire (testé
   avec l'attente visible dans `pg_locks`).
 
-### 3.2 Point soumis à arbitrage CTO : bootstrap au boot sans identité approuvée
+### 3.2 Démarrage du backend : approbation indépendante obligatoire (option 2 CTO)
 
-L'exigence « identité approuvée avant le bootstrap et son DDL » est appliquée à **tous les CLI**.
-Elle n'est **pas** appliquée au chemin boot (`runDemoSeedTransaction`, mode `boot`), qui bootstrape
-encore une base vierge (au sens strict de la règle 4) sans identité approuvée, derrière
-l'autorisation explicite. Motif : environ 170 harnais de test et scripts `verify:*` créent leur
-propre base jetable puis démarrent l'API avec seed ; l'oid d'une base n'existe qu'après sa création,
-donc aucune variable de job ne peut l'approuver à l'avance. Appliquer l'exigence au boot casserait
-ces suites sans modifier chacun de ces harnais, ce qui élargit le périmètre.
+Le mode `boot` est **supprimé** (`openDemoSeedScope` n'accepte plus que `seed`, `existing`,
+`reset`). `runDemoSeedTransaction` résout d'abord, en lecture seule, l'approbation par
+`backend/db/demoBootApproval.js`, puis ouvre la portée en mode `seed` : une base vierge n'est
+bootstrapée que si l'approbation = identité réelle (cluster, nom, OID), vérifiée avant tout DDL.
+Sans approbation : seed ignoré, aucun DDL, aucune écriture, démarrage poursuivi.
 
-Le reste est strict au boot comme ailleurs : identité du marqueur (refus d'une copie, d'une
-restauration ou d'un homonyme recréé), objets conformes, `session_replication_role`, virginité
-métier. Le reset exige toujours son identité approuvée (oid compris). Le mode `boot` n'est employé
-que par `runDemoSeedTransaction` (test statique). Options soumises :
+Deux sources d'approbation, et seulement deux :
 
-1. helper commun `approveDisposableTestDatabase(url)` appelé après chaque `CREATE DATABASE` des
-   harnais (≈ 170 fichiers de test, aucun changement de code applicatif) ;
-2. le boot ne bootstrape plus jamais : les harnais appellent `demo:bootstrap` approuvé (même
-   volume) ;
-3. statu quo documenté (exception boot, virginité stricte).
+1. **Opérateur** : `SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_TARGET` (endpoint exact `host:port/base` de la
+   connexion du pool), `…_SYSTEM_IDENTIFIER`, `…_DATABASE_OID`. Partielle, autre endpoint ou valeur
+   invalide : `DEMO_BOOTSTRAP_NOT_APPROVED` (le démarrage échoue, fail-closed). Autre cluster ou
+   autre OID : seed ignoré, aucun DDL.
+2. **Helper commun des bases de tests jetables** : `SOMAFRIK_TEST_DISPOSABLE_CLUSTER_SYSTEM_IDENTIFIER`,
+   fourni **hors bande** par l'outillage de test — jamais déduit par le backend :
+   - `scripts/backend-test-baseline.js` (shards PostgreSQL de `pr-gates`, baseline) : identifiant du
+     cluster vérifié par la base sentinelle et son commentaire, transmis aux tests ;
+   - 19 workflows à service PostgreSQL éphémère : étape « Approve disposable test cluster for Demo
+     bootstrap (read-only, #1219) » (`backend/scripts/approve-disposable-test-cluster.js` : GitHub
+     Actions, `NODE_ENV=test`, URL loopback jetable, adresse serveur locale, transaction
+     `READ ONLY`).
+
+   Il n'est accepté que si `NODE_ENV=test`, `APP_ENV` ni production / préproduction / démo, hors
+   Render, URL de connexion loopback sans hôte de fournisseur ni paramètre ambigu, **et** côté
+   serveur : adresse loopback/privée (ou socket), port de l'URL, base courante = base de l'URL, OID lu
+   dans `pg_database`, `system_identifier` = identifiant approuvé. L'approbation produite est ensuite
+   recomparée à l'identité réelle par la portée de seed, puis inscrite dans le marqueur.
+
+Les ≈ 170 harnais ne sont pas modifiés : toutes leurs bases sont créées sur le cluster jetable
+approuvé. Une base d'un autre cluster (préproduction, production, copie restaurée ailleurs) a un
+`system_identifier` différent et reste refusée ; une base non vierge reste refusée quelle que soit
+l'approbation (règle 4). Exécution manuelle d'un harnais hors runner/CI : fournir la variable du
+cluster jetable local, sinon aucun seed (fail-closed).
+
 ## 4. Canal reset Démo (arbitrage CTO 7582347981, révision 3)
 
 La fonction démo est conservée ; l'ancienne exception (APP_ENV + confirmation + sous-chaîne d'URL)
@@ -182,7 +201,8 @@ Absence de chemin API, prouvée par `backend/lib/demoSeedProvenance.static.test.
 baseline unitaire) sur `backend/` et `scripts/` :
 - la GUC n'est posée et le verrou n'est pris que par `backend/db/demoSeedProvenance.js` ;
 - `openDemoSeedScope` n'est appelé que par `runDemoSeedTransaction` (unique point d'entrée, derrière
-  `shouldWriteDemoSeedToPostgres()`, seul utilisateur du mode `boot`) et les six CLI démo ;
+  `shouldWriteDemoSeedToPostgres()`, en mode `seed` avec l'approbation de `demoBootApproval`) et les
+  six CLI démo ; aucun mode `boot` ne subsiste ;
 - le reset est une transaction unique, sans sous-processus ni crochet hors tests ;
 - seules les tables de provenance du seed sont écrites, et seulement par le module de provenance et
   `ensureStudentUsers` ;
@@ -202,6 +222,9 @@ PostgreSQL, non modifié).
   explicite. `docker-compose.yml` : valeur par défaut `false`. Les modèles préproduction, démo et
   production ne sont pas modifiés.
 - `backend/package.json` : script `demo:bootstrap` (`-- --print-identity` en lecture seule).
+- Révision 4 : 19 workflows reçoivent l'étape d'approbation en lecture seule du cluster éphémère du
+  job (§3.2), après l'installation des dépendances ; `scripts/backend-test-baseline.js` transmet
+  l'identifiant du cluster vérifié. Aucune étape ni test retiré.
 - `demo-entry-api.yml` (révision 3) : étape « Read disposable Demo database identity (read-only) »
   puis bootstrap avec identité approuvée ; reset avec `…_APPROVED_DATABASE_OID`. Aucune gate retirée.
 - Tests : `userRolesSchema.test.js` (ordre des écritures dans le bloc transactionnel),
@@ -213,7 +236,11 @@ PostgreSQL, non modifié).
 
 ## 7. Preuves
 
-- `backend/db/secTenant1219P0.pg.test.js` : 25 tests PostgreSQL réels (bases jetables), dont :
+- `backend/db/secTenant1219P0.pg.test.js` : 26 tests PostgreSQL réels (bases jetables), dont le test
+  « option 2 » (refus du bootstrap au démarrage : aucune approbation, cluster inconnu ou invalide,
+  NODE_ENV ≠ test, production, `APP_ENV=demo`, Render, approbation opérateur d'un autre OID / cluster,
+  partielle ou d'un autre endpoint ; `init()` réel sans approbation ; approbation opérateur et
+  cluster jetable exactes → marqueur = identité ; approbation d'une autre base refusée), et :
   T0 / T1 / T2 (aucun DDL sur base non qualifiée), 19 altérations d'objets (fonction, triggers
   désactivé / supprimé / `ENABLE ALWAYS`, colonne ajoutée, FK supprimée / sans CASCADE / `NOT VALID`,
   CHECK supprimé / ajouté, PK supprimée, `NOT NULL` retiré, RLS, règle, changement de schéma, table
@@ -227,7 +254,10 @@ PostgreSQL, non modifié).
   planning, données de démonstration et durcissement en CLI ; état complet — tables, marqueur,
   séquences, fonctions, triggers, contraintes — comparé après chaque ROLLBACK), concurrence sur le
   verrou, flux Démo CI jetable complet rejoué deux fois.
-- `backend/lib/demoSeedProvenance.static.test.js` : absence de chemin API (§5).
+- `backend/lib/demoSeedProvenance.static.test.js` : absence de chemin API (§5), plus aucun mode `boot`.
+- `backend/db/demoBootApproval.test.js` (unitaire) : endpoint ambigu, hôte non local ou de
+  fournisseur, adresse serveur publique, port, nom, OID, cluster, environnement, approbation
+  opérateur partielle ou incohérente.
 - `proof-p0-fix.sh` + `proof-p0-fix.expected.txt` : contre-épreuve T0 / T1 / T2 sur l'arbre H2 puis
   sur l'arbre corrigé.
 - Baseline PostgreSQL intégrale UTF8 et journaux de l'exécution SQL_ASCII :
@@ -236,7 +266,9 @@ PostgreSQL, non modifié).
 ## 8. Risques résiduels
 
 - GUC et verrou : voir §5 (pas une frontière contre un accès SQL direct au rôle applicatif).
-- Boot : bootstrap vierge sans identité approuvée (§3.2, arbitrage CTO demandé).
+- Démarrage : l'approbation « cluster de test jetable » couvre toutes les bases vierges de ce cluster
+  (pas d'OID connu à l'avance) ; elle n'existe qu'en `NODE_ENV=test`, sur endpoint loopback, et
+  repose sur l'identifiant d'un cluster jetable fourni par l'outillage (§3.2).
 - CI : l'identité approuvée du bootstrap et du reset est lue sur la base jetable du job ;
   l'indépendance repose sur l'endpoint fixé dans le workflow et le service du job. Pour une instance
   Démo réelle, l'approbation doit venir d'un canal indépendant (hors périmètre : aucun reset réel).
