@@ -90,7 +90,11 @@ function isUsersSchoolEmailUniquenessViolation(error) {
 
 async function bootOfficialSeed(connectionString, { allowNonUniquenessFailure = false } = {}) {
   const previousSkip = process.env.SOMAFRIK_SKIP_DEMO_SEED;
+  const previousAuthorized = process.env.SOMAFRIK_DEMO_SEED_AUTHORIZED;
   process.env.SOMAFRIK_SKIP_DEMO_SEED = "false";
+  // #1219 : le seed PostgreSQL exige un consentement explicite ; ce test l'accorde
+  // uniquement pour sa base jetable, puis restaure la valeur précédente.
+  process.env.SOMAFRIK_DEMO_SEED_AUTHORIZED = "true";
   const repo = createPostgresRepository(connectionString);
   try {
     await repo.init();
@@ -113,6 +117,11 @@ async function bootOfficialSeed(connectionString, { allowNonUniquenessFailure = 
       delete process.env.SOMAFRIK_SKIP_DEMO_SEED;
     } else {
       process.env.SOMAFRIK_SKIP_DEMO_SEED = previousSkip;
+    }
+    if (previousAuthorized === undefined) {
+      delete process.env.SOMAFRIK_DEMO_SEED_AUTHORIZED;
+    } else {
+      process.env.SOMAFRIK_DEMO_SEED_AUTHORIZED = previousAuthorized;
     }
   }
 }
