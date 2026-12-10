@@ -8,7 +8,8 @@
  *
  * Ce script (établissements de démonstration uniquement, voir #1219 ci-dessous) :
  *   1) crée la ligne `users` (role STUDENT) manquante pour chaque élève ;
- *   2) réaligne le `pin_hash` sur « 1234 » pour les seuls comptes Élève créés par le seed.
+ *   2) réaligne le `pin_hash` sur « 1234 » pour les seuls comptes Élève créés par le seed, et
+ *      uniquement dans le canal reset Démo explicitement autorisé (sinon : diagnostic seul).
  *
  * Usage :
  *   SOMAFRIK_DEMO_SEED_AUTHORIZED=true node backend/scripts/fix-student-pins.js            # applique
@@ -21,7 +22,8 @@ require("dotenv").config({ path: path.join(__dirname, "..", ".env") });
 const { Pool } = require("pg");
 const { resolveDatabaseUrl } = require("../db/connectionConfig");
 const { hashSecret, verifySecret } = require("../services/credentialService");
-const { openDemoSeedScope, seedProvenanceScopeSql, upsertSeedUser } = require("../db/demoSeedProvenance");
+const { assertDemoScopeQualified, openDemoSeedScope, seedProvenanceScopeSql, upsertSeedUser } = require("../db/demoSeedProvenance");
+const { assertDemoResetSafety } = require("../lib/demoResetSafety");
 const { assertDemoSeedCliAllowed } = require("../lib/demoSeedPolicy");
 
 const DEFAULT_PIN = process.env.SOMAFRIK_DEFAULT_STUDENT_PIN || "1234";
@@ -38,13 +40,32 @@ const dryRun = process.argv.includes("--dry-run");
  *     (provenance) ; un compte réel ou personnalisé n'est jamais modifié ;
  *   - toutes les écritures dans une seule transaction, sous verrou consultatif.
  */
+/**
+ * Canal reset explicitement autorisé (assertDemoResetSafety) : seul canal où un PIN existant
+ * peut être réaligné (arbitrage CTO 7582347981 : aucune modification de compte existant hors
+ * reset). Hors reset : création des comptes manquants seulement, PIN existants laissés intacts.
+ */
+function resolveChannel(env) {
+  try {
+    return { reset: true, approval: assertDemoResetSafety(env).approval };
+  } catch {
+    assertDemoSeedCliAllowed(env, { script: "fix-student-pins" });
+    return { reset: false, approval: null };
+  }
+}
+
 async function main() {
-  assertDemoSeedCliAllowed(process.env, { script: "fix-student-pins" });
+  const channel = resolveChannel(process.env);
   const pool = new Pool({ connectionString: resolveDatabaseUrl() });
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    await openDemoSeedScope(client);
+    // #1219 : base démo existante exigée ; en reset, identité approuvée vérifiée avant écriture.
+    if (channel.reset) {
+      await openDemoSeedScope(client, { mode: "reset", approval: channel.approval });
+    } else {
+      assertDemoScopeQualified(await openDemoSeedScope(client, { mode: "existing" }), "fix-student-pins");
+    }
 
     const { rows: students } = await client.query(
       `SELECT st.school_id, st.student_code, st.first_name, st.last_name, st.status,
@@ -71,7 +92,10 @@ async function main() {
 
     console.log(`Élèves analysés (établissements démo) : ${students.length}`);
     console.log(`  • Comptes de connexion manquants : ${missing.length}`);
-    console.log(`  • PIN incohérents réalignables (comptes du seed) : ${broken.length}`);
+    console.log(
+      `  • PIN incohérents réalignables (comptes du seed) : ${broken.length}` +
+        (channel.reset ? "" : " — non réalignés hors canal reset Démo"),
+    );
     console.log(`  • PIN différents laissés intacts (comptes hors seed) : ${untouched.length}`);
 
     if (dryRun) {
@@ -103,7 +127,7 @@ async function main() {
       created += 1;
     }
 
-    for (const row of broken) {
+    for (const row of channel.reset ? broken : []) {
       const result = await client.query(
         `UPDATE users u SET pin_hash = $1, updated_at = NOW()
          WHERE u.id = $2 AND u.school_id = $3 AND u.role = 'STUDENT' AND ${seedProvenanceScopeSql("u")}`,

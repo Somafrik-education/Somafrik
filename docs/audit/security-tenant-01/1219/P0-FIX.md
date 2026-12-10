@@ -1,8 +1,11 @@
 # SECURITY-TENANT-01 / #1219 — Correctif P0 (option A de #1220)
 
 Statut : **Draft / HOLD**. Aucun merge, aucune activation de migration, aucune intervention
-Render ni production. Branche `fix/security-tenant-01-1219-p0`, empilée sur H2 #1216
-(`fb3bad8a`), sans modifier la branche H2.
+Render ni production, aucun reset réel. Branche `fix/security-tenant-01-1219-p0`, empilée sur H2
+#1216 (`fb3bad8a`), sans modifier la branche H2.
+
+Révision 2 : arbitrage CTO [7582347981](https://github.com/Somafrik-education/Somafrik/issues/1178#issuecomment-7582347981)
+(canal reset, DDL, GUC, rôles plateforme, U2/U12, inventaire des workflows, baseline UTF8).
 
 ## 1. Règles appliquées
 
@@ -10,25 +13,25 @@ Render ni production. Branche `fix/security-tenant-01-1219-p0`, empilée sur H2 
 |---|---|---|
 | 1 | Seed désactivé par défaut | `shouldWriteDemoSeedToPostgres()` (`backend/lib/demoSeedPolicy.js`) renvoie `false` sans autorisation. `init()` n'appelle le seed que derrière cette garde. |
 | 2 | Autorisation explicite | `SOMAFRIK_DEMO_SEED_AUTHORIZED=true` (valeur exacte). CLI : `assertDemoSeedCliAllowed()`. |
-| 3 | Interdit si `NODE_ENV=production` ou `SOMAFRIK_SKIP_DEMO_SEED=true` | Refus prioritaire, même autorisé (boot et CLI). Exception unique, voir §4. |
-| 4 | Base vierge ≠ autorisation | Aucune heuristique sur le contenu de la base dans la politique. `seedIfEmpty` ne s'exécute qu'après l'autorisation. |
-| 5 | Marqueur démo dédié, non inscriptible par les API | Table `demo_seed_schools` ; trigger `BEFORE INSERT OR UPDATE` qui refuse (`42501`) hors transaction ayant posé `SET LOCAL somafrik.seed_writer = 'on'`. Aucune API ne pose ce GUC. |
-| 6 | Jamais déduit du `school_code` | Le marqueur n'est écrit que pour l'id renvoyé par `INSERT … ON CONFLICT (school_code) DO NOTHING RETURNING id`. La recherche par code exige une jointure sur le marqueur. |
-| 7 | Jamais attribué aux établissements existants | Établissement existant non marqué → `TENANT_SEED_SCHOOL_NOT_DEMO` (CLI) ou aucune écriture (boot). |
-| 8 | Comptes existants préservés | `upsertSeedUser()` (`backend/db/demoSeedProvenance.js`) : un compte existant n'est **jamais** modifié (ni établissement, rôle, PIN, mot de passe, e-mail, téléphone, statut). |
-| 9 | Provenance vérifiée, comptes plateforme compris | Table `seed_account_provenance`. Un compte existant n'est réutilisé que s'il porte la provenance **et** le même `school_id` (`NULL` compris) **et** le même rôle ; sinon `TENANT_SEED_USER_CODE_COLLISION`. |
+| 3 | Interdit si `NODE_ENV=production` ou `SOMAFRIK_SKIP_DEMO_SEED=true` | Refus prioritaire, même autorisé (boot et CLI). Le canal reset a ses propres gardes (§4), sans repli. |
+| 4 | Base vierge ≠ autorisation | La virginité n'autorise rien : elle n'est examinée qu'**après** l'autorisation, pour choisir entre bootstrap non destructif et refus. |
+| 5 | Marqueur démo dédié, non inscriptible par les API | Marqueur persistant **de base** `demo_seed_database` (identifiant système du cluster, nom et oid de la base) + marqueurs `demo_seed_schools` / `seed_account_provenance`. Trigger `BEFORE INSERT OR UPDATE` : refus `42501` sauf transaction détenant le verrou consultatif du seed **et** ayant posé la GUC locale. Aucun chemin API ne les pose (§5, test statique). |
+| 6 | Jamais déduit du `school_code` | Marqueur d'établissement écrit seulement pour l'id renvoyé par `INSERT … ON CONFLICT (school_code) DO NOTHING RETURNING id`. |
+| 7 | Jamais attribué aux établissements existants | Base non vierge sans marqueur de base : **aucun DDL, aucune écriture** (boot : seed ignoré ; CLI : `DEMO_DATABASE_NOT_DEMO`). Établissement existant non marqué dans une base démo : `TENANT_SEED_SCHOOL_NOT_DEMO`. |
+| 8 | Comptes existants préservés | `upsertSeedUser()` : un compte existant n'est **jamais** modifié. U2 : secrets complétés seulement pour les comptes créés par la transaction en cours. U12 : réalignement de PIN réservé au canal reset. |
+| 9 | Provenance vérifiée, comptes plateforme compris | Réutilisation seulement si provenance **et** même `school_id` (`NULL` compris) **et** même rôle ; sinon `TENANT_SEED_USER_CODE_COLLISION`. Compte plateforme (`school_id NULL`) : rôles `SUPER_ADMIN` / `COUNTRY_ADMIN` seulement, sinon `TENANT_SEED_PLATFORM_ROLE_REFUSED`. |
 | 10 | `user_roles` limité aux comptes du seed | `seedDeterministicUserRolesSql` / `missingMappedUserRolesSql` reçoivent `scopeSql` = provenance. |
-| 11 | Atomicité | Boot : `runDemoSeedTransaction()` (une transaction, `pg_advisory_xact_lock`). CLI : une transaction par exécution (bulk, fix-pins) ou par établissement (migrate), sous le même verrou. Plus de `try/catch` silencieux. |
+| 11 | Atomicité | Boot : `runDemoSeedTransaction()` (une transaction, `pg_advisory_xact_lock`). CLI : une transaction par exécution, sous le même verrou. Reset : vérification de la cible puis purge et réinsertion dans **la même** transaction. |
 | 12 | U1–U12 et écritures de rôles | §2. |
-| 13 | Coordination H2 #1216 | Branche empilée, branche H2 non modifiée. Le test H2 ouvre désormais la portée de seed (§5). |
+| 13 | Coordination H2 #1216 | Branche empilée, branche H2 non modifiée ; fusion locale sans conflit avec #1211, #1215, #1217, #1218, #1220. |
 | 14 | Migration additive documentée, non activée | §3. |
 
 ## 2. Couverture U1–U12 (lignes de `develop`)
 
 | Chemin | Avant | Après |
 |---|---|---|
-| U1 `ensurePlatformReferenceData` (postgresRepository 5921) | `DO UPDATE` de tous les champs, y compris `school_id` et `role` ; `school_id` NULL si l'école est absente | `upsertSeedUser` ; établissements marqués seulement ; sans établissement démo, aucune écriture (ni pays, ni compte plateforme) ; pays `DO NOTHING` |
-| U2 `ensureDemoWebAccounts` (5986) | `DO UPDATE` complet + `try/catch` silencieux ; `UPDATE` des secrets NULL de tout l'établissement `CD-2026-0001` | `upsertSeedUser` ; `UPDATE` limité aux comptes du seed |
+| U1 `ensurePlatformReferenceData` (postgresRepository 5921) | `DO UPDATE` de tous les champs, y compris `school_id` et `role` ; `school_id` NULL si l'école est absente | `upsertSeedUser` ; établissements marqués seulement ; sans établissement démo, aucune écriture ; pays `DO NOTHING` ; rôles plateforme bornés |
+| U2 `ensureDemoWebAccounts` (5986) | `DO UPDATE` complet + `try/catch` silencieux ; `UPDATE` des secrets NULL de tout l'établissement `CD-2026-0001` | `upsertSeedUser` ; complément des secrets absents **limité aux comptes dont la provenance est créée par la transaction en cours** (`seed_account_provenance.created_at = now()`) : un compte préexistant n'est jamais complété |
 | U3 `seedReferenceData` users (5654) | `DO UPDATE first_name RETURNING id` (adoption d'un compte étranger) | `upsertSeedUser` ; établissements via `insertOrReuseDemoSchool` |
 | U4 `seedAcademicData` enseignants (5746) | `DO UPDATE phone RETURNING id` | `upsertSeedUser` |
 | U5 `seedAcademicData` élèves (5782) | `DO UPDATE pin_hash` | `upsertSeedUser` |
@@ -38,78 +41,137 @@ Render ni production. Branche `fix/security-tenant-01-1219-p0`, empilée sur H2 
 | U7 bulk `insertUsers` (217) | `DO UPDATE` complet | `upsertSeedUser` |
 | U8 bulk enseignants (298) | `DO UPDATE first_name RETURNING id` | `upsertSeedUser` |
 | U9 bulk élèves (348) | `DO UPDATE pin_hash` | `upsertSeedUser` |
-| — bulk `insertSchools` / pays / `--force` / `--bootstrap` | adoption d'un établissement existant ; pays renommés ; `backoffice_state` global réécrit | `insertOrReuseDemoSchool` ; pays `DO NOTHING` ; `--force` refusé si un établissement non démo existe ; purge `--fresh` et bootstrap dans la transaction |
-| U10 migrate enseignants (103) | `DO UPDATE first_name, last_name` | `upsertSeedUser` ; seuls les établissements marqués sont alimentés |
+| — bulk `--fresh` / `--force` / `--bootstrap` / pays | purge de **toute** base sur simple autorisation ; adoption d'un établissement existant ; pays renommés | `--fresh` (et `--bootstrap`) **uniquement dans le canal reset** (§4) ; sans `--fresh` : bootstrap non destructif d'une base vierge ou complément d'une base démo ; `--force` refusé si un établissement non démo existe ; pays `DO NOTHING` |
+| U10 migrate enseignants (103) | `DO UPDATE first_name, last_name` | base démo exigée d'emblée (`DEMO_DATABASE_NOT_DEMO` sinon) ; `upsertSeedUser` ; établissements marqués seulement |
 | U11 migrate élèves (155) | `DO UPDATE pin_hash` | `upsertSeedUser` |
-| U12 fix-student-pins (74) | PIN de **tous** les élèves de **tous** les établissements réaligné ; `DO UPDATE pin_hash` inter-établissements | établissements marqués seulement ; création sans écrasement ; réalignement limité aux comptes Élève du seed ; une transaction |
+| U12 fix-student-pins (74) | PIN de **tous** les élèves de **tous** les établissements réaligné | base démo exigée ; création des comptes manquants sans écrasement ; **réalignement de PIN existant uniquement dans le canal reset** (identité approuvée vérifiée), sinon diagnostic seul |
+| — reset `hardenDemoCredentials` | `UPDATE users` de **tous** les comptes actifs | comptes du seed seulement, cible revérifiée dans la transaction |
+| — reset `repair-demo-role-memberships` | `assertDemoResetSafety` seul | + cible vérifiée dans la transaction avant écriture |
 
-## 3. Migration additive (documentée, NON activée)
+## 3. Migration additive : séparation migration / activation
 
-Le DDL ci-dessous n'est pas ajouté au boot canonique ni à un runner. Il est exécuté seulement de
-façon paresseuse (`CREATE … IF NOT EXISTS`), dans une transaction de seed explicitement autorisée
-(base locale ou CI jetable), par `openDemoSeedScope()`. Source unique :
-`DEMO_SEED_PROVENANCE_SCHEMA_SQL` dans `backend/db/demoSeedProvenance.js`.
+**Migration (documentée, NON activée).** Le DDL (`DEMO_SEED_PROVENANCE_SCHEMA_SQL`,
+`backend/db/demoSeedProvenance.js`) n'est ajouté ni au boot canonique, ni à un runner de migration,
+ni à `schema.sql`.
 
 ```sql
-CREATE TABLE IF NOT EXISTS demo_seed_schools (
-  school_id UUID PRIMARY KEY REFERENCES schools(id) ON DELETE CASCADE,
-  source TEXT NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-CREATE TABLE IF NOT EXISTS seed_account_provenance (
-  user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  source TEXT NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
--- + fonction somafrik_seed_provenance_write_guard() (SET search_path = pg_catalog, public)
--- + triggers BEFORE INSERT OR UPDATE sur les deux tables (refus 42501 hors seed_writer=on).
+CREATE TABLE demo_seed_database (singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+  system_identifier TEXT NOT NULL, database_name TEXT NOT NULL, database_oid OID NOT NULL,
+  source TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+CREATE TABLE demo_seed_schools (school_id UUID PRIMARY KEY REFERENCES schools(id) ON DELETE CASCADE,
+  source TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+CREATE TABLE seed_account_provenance (user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  source TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+CREATE FUNCTION somafrik_seed_provenance_write_guard() RETURNS trigger LANGUAGE plpgsql
+  SET search_path TO pg_catalog, public, pg_temp AS $fn$ … GUC + verrou consultatif détenu … $fn$;
+-- + un trigger BEFORE INSERT OR UPDATE FOR EACH ROW par table.
 ```
 
-Sur une base existante qui n'a jamais été créée par le nouveau seed (préproduction, production,
-anciennes bases de développement), ces tables n'existent pas. Elles ne sont **jamais** remplies
-rétroactivement : aucun établissement ni compte existant ne devient « démo ».
+**Activation (bootstrap non destructif, séparé).** Le DDL s'exécute **une seule fois**, dans la
+transaction d'un bootstrap explicitement autorisé (`SOMAFRIK_DEMO_SEED_AUTHORIZED=true`, hors
+production, sans SKIP) et **seulement sur une base vierge** (aucun établissement, aucun compte) :
+`npm --prefix backend run demo:bootstrap` (`backend/scripts/demo-bootstrap-database.js`, aucune
+donnée métier), boot autorisé ou bulk sans `--fresh` sur base vierge.
 
-## 4. Point soumis à décision CTO : canal reset Démo
+- Plus de `CREATE OR REPLACE` ni de `DROP TRIGGER` : une base déjà équipée est **vérifiée, jamais
+  réécrite** (`verifyDemoSeedSchema`) : colonnes exactes, corps exact de la fonction de garde, non
+  `SECURITY DEFINER`, `search_path` exact (convention P1 #503), un seul trigger actif par table
+  (`tgtype` ROW BEFORE INSERT OR UPDATE, fonction attendue), même propriétaire que `users`. Tout écart
+  → `DEMO_SEED_SCHEMA_INVALID`, aucune écriture, aucune réparation.
+- Base non vierge sans marqueur (préproduction, production, base réelle, base de dev antérieure) :
+  **aucun DDL**, aucune GUC, aucune écriture.
+- Équipement partiel ou fonction homonyme isolée : refus.
 
-`reset-demo-environment.js` exige `SOMAFRIK_SKIP_DEMO_SEED=true` (l'API Démo ne doit pas
-re-seeder au boot) et lance `seed-demo-public.js --fresh`. Appliquer à la lettre la règle 3 au
-writer bulk casserait le reset Démo, et donc la non-régression Démo exigée. Le writer bulk accepte
-donc un second canal, **uniquement en `--fresh`** : `assertDemoResetSafety()` doit passer
-(`APP_ENV=demo`, `SOMAFRIK_SKIP_DEMO_SEED=true`, `SOMAFRIK_DEMO_RESET_CONFIRM=RESET_DEMO_DATA`,
-`DATABASE_URL` contenant le marqueur Démo). Ce canal ne vérifie pas `NODE_ENV` (la Démo peut tourner
-avec `NODE_ENV=production`, cf. `.env.demo.example`). Toutes les gardes de provenance s'y appliquent.
-Si le CTO veut supprimer ce canal, le reset Démo doit être revu en même temps.
+## 4. Canal reset Démo (arbitrage CTO 7582347981)
 
-Le dépôt mémoire de secours (`fallbackRepository`, jamais en production) garde la règle
-`shouldSeedDemoData()` : il n'écrit dans aucune base.
+La fonction démo est conservée ; l'ancienne exception (APP_ENV + confirmation + sous-chaîne d'URL)
+est supprimée comme condition suffisante. `assertDemoResetSafety()` (`backend/lib/demoResetSafety.js`)
+exige désormais, en plus de `APP_ENV=demo`, `SOMAFRIK_SKIP_DEMO_SEED=true`,
+`SOMAFRIK_DEMO_RESET_CONFIRM=RESET_DEMO_DATA` et du marqueur d'URL :
 
-## 5. Changements de configuration (justifiés)
+1. `SOMAFRIK_DEMO_RESET_AUTHORIZED=true` — autorisation **distincte** du reset et du seed ;
+2. jamais `NODE_ENV=production` ;
+3. `SOMAFRIK_DEMO_RESET_APPROVED_TARGET=<host:port/base>` — endpoint **exact** comparé à
+   `DATABASE_URL` (paramètres d'URL `host`, `hostaddr`, `port`, `dbname`, `service` refusés) ;
+4. `SOMAFRIK_DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER` — identifiant système du cluster approuvé
+   indépendamment (affiché par `demo:bootstrap`).
 
-- 21 fichiers workflow (une variable par fichier ; dans `backend-test-baseline` et `pr-gates`, seul le job PG est concerné) dont un job démarre l'API sur un PostgreSQL de service jetable et dépendait du seed
-  implicite reçoivent `SOMAFRIK_DEMO_SEED_AUTHORIZED: "true"` à côté de `NODE_ENV: test`. Aucun job
-  ni test n'est désactivé. Les jobs unitaires (sans base) ne sont pas modifiés.
+Puis **dans la transaction de purge, sous le verrou, avant toute purge** (`openDemoSeedScope`
+mode `reset`) : objets de provenance conformes, marqueur de base présent, identité du marqueur =
+identité courante (cluster, nom, oid : une copie ou une restauration est refusée) = identité
+approuvée. Sinon `DEMO_RESET_TARGET_REFUSED`, aucune purge. Le reset ne bootstrape jamais : une base
+vierge non marquée est refusée. La purge `TRUNCATE … CASCADE` conserve le marqueur de base.
+`reset-demo-environment.js` revérifie la cible avant la purge (fail-fast) et avant chacune de ses
+étapes d'écriture ultérieures (abonnement, planning, showcase, durcissement des secrets).
+
+Le canal reset est le seul qui purge, et le seul qui réaligne un secret de compte existant (U12,
+durcissement). En CI (`demo-entry-api.yml`), la base jetable est bootstrapée par `demo:bootstrap`,
+qui affiche l'identité approuvée pour l'étape de reset ; l'endpoint approuvé est fixé dans le
+workflow (`127.0.0.1:5432/somafrik_demo_ci`, service PostgreSQL du job). Aucun reset réel.
+
+## 5. GUC, verrou et absence de chemin API
+
+La GUC `somafrik.seed_writer` et le verrou consultatif ne sont **pas** une frontière de privilèges :
+une session SQL disposant du rôle applicatif peut les poser (et `session_replication_role = replica`
+peut désactiver les triggers). La garde exige les deux (GUC **et** verrou détenu par le backend,
+vérifié dans `pg_locks`), ce qui exclut une GUC posée par erreur ou par une requête isolée.
+
+Absence de chemin API, prouvée par `backend/lib/demoSeedProvenance.static.test.js` (exécuté par la
+baseline unitaire) sur `backend/` et `scripts/` :
+- la GUC n'est posée et le verrou n'est pris que par `backend/db/demoSeedProvenance.js` ;
+- `openDemoSeedScope` n'est appelé que par `runDemoSeedTransaction` (unique point d'entrée, derrière
+  `shouldWriteDemoSeedToPostgres()`) et les six CLI démo ;
+- seules les tables de provenance du seed sont écrites, et seulement par le module de provenance et
+  `ensureStudentUsers` ;
+- aucune route, aucun service, aucun serveur ne les référence.
+
+Renforcement des droits : le propriétaire des tables est le rôle applicatif (même propriétaire que
+`users`) ; retirer ses droits exigerait un rôle dédié au seed, donc la création de rôle réel ou
+l'élargissement des droits, exclus par le mandat. `PUBLIC` n'a aucun droit sur ces tables (défaut
+PostgreSQL, non modifié).
+
+## 6. Changements de configuration (justifiés)
+
+- 22 fichiers workflow, 0 ligne supprimée, aucun job ni test désactivé : inventaire exact et preuve
+  que chaque base est un service PostgreSQL jetable du job dans
+  [`WORKFLOWS-SEED-AUTHORIZED.md`](WORKFLOWS-SEED-AUTHORIZED.md).
 - `.env.example` (développement local, base jetable) : `SOMAFRIK_DEMO_SEED_AUTHORIZED=true`
   explicite. `docker-compose.yml` : valeur par défaut `false`. Les modèles préproduction, démo et
-  production ne sont pas modifiés (`NODE_ENV=production` et `SKIP=true` y interdisent le seed).
-- `backend/lib/userRolesSchema.test.js` : le test d'ordre des écritures suit le nouveau bloc
-  transactionnel (même invariant). `backend/db/secTenantSeedH2.pg.test.js` : la transaction de test
-  ouvre la portée de seed et marque l'établissement A (rôle de l'établissement créé par le seed) ;
-  les 11 assertions H2 sont inchangées.
+  production ne sont pas modifiés.
+- `backend/package.json` : script `demo:bootstrap`.
+- Tests : `userRolesSchema.test.js` (ordre des écritures dans le bloc transactionnel),
+  `secTenantSeedH2.pg.test.js` (la base vierge de test est bootstrapée avant ses fixtures ;
+  assertions H2 inchangées), `demoSeedUserLoginIdentity.pg.test.js` (consentement explicite limité à
+  sa base jetable : job Risk-targeted), `verify-demo-entry-api.js` (nouvelles gardes du reset).
 
-## 6. Preuves
+## 7. Preuves
 
-- `backend/db/secTenant1219P0.pg.test.js` : 14 tests PostgreSQL réels (bases jetables).
-- `proof-p0-fix.sh` + `proof-p0-fix.expected.txt` : contre-épreuve T0 / T1 / T2 sur l'arbre H2
-  (sans correctif) puis sur l'arbre corrigé (seed explicitement autorisé).
+- `backend/db/secTenant1219P0.pg.test.js` : 21 tests PostgreSQL réels (bases jetables), dont :
+  T0 / T1 / T2 (aucun DDL sur base non qualifiée), objets altérés, rôles plateforme, U2, U12,
+  bootstrap vierge, reset refusé (faux marqueur d'URL, mauvais endpoint, mauvais port, base non démo,
+  copie de base démo, base vierge non bootstrapée, production, cluster non approuvé, autorisation
+  absente) avant toute purge, reset transactionnel (panne injectée après purge → rien de purgé),
+  flux Démo CI jetable complet rejoué deux fois.
+- `backend/lib/demoSeedProvenance.static.test.js` : absence de chemin API (§5).
+- `proof-p0-fix.sh` + `proof-p0-fix.expected.txt` : contre-épreuve T0 / T1 / T2 sur l'arbre H2 puis
+  sur l'arbre corrigé.
+- Baseline PostgreSQL intégrale UTF8 et journaux de l'exécution SQL_ASCII :
+  [`baseline/README.md`](baseline/README.md).
 
-## 7. Risques résiduels
+## 8. Risques résiduels
 
-- Le GUC `somafrik.seed_writer` peut être posé par toute session SQL disposant d'un accès direct en
-  écriture (pas par les API, qui n'exécutent pas de SQL arbitraire). La protection vise les chemins
-  applicatifs, pas un administrateur de base.
-- Une base de développement seedée **avant** ce correctif n'a aucun marqueur : le seed autorisé n'y
-  écrit plus rien (fail-closed). Pour retrouver la démo : base jetable neuve.
+- GUC et verrou : voir §5 (pas une frontière contre un accès SQL direct au rôle applicatif).
+- CI : l'identité approuvée du reset est lue sur la base jetable que le job vient de bootstraper ;
+  l'indépendance repose sur l'endpoint fixé dans le workflow et le service du job. Pour une instance
+  Démo réelle, l'approbation doit venir d'un canal indépendant (hors périmètre : aucun reset réel).
+- Les étapes post-purge de `reset-demo-environment.js` restent des transactions distinctes ; la cible
+  est revérifiée avant chacune.
+- Une base de développement seedée avant ce correctif n'a aucun marqueur : le seed n'y écrit plus
+  rien (fail-closed). Pour retrouver la démo : base jetable neuve, puis `demo:bootstrap`.
+- Les scripts et tests qui démarrent l'API avec seed tirent le consentement de l'environnement du job
+  (§6) ; exécutés ailleurs sans `SOMAFRIK_DEMO_SEED_AUTHORIZED=true`, ils n'obtiennent plus de seed.
 - Constat préexistant, hors périmètre : un second boot d'une base démo seedée échoue sur `develop`
-  (`CANONICAL_SCHOOL_COURSE_AMBIGUOUS`), y compris avec `SOMAFRIK_SKIP_DEMO_SEED=true`. Le correctif
-  ne le modifie pas. L'idempotence du seed est donc prouvée au niveau de `runDemoSeedTransaction()`.
-- #1221 (`migrate-test-data` → `STUDENT_CANONICAL_IDENTIFIER_REQUIRED`) reste une dette séparée.
+  (`CANONICAL_SCHOOL_COURSE_AMBIGUOUS`), y compris avec `SOMAFRIK_SKIP_DEMO_SEED=true`.
+  L'idempotence du seed est donc prouvée au niveau de `runDemoSeedTransaction()`.
+- #1221 (`migrate-test-data` → `STUDENT_CANONICAL_IDENTIFIER_REQUIRED`) reste une dette séparée,
+  constatée aussi dans la suite P0 sur base démo.

@@ -76,6 +76,17 @@ async function bootedDatabase(suffix) {
   } finally {
     await repo.pool.end().catch(() => {});
   }
+  // #1219 : base de test vierge marquée comme base démo par le bootstrap non destructif,
+  // avant toute fixture (une base non vierge sans marqueur n'est jamais qualifiée).
+  const client = await pool(name).connect();
+  try {
+    await client.query("BEGIN");
+    const scope = await openDemoSeedScope(client, { mode: "seed", source: "test:h2" });
+    assert.equal(scope.status, "bootstrapped");
+    await client.query("COMMIT");
+  } finally {
+    client.release();
+  }
   return name;
 }
 

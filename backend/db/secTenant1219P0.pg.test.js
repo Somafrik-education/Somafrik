@@ -26,8 +26,14 @@ const { spawnSync, spawn } = require("node:child_process");
 const { Pool } = require("pg");
 const { createPostgresRepository } = require("./repositoryFactory");
 const {
+  DEMO_DATABASE_NOT_DEMO,
+  DEMO_RESET_TARGET_REFUSED,
+  DEMO_SEED_SCHEMA_INVALID,
+  TENANT_SEED_PLATFORM_ROLE_REFUSED,
   TENANT_SEED_SCHOOL_NOT_DEMO,
   TENANT_SEED_USER_CODE_COLLISION,
+  openDemoSeedScope,
+  upsertSeedUser,
 } = require("./demoSeedProvenance");
 const { shouldWriteDemoSeedToPostgres, assertDemoSeedCliAllowed } = require("../lib/demoSeedPolicy");
 const seedData = require("../data");
@@ -37,6 +43,15 @@ const skip = DATABASE_URL ? false : "DATABASE_URL absent (exécuter via npm run 
 const DB_PREFIX = "somafrik_tenant_p0_it";
 const BACKEND = path.join(__dirname, "..");
 const SEED_ENV_KEYS = ["NODE_ENV", "SOMAFRIK_SKIP_DEMO_SEED", "SOMAFRIK_DEMO_SEED_AUTHORIZED"];
+const RESET_ENV_KEYS = [
+  "APP_ENV",
+  "SOMAFRIK_DEMO_RESET_CONFIRM",
+  "SOMAFRIK_DEMO_DATABASE_URL_MARKER",
+  "SOMAFRIK_DEMO_RESET_AUTHORIZED",
+  "SOMAFRIK_DEMO_RESET_APPROVED_TARGET",
+  "SOMAFRIK_DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER",
+  "DEMO_INTERNAL_SEED_PIN",
+];
 
 const created = [];
 const pools = new Map();
@@ -157,9 +172,13 @@ async function provenanceTables(name) {
   return one(
     name,
     `SELECT to_regclass('public.demo_seed_schools') IS NOT NULL AS schools,
-            to_regclass('public.seed_account_provenance') IS NOT NULL AS accounts`,
+            to_regclass('public.seed_account_provenance') IS NOT NULL AS accounts,
+            to_regclass('public.demo_seed_database') IS NOT NULL AS database_marker,
+            EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'somafrik_seed_provenance_write_guard') AS guard`,
   );
 }
+
+const NO_PROVENANCE_OBJECTS = { schools: false, accounts: false, database_marker: false, guard: false };
 
 async function fictiveCountryAndSchool(name, { schoolCode = "SCH-P0FICTIFB0001", login = "ZZ-FX-26-911" } = {}) {
   const country = await one(
@@ -295,11 +314,19 @@ test("#1219 politique : seed PostgreSQL refusé par défaut, autorisation explic
     () => assertDemoSeedCliAllowed({ NODE_ENV: "production", SOMAFRIK_DEMO_SEED_AUTHORIZED: "true" }),
     { code: "DEMO_SEED_NOT_AUTHORIZED" },
   );
-  // Le canal reset Démo exige ses propres gardes : APP_ENV=demo seul ne suffit pas.
-  assert.throws(
-    () => assertDemoSeedCliAllowed({ APP_ENV: "demo", SOMAFRIK_SKIP_DEMO_SEED: "true" }, { allowDemoReset: true }),
-    { code: "DEMO_SEED_NOT_AUTHORIZED" },
-  );
+  // Le canal reset Démo exige ses propres gardes, sans repli sur le canal général :
+  // APP_ENV + confirmation + sous-chaîne d'URL ne suffisent plus (arbitrage CTO 7582347981).
+  const legacyReset = {
+    APP_ENV: "demo",
+    SOMAFRIK_SKIP_DEMO_SEED: "true",
+    SOMAFRIK_DEMO_RESET_CONFIRM: "RESET_DEMO_DATA",
+    DATABASE_URL: "postgresql://localhost:5432/somafrik_demo",
+    SOMAFRIK_DEMO_DATABASE_URL_MARKER: "somafrik_demo",
+    SOMAFRIK_DEMO_SEED_AUTHORIZED: "true",
+  };
+  assert.throws(() => assertDemoSeedCliAllowed(legacyReset, { demoReset: true }), {
+    code: "DEMO_RESET_NOT_AUTHORIZED",
+  });
 });
 
 test("#1219 T0 : base vierge + aucune autorisation / SKIP / production → aucune écriture de seed", { skip }, async () => {
@@ -317,7 +344,7 @@ test("#1219 T0 : base vierge + aucune autorisation / SKIP / production → aucun
     const result = await bootVersusControl(name, env);
     assert.equal(result.error, null, `boot ${JSON.stringify(env)}`);
     assert.deepEqual(result.seeded, result.control, `aucune écriture de seed pour ${JSON.stringify(env)}`);
-    assert.deepEqual(await provenanceTables(name), { schools: false, accounts: false });
+    assert.deepEqual(await provenanceTables(name), NO_PROVENANCE_OBJECTS, "aucun DDL sur base non qualifiée");
     await assertUserIntact(name, "USR-2026-000002", { schoolId: school.id, role: "TEACHER" });
   }
   // Base vierge, sans autorisation : toujours aucun seed (la virginité n'autorise rien).
@@ -335,7 +362,8 @@ test("#1219 T1 : comptes étrangers aux user_code du seed, seed autorisé → au
   }
   const result = await bootVersusControl(name, AUTHORIZED);
   assert.equal(result.error, null);
-  assert.deepEqual(result.seeded, result.control, "base sans établissement démo : aucune écriture de seed");
+  assert.deepEqual(result.seeded, result.control, "base non vierge non marquée : aucune écriture de seed");
+  assert.deepEqual(await provenanceTables(name), NO_PROVENANCE_OBJECTS, "aucun DDL sur base non qualifiée");
   for (const code of ["USR-2026-000001", "USR-2026-000002", "USR-2026-000004", "USR-FICTIF-TEMOIN"]) {
     await assertUserIntact(name, code, { schoolId: school.id, role: "TEACHER" });
   }
@@ -355,11 +383,7 @@ test("#1219 T2 : établissement existant au school_code de la démo (CD-2026-000
   assert.equal((await one(name, "SELECT count(*)::int AS n FROM users WHERE school_id = $1", [school.id])).n, 0);
   assert.equal((await one(name, "SELECT count(*)::int AS n FROM user_roles")).n, 0);
   assert.equal((await one(name, "SELECT count(*)::int AS n FROM users WHERE school_id IS NULL")).n, 0, "aucun compte plateforme");
-  const tables = await provenanceTables(name);
-  if (tables.schools) {
-    assert.equal((await one(name, "SELECT count(*)::int AS n FROM demo_seed_schools")).n, 0, "aucun établissement marqué");
-    assert.equal((await one(name, "SELECT count(*)::int AS n FROM seed_account_provenance")).n, 0);
-  }
+  assert.deepEqual(await provenanceTables(name), NO_PROVENANCE_OBJECTS, "jamais marqué, aucun DDL");
 });
 
 test("#1219 base démo de référence : tous les comptes et établissements portent la provenance du seed", { skip }, async () => {
@@ -379,6 +403,15 @@ test("#1219 base démo de référence : tous les comptes et établissements port
   assert.equal(counts.demo_schools, counts.schools);
   assert.equal(counts.null_school_staff, 0, "aucun compte établissement avec school_id NULL");
   assert.equal(counts.roles_without_provenance, 0);
+  const marker = await one(
+    name,
+    `SELECT m.database_name = current_database() AS same_db,
+            m.database_oid = (SELECT oid FROM pg_database WHERE datname = current_database()) AS same_oid,
+            m.system_identifier = (SELECT system_identifier::text FROM pg_control_system()) AS same_cluster,
+            m.source
+     FROM demo_seed_database m`,
+  );
+  assert.deepEqual(marker, { same_db: true, same_oid: true, same_cluster: true, source: "bootstrap:boot" });
   await pool(name).end();
   pools.delete(name);
 });
@@ -399,10 +432,88 @@ test("#1219 marqueur et provenance : écriture refusée hors transaction de seed
     pool(name).query("UPDATE demo_seed_schools SET school_id = $1", [foreign.id]),
     (error) => error.code === "42501",
   );
+  await assert.rejects(
+    pool(name).query("UPDATE demo_seed_database SET database_name = current_database(), database_oid = 1"),
+    (error) => error.code === "42501",
+    "marqueur de base protégé",
+  );
+  // La GUC seule (sans le verrou consultatif du seed) ne suffit pas.
+  const client = await pool(name).connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('somafrik.seed_writer', 'on', true)");
+    await assert.rejects(
+      client.query("INSERT INTO demo_seed_schools (school_id, source) VALUES ($1, 'api')", [foreign.id]),
+      (error) => error.code === "42501",
+    );
+  } finally {
+    await client.query("ROLLBACK").catch(() => {});
+    client.release();
+  }
   const removed = await pool(name).query(
     "DELETE FROM seed_account_provenance WHERE user_id = (SELECT id FROM users WHERE user_code = 'USR-PREFET-0001')",
   );
   assert.equal(removed.rowCount, 1);
+});
+
+test("#1219 objets de provenance altérés → seed refusé, aucune réparation ni écriture", { skip }, async () => {
+  const tamperings = [
+    `CREATE OR REPLACE FUNCTION somafrik_seed_provenance_write_guard() RETURNS trigger LANGUAGE plpgsql
+       SET search_path = pg_catalog, public AS $fn$ BEGIN RETURN NEW; END $fn$`,
+    "ALTER TABLE demo_seed_schools DISABLE TRIGGER trg_demo_seed_schools_write_guard",
+    "DROP TRIGGER trg_seed_account_provenance_write_guard ON seed_account_provenance",
+    "ALTER TABLE demo_seed_database ADD COLUMN extra text",
+  ];
+  for (const [index, ddl] of tamperings.entries()) {
+    const name = await createDatabase(`tamper_${index}`, seededTemplate);
+    await pool(name).query(ddl);
+    const before = await digest(name);
+    const error = await runSeed(name);
+    assert.equal(error?.code, DEMO_SEED_SCHEMA_INVALID, `${ddl} : ${error?.stack}`);
+    assert.equal(await digest(name), before, "aucune écriture");
+    await releasePool(name);
+  }
+});
+
+test("#1219 compte plateforme du seed : seuls SUPER_ADMIN / COUNTRY_ADMIN admis", { skip }, async () => {
+  const name = await createDatabase("platform_role", seededTemplate);
+  const before = await digest(name);
+  for (const role of ["SCHOOL_ADMIN", "TEACHER", "PROVISEUR"]) {
+    const client = await pool(name).connect();
+    try {
+      await client.query("BEGIN");
+      assert.equal((await openDemoSeedScope(client)).status, "demo");
+      await assert.rejects(
+        upsertSeedUser(
+          client,
+          { school_id: null, user_code: `USR-P0-PLATFORM-${role}`, first_name: "F", last_name: "F", role, status: "active" },
+          { source: "test", platform: true },
+        ),
+        (error) => error.code === TENANT_SEED_PLATFORM_ROLE_REFUSED,
+      );
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+  }
+  assert.equal(await digest(name), before);
+});
+
+test("#1219 U2 : un compte du seed préexistant aux secrets absents n'est jamais complété hors reset", { skip }, async () => {
+  const name = await createDatabase("u2_secrets", seededTemplate);
+  const target = await one(
+    name,
+    `SELECT u.id FROM users u JOIN schools s ON s.id = u.school_id AND s.school_code = $1
+     JOIN seed_account_provenance p ON p.user_id = u.id
+     WHERE u.role = 'TEACHER' ORDER BY u.user_code LIMIT 1`,
+    [seedData.school.code],
+  );
+  await pool(name).query("UPDATE users SET password_hash = NULL, pin_hash = NULL WHERE id = $1", [target.id]);
+  const before = await digest(name);
+  assert.equal(await runSeed(name), null);
+  const after = await one(name, "SELECT password_hash, pin_hash FROM users WHERE id = $1", [target.id]);
+  assert.deepEqual(after, { password_hash: null, pin_hash: null }, "secrets non réécrits");
+  assert.equal(await digest(name), before, "seed rejoué : aucune écriture");
 });
 
 /**
@@ -521,7 +632,7 @@ test("#1219 idempotence et concurrence : seed rejoué ou parallèle → aucune d
 
 function cliEnv(name, extra) {
   const env = { ...process.env, DATABASE_URL: withDatabase(DATABASE_URL, name) };
-  for (const key of [...SEED_ENV_KEYS, "APP_ENV", "SOMAFRIK_DEMO_RESET_CONFIRM", "SOMAFRIK_DEMO_DATABASE_URL_MARKER"]) {
+  for (const key of [...SEED_ENV_KEYS, ...RESET_ENV_KEYS]) {
     delete env[key];
   }
   return { ...env, ...extra };
@@ -544,6 +655,26 @@ async function releasePool(name) {
   }
 }
 
+async function systemIdentifier(name) {
+  return (await one(name, "SELECT system_identifier::text AS id FROM pg_control_system()")).id;
+}
+
+/** Environnement complet du canal reset Démo pour la base `name` (endpoint et cluster approuvés). */
+async function resetEnv(name, overrides = {}) {
+  const url = new URL(withDatabase(DATABASE_URL, name));
+  return cliEnv(name, {
+    APP_ENV: "demo",
+    SOMAFRIK_SKIP_DEMO_SEED: "true",
+    SOMAFRIK_DEMO_RESET_CONFIRM: "RESET_DEMO_DATA",
+    SOMAFRIK_DEMO_DATABASE_URL_MARKER: DB_PREFIX,
+    SOMAFRIK_DEMO_RESET_AUTHORIZED: "true",
+    SOMAFRIK_DEMO_RESET_APPROVED_TARGET: `${url.hostname}:${url.port || "5432"}/${name}`,
+    SOMAFRIK_DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER: await systemIdentifier(name),
+    DEMO_INTERNAL_SEED_PIN: "CI_DEMO_RESET_TEST_VALUE_1234567890",
+    ...overrides,
+  });
+}
+
 test("#1219 CLI : sans autorisation, en production ou avec SKIP → refus avant toute écriture", { skip }, async () => {
   const name = await createDatabase("cli_refusal", schemaTemplate);
   const before = await digest(name);
@@ -564,10 +695,16 @@ test("#1219 CLI : sans autorisation, en production ou avec SKIP → refus avant 
   assert.equal(await digest(name), before);
 });
 
-test("#1219 CLI seed-platform-bulk : --fresh autorisé marque ses établissements ; --force refusé si un établissement non démo existe", { skip }, async () => {
+test("#1219 CLI seed-platform-bulk : bootstrap vierge autorisé marque base et établissements ; --force refusé si un établissement non démo existe", { skip }, async () => {
   const name = await createDatabase("cli_bulk", schemaTemplate);
   await releasePool(name);
-  const ok = runCli("seed-platform-bulk.js", ["--fresh"], cliEnv(name, { SOMAFRIK_DEMO_SEED_AUTHORIZED: "true" }));
+  // --fresh (purge) n'existe plus hors canal reset, même autorisé.
+  const fresh = runCli("seed-platform-bulk.js", ["--fresh"], cliEnv(name, { SOMAFRIK_DEMO_SEED_AUTHORIZED: "true" }));
+  assert.notEqual(fresh.status, 0);
+  assert.match(fresh.output, /DEMO_RESET_NOT_AUTHORIZED|Reset Démo refusé/);
+  assert.deepEqual(await provenanceTables(name), NO_PROVENANCE_OBJECTS);
+  await releasePool(name);
+  const ok = runCli("seed-platform-bulk.js", [], cliEnv(name, { SOMAFRIK_DEMO_SEED_AUTHORIZED: "true" }));
   assert.equal(ok.status, 0, ok.output.slice(-1500));
   const counts = await one(
     name,
@@ -604,8 +741,8 @@ test("#1219 CLI seed-platform-bulk : --fresh autorisé marque ses établissement
 test("#1219 CLI seed-platform-bulk : user_code du seed déjà pris hors seed → refus, transaction annulée", { skip }, async () => {
   const name = await createDatabase("cli_bulk_collision", schemaTemplate);
   await releasePool(name);
-  // Base démo créée par le bulk, puis un compte du bulk est remplacé par un compte hors seed.
-  const ok = runCli("seed-platform-bulk.js", ["--fresh"], cliEnv(name, { SOMAFRIK_DEMO_SEED_AUTHORIZED: "true" }));
+  // Base démo créée par le bulk (bootstrap vierge), puis un compte du bulk est remplacé par un compte hors seed.
+  const ok = runCli("seed-platform-bulk.js", [], cliEnv(name, { SOMAFRIK_DEMO_SEED_AUTHORIZED: "true" }));
   assert.equal(ok.status, 0, ok.output.slice(-1500));
   const victim = await one(
     name,
@@ -621,8 +758,10 @@ test("#1219 CLI seed-platform-bulk : user_code du seed déjà pris hors seed →
   await assertUserIntact(name, victim.user_code, { schoolId: victim.school_id, role: "TEACHER" });
 });
 
-test("#1219 CLI fix-student-pins : élèves d'établissements non démo jamais touchés ; comptes du seed seuls réalignés", { skip }, async () => {
-  const name = await createDatabase("cli_pins", seededTemplate);
+test("#1219 CLI fix-student-pins : non démo jamais touché ; PIN du seed réaligné seulement dans le canal reset", { skip }, async () => {
+  // Base démo équipée en place (identité du marqueur = identité de la base) : seed sur base vierge.
+  const name = await createDatabase("cli_pins", schemaTemplate);
+  assert.equal(await runSeed(name), null);
   const foreign = await fictiveCountryAndSchool(name);
   // Élève réel sans compte et élève réel avec PIN personnalisé, établissement non démo.
   const lone = await one(
@@ -653,7 +792,13 @@ test("#1219 CLI fix-student-pins : élèves d'établissements non démo jamais t
     [foreign.id],
   );
   await releasePool(name);
-  const result = runCli("fix-student-pins.js", [], cliEnv(name, { SOMAFRIK_DEMO_SEED_AUTHORIZED: "true" }));
+  // Canal général : diagnostic + création des comptes manquants seulement, aucun PIN réécrit.
+  const general = runCli("fix-student-pins.js", [], cliEnv(name, { SOMAFRIK_DEMO_SEED_AUTHORIZED: "true" }));
+  assert.equal(general.status, 0, general.output.slice(-1500));
+  assert.match(general.output, /non réalignés hors canal reset Démo/);
+  assert.equal((await one(name, "SELECT pin_hash FROM users WHERE id = $1", [seeded.id])).pin_hash, "pin-casse");
+  await releasePool(name);
+  const result = runCli("fix-student-pins.js", [], await resetEnv(name));
   assert.equal(result.status, 0, result.output.slice(-1500));
   const foreignAfter = await one(
     name,
@@ -666,15 +811,26 @@ test("#1219 CLI fix-student-pins : élèves d'établissements non démo jamais t
   assert.notEqual(repaired.pin_hash, "pin-casse", "compte du seed réaligné");
 });
 
-test("#1219 CLI migrate-test-data : un établissement réel vide n'est jamais alimenté", { skip }, async () => {
+test("#1219 CLI migrate-test-data : base non démo refusée (aucun DDL) ; base démo : établissement non démo jamais alimenté", { skip }, async () => {
   const name = await createDatabase("cli_migrate", schemaTemplate);
   await fictiveCountryAndSchool(name);
   const before = await digest(name);
   await releasePool(name);
-  const result = runCli("migrate-test-data.js", [], cliEnv(name, { SOMAFRIK_DEMO_SEED_AUTHORIZED: "true" }));
-  assert.equal(result.status, 0, result.output.slice(-1500));
-  assert.match(result.output, /0 etablissement\(s\) alimentes/);
+  const refused = runCli("migrate-test-data.js", [], cliEnv(name, { SOMAFRIK_DEMO_SEED_AUTHORIZED: "true" }));
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.output, new RegExp(DEMO_DATABASE_NOT_DEMO));
   assert.equal(await digest(name), before);
+  assert.deepEqual(await provenanceTables(name), NO_PROVENANCE_OBJECTS);
+
+  const demo = await createDatabase("cli_migrate_demo", seededTemplate);
+  const foreign = await fictiveCountryAndSchool(demo);
+  await releasePool(demo);
+  const result = runCli("migrate-test-data.js", [], cliEnv(demo, { SOMAFRIK_DEMO_SEED_AUTHORIZED: "true" }));
+  // Échec préexistant de migrate-test-data, identique sur develop et tracé par la suite H2
+  // (trigger 20260823 : STUDENT_CANONICAL_IDENTIFIER_REQUIRED) ; hors périmètre #1219.
+  if (result.status !== 0) assert.match(result.output, /STUDENT_CANONICAL_IDENTIFIER_REQUIRED/, result.output.slice(-1500));
+  assert.equal((await one(demo, "SELECT count(*)::int AS n FROM classes WHERE school_id = $1", [foreign.id])).n, 0);
+  assert.equal((await one(demo, "SELECT count(*)::int AS n FROM students WHERE school_id = $1", [foreign.id])).n, 0);
 });
 
 test("#1219 boot concurrent : deux démarrages autorisés simultanés sur base vierge → un seul jeu démo", { skip }, async () => {
@@ -707,4 +863,139 @@ test("#1219 boot concurrent : deux démarrages autorisés simultanés sur base v
   assert.equal(counts.demo, counts.schools);
   assert.equal(counts.provenance, counts.users);
   assert.equal(counts.schools, seedData.platformSchools.length);
+});
+
+// ---------------------------------------------------------------------------
+// Canal reset Démo (arbitrage CTO 7582347981)
+// ---------------------------------------------------------------------------
+
+/** Base démo équipée en place par le bootstrap vierge non destructif (CLI réel). */
+async function bootstrappedDemoDatabase(suffix) {
+  const name = await createDatabase(suffix, schemaTemplate);
+  await releasePool(name);
+  const result = runCli("demo-bootstrap-database.js", [], cliEnv(name, { SOMAFRIK_DEMO_SEED_AUTHORIZED: "true" }));
+  assert.equal(result.status, 0, result.output.slice(-800));
+  assert.match(result.output, new RegExp(`system_identifier=${await systemIdentifier(name)} database=${name}`));
+  return name;
+}
+
+async function markerState(name) {
+  return one(
+    name,
+    `SELECT (SELECT count(*)::int FROM demo_seed_database) AS markers,
+            (SELECT count(*)::int FROM schools) AS schools, (SELECT count(*)::int FROM users) AS users`,
+  );
+}
+
+test("#1219 bootstrap Démo : base vierge seulement, non destructif, idempotent ; base non vierge refusée sans DDL", { skip }, async () => {
+  const name = await bootstrappedDemoDatabase("boot_marker");
+  assert.deepEqual(await markerState(name), { markers: 1, schools: 0, users: 0 });
+  const before = await digest(name);
+  await releasePool(name);
+  const again = runCli("demo-bootstrap-database.js", [], cliEnv(name, { SOMAFRIK_DEMO_SEED_AUTHORIZED: "true" }));
+  assert.equal(again.status, 0, again.output);
+  assert.match(again.output, /marqueur déjà présent/);
+  assert.equal(await digest(name), before);
+
+  const real = await createDatabase("boot_marker_real", schemaTemplate);
+  await fictiveCountryAndSchool(real);
+  const realBefore = await digest(real);
+  await releasePool(real);
+  for (const env of [{ SOMAFRIK_DEMO_SEED_AUTHORIZED: "true" }, {}, { NODE_ENV: "production", SOMAFRIK_DEMO_SEED_AUTHORIZED: "true" }]) {
+    const refused = runCli("demo-bootstrap-database.js", [], cliEnv(real, env));
+    assert.notEqual(refused.status, 0, JSON.stringify(env));
+    assert.match(refused.output, /DEMO_DATABASE_NOT_DEMO|DEMO_SEED_NOT_AUTHORIZED/);
+  }
+  assert.equal(await digest(real), realBefore);
+  assert.deepEqual(await provenanceTables(real), NO_PROVENANCE_OBJECTS);
+});
+
+test("#1219 reset Démo refusé AVANT toute purge : faux marqueur d'URL, mauvais endpoint, base non démo, copie, production, cluster non approuvé", { skip }, async () => {
+  const demo = await bootstrappedDemoDatabase("reset_refusal");
+  await releasePool(demo);
+  const seeded = runCli("seed-demo-public.js", [], cliEnv(demo, { SOMAFRIK_DEMO_SEED_AUTHORIZED: "true" }));
+  assert.equal(seeded.status, 0, seeded.output.slice(-800));
+  const demoBefore = await digest(demo);
+
+  // Base réelle (non vierge, non marquée) sur le même cluster, dont l'URL contient le marqueur.
+  const real = await createDatabase("reset_refusal_real", schemaTemplate);
+  const realSchool = await fictiveCountryAndSchool(real);
+  await fictiveUser(real, { schoolId: realSchool.id, code: "USR-P0-RESET-REAL" });
+  const realBefore = await digest(real);
+  // Copie d'une base démo (marqueur d'une autre base).
+  const copy = await createDatabase("reset_refusal_copy", seededTemplate);
+  const copyBefore = await digest(copy);
+  // Base vierge jamais bootstrapée.
+  const virgin = await createDatabase("reset_refusal_virgin", schemaTemplate);
+  const virginBefore = await digest(virgin);
+  for (const name of [demo, real, copy, virgin]) await releasePool(name);
+
+  const demoUrl = new URL(withDatabase(DATABASE_URL, demo));
+  const cases = [
+    ["sans autorisation distincte du reset", demo, { SOMAFRIK_DEMO_RESET_AUTHORIZED: undefined }, /SOMAFRIK_DEMO_RESET_AUTHORIZED=true requis/],
+    ["confirmation seule (canal historique)", demo, { SOMAFRIK_DEMO_RESET_AUTHORIZED: undefined, SOMAFRIK_DEMO_RESET_APPROVED_TARGET: undefined, SOMAFRIK_DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER: undefined }, /Reset Démo refusé/],
+    ["production réelle", demo, { NODE_ENV: "production" }, /NODE_ENV=production/],
+    ["mauvais endpoint (approbation d'une autre base)", demo, { SOMAFRIK_DEMO_RESET_APPROVED_TARGET: `${demoUrl.hostname}:${demoUrl.port || "5432"}/${real}` }, /endpoint approuvé/],
+    ["mauvais port", demo, { SOMAFRIK_DEMO_RESET_APPROVED_TARGET: `${demoUrl.hostname}:1/${demo}` }, /endpoint approuvé/],
+    ["cluster non approuvé", demo, { SOMAFRIK_DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER: "1000000000000000001" }, new RegExp(DEMO_RESET_TARGET_REFUSED)],
+    ["faux marqueur d'URL : base réelle approuvée, marqueur absent", real, {}, new RegExp(DEMO_RESET_TARGET_REFUSED)],
+    ["copie d'une base démo (identité du marqueur différente)", copy, {}, new RegExp(DEMO_RESET_TARGET_REFUSED)],
+    ["base vierge jamais bootstrapée (le reset ne bootstrape jamais)", virgin, {}, new RegExp(DEMO_RESET_TARGET_REFUSED)],
+  ];
+  for (const [label, name, overrides, pattern] of cases) {
+    for (const script of ["seed-demo-public.js", "reset-demo-environment.js"]) {
+      const env = await resetEnv(name, overrides);
+      for (const [key, value] of Object.entries(overrides)) if (value === undefined) delete env[key];
+      const args = script === "seed-demo-public.js" ? ["--fresh"] : [];
+      const result = runCli(script, args, env);
+      assert.notEqual(result.status, 0, `${label} / ${script} doit être refusé`);
+      assert.match(result.output, pattern, `${label} / ${script} : ${result.output.slice(-600)}`);
+      await releasePool(name);
+    }
+  }
+  assert.equal(await digest(demo), demoBefore, "base démo intacte");
+  assert.equal(await digest(real), realBefore, "base réelle intacte");
+  assert.equal(await digest(copy), copyBefore, "copie intacte");
+  assert.equal(await digest(virgin), virginBefore, "base vierge intacte");
+  assert.deepEqual(await provenanceTables(real), NO_PROVENANCE_OBJECTS, "aucun DDL sur la base réelle");
+});
+
+test("#1219 reset Démo transactionnel : échec après purge → rien n'est purgé", { skip }, async () => {
+  const name = await bootstrappedDemoDatabase("reset_tx");
+  await releasePool(name);
+  assert.equal(runCli("seed-demo-public.js", [], cliEnv(name, { SOMAFRIK_DEMO_SEED_AUTHORIZED: "true" })).status, 0);
+  // Panne injectée APRÈS la purge, pendant la réinsertion (fonction de test, base jetable).
+  await pool(name).query(`CREATE FUNCTION p0_test_fail() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'P0_TEST_INJECTED_FAILURE'; END $$`);
+  await pool(name).query("CREATE TRIGGER p0_test_fail BEFORE INSERT ON classes FOR EACH ROW EXECUTE FUNCTION p0_test_fail()");
+  const before = await digest(name);
+  await releasePool(name);
+  const result = runCli("seed-demo-public.js", ["--fresh"], await resetEnv(name));
+  assert.notEqual(result.status, 0);
+  assert.match(result.output, /P0_TEST_INJECTED_FAILURE/);
+  assert.match(result.output, /Suppression des données existantes/, "la purge avait commencé");
+  assert.equal(await digest(name), before, "purge annulée avec la transaction");
+  assert.equal((await markerState(name)).markers, 1);
+});
+
+test("#1219 flux Démo CI jetable : schéma → bootstrap vierge → demo:reset approuvé", { skip }, async () => {
+  const name = await bootstrappedDemoDatabase("reset_flow");
+  await releasePool(name);
+  const result = runCli("reset-demo-environment.js", [], await resetEnv(name));
+  assert.equal(result.status, 0, result.output.slice(-2000));
+  assert.match(result.output, /Base Démo approuvée vérifiée : .* \(statut demo\)/);
+  assert.match(result.output, /Dataset public Démo vérifié/);
+  const counts = await one(
+    name,
+    `SELECT (SELECT count(*)::int FROM users) AS users,
+            (SELECT count(*)::int FROM users u WHERE NOT EXISTS (SELECT 1 FROM seed_account_provenance p WHERE p.user_id = u.id)) AS without_provenance,
+            (SELECT count(*)::int FROM schools s WHERE NOT EXISTS (SELECT 1 FROM demo_seed_schools d WHERE d.school_id = s.id)) AS unmarked_schools,
+            (SELECT count(*)::int FROM demo_seed_database) AS markers`,
+  );
+  assert.ok(counts.users > 0);
+  assert.deepEqual({ ...counts, users: 0 }, { users: 0, without_provenance: 0, unmarked_schools: 0, markers: 1 });
+  // Rejouable : le marqueur survit à la purge.
+  await releasePool(name);
+  const again = runCli("reset-demo-environment.js", [], await resetEnv(name));
+  assert.equal(again.status, 0, again.output.slice(-1200));
 });

@@ -114,21 +114,18 @@ function shouldWriteDemoSeedToPostgres(env = process.env) {
 }
 
 /**
- * Garde des scripts CLI d'alimentation démo (seed-platform-bulk, migrate-test-data,
- * fix-student-pins). Même règle que le boot. Seule exception : le reset Démo contrôlé
- * (reset-demo-environment.js), déjà gardé par assertDemoResetSafety (APP_ENV=demo,
- * SOMAFRIK_SKIP_DEMO_SEED=true pour l'API, confirmation explicite, marqueur d'URL), qui
- * passe `allowDemoReset: true` pour le seul writer bulk en mode --fresh.
+ * #1219 — autorisation d'un script d'écriture du seed démo.
+ *   - canal général (non destructif) : SOMAFRIK_DEMO_SEED_AUTHORIZED=true, hors production,
+ *     sans SOMAFRIK_SKIP_DEMO_SEED=true ;
+ *   - canal reset (`demoReset: true`, seul autorisé à purger : seed --fresh) : gardes
+ *     assertDemoResetSafety uniquement, sans repli sur le canal général. La base cible est
+ *     ensuite vérifiée dans la transaction (openDemoSeedScope mode "reset") avant toute purge.
  */
-function assertDemoSeedCliAllowed(env = process.env, { allowDemoReset = false, script = "seed" } = {}) {
-  if (allowDemoReset) {
+function assertDemoSeedCliAllowed(env = process.env, { demoReset = false, script = "seed" } = {}) {
+  if (demoReset) {
     const { assertDemoResetSafety } = require("./demoResetSafety");
-    try {
-      assertDemoResetSafety(env);
-      return { channel: "demo-reset" };
-    } catch {
-      // Pas un reset Démo contrôlé : la règle générale s'applique.
-    }
+    const safety = assertDemoResetSafety(env);
+    return { channel: "demo-reset", approval: safety.approval };
   }
   const refusal = demoSeedPostgresRefusal(env);
   if (refusal) {

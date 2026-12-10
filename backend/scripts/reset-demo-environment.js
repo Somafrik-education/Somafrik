@@ -9,22 +9,52 @@ const {
 const { resolveDemoInternalSeedPin } = require("../lib/demoGatewayPolicy");
 const { seedDemoCanonicalPlanning } = require("../lib/demoCanonicalPlanningSeed");
 const { seedDemoShowcaseData } = require("../lib/demoShowcaseDataSeed");
+const { openDemoSeedScope, seedProvenanceScopeSql } = require("../db/demoSeedProvenance");
 
 const PUBLIC_DEMO_LOGIN_CODE = "CD-IN-26-001";
 const PUBLIC_DEMO_SUBSCRIPTION_START = "01-09-2026";
 const PUBLIC_DEMO_SUBSCRIPTION_END = "31-12-2099";
 
-async function hardenDemoCredentials(databaseUrl, internalSeedPin) {
+/**
+ * #1219 : vérifie, dans une transaction et sous le verrou du seed, que la cible est la base Démo
+ * approuvée (marqueur persistant de propriété démo, identité courante, identité approuvée).
+ * Aucune écriture. Appelée avant la purge (fail-fast ; la purge revérifie dans sa transaction)
+ * et avant chaque étape d'écriture du reset.
+ */
+async function verifyResetTarget(databaseUrl, approval) {
+  const pool = new Pool({ connectionString: databaseUrl });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const scope = await openDemoSeedScope(client, { mode: "reset", approval });
+    await client.query("ROLLBACK");
+    return scope;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+    await pool.end();
+  }
+}
+
+async function hardenDemoCredentials(databaseUrl, internalSeedPin, { approval } = {}) {
+  if (!approval) {
+    throw new Error("Durcissement Démo refusé : approbation de la base Démo obligatoire (#1219).");
+  }
   const pool = new Pool({ connectionString: databaseUrl });
   const secretHash = hashSecret(internalSeedPin);
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    // #1219 : cible revérifiée dans la transaction ; seuls les comptes du seed sont durcis.
+    await openDemoSeedScope(client, { mode: "reset", approval });
     const users = await client.query(
-      `UPDATE users
+      `UPDATE users u
        SET password_hash = $1, pin_hash = $1, updated_at = NOW()
-       WHERE status = 'active'
-       RETURNING id`,
+       WHERE u.status = 'active'
+         AND ${seedProvenanceScopeSql("u")}
+       RETURNING u.id`,
       [secretHash],
     );
 
@@ -277,9 +307,13 @@ async function verifyDataset(databaseUrl) {
 }
 
 async function main() {
-  const { databaseUrl } = assertDemoResetSafety(process.env);
+  const { databaseUrl, approval, endpoint } = assertDemoResetSafety(process.env);
   const internalSeedPin = resolveDemoInternalSeedPin(process.env);
   const seedScript = path.join(__dirname, "seed-demo-public.js");
+
+  // #1219 : base Démo approuvée vérifiée AVANT toute purge (la purge revérifie elle-même).
+  const target = await verifyResetTarget(databaseUrl, approval);
+  console.log(`Base Démo approuvée vérifiée : ${endpoint} (statut ${target.status}).`);
 
   console.log("Reset contrôlé du dataset public Démo…");
   const run = spawnSync(process.execPath, [seedScript, "--fresh"], {
@@ -292,10 +326,13 @@ async function main() {
     throw new Error(`Seed public Démo échoué (code ${run.status}).`);
   }
 
+  await verifyResetTarget(databaseUrl, approval);
   const subscription = await keepPublicDemoSubscriptionActive(databaseUrl);
+  await verifyResetTarget(databaseUrl, approval);
   const planning = await seedDemoCanonicalPlanning(databaseUrl);
+  await verifyResetTarget(databaseUrl, approval);
   const showcase = await seedDemoShowcaseData(databaseUrl);
-  const hardening = await hardenDemoCredentials(databaseUrl, internalSeedPin);
+  const hardening = await hardenDemoCredentials(databaseUrl, internalSeedPin, { approval });
   const counts = await verifyDataset(databaseUrl);
   console.log(`Abonnement public Démo actif : ${JSON.stringify(subscription)}.`);
   console.log(`Planning Démo canonique : ${JSON.stringify(planning)}.`);
@@ -314,6 +351,7 @@ if (require.main === module) {
 
 module.exports = {
   hardenDemoCredentials,
+  verifyResetTarget,
   keepPublicDemoSubscriptionActive,
   patchEffectiveDemoSubscriptionState,
   verifyDataset,

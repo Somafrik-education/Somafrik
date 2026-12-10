@@ -3,7 +3,7 @@ const { hashSecret } = require("../services/credentialService");
 const seedData = require("../data");
 const { resolveDatabaseUrl } = require("../db/connectionConfig");
 const { requireSameTenantRow } = require("../db/tenantSeedGuard");
-const { openDemoSeedScope, upsertSeedUser } = require("../db/demoSeedProvenance");
+const { assertDemoScopeQualified, openDemoSeedScope, upsertSeedUser } = require("../db/demoSeedProvenance");
 const { assertDemoSeedCliAllowed } = require("../lib/demoSeedPolicy");
 
 const defaultStudentPinHash = hashSecret("1234");
@@ -16,15 +16,20 @@ async function main() {
   assertDemoSeedCliAllowed(process.env, { script: "migrate-test-data" });
   const pool = new Pool({ connectionString: resolveDatabaseUrl() });
   try {
-    // #1219 : seuls les établissements marqués démo (créés par un seed) sont alimentés. Un
-    // établissement réel vide n'est jamais une cible ; sans table de marqueur, aucune cible.
-    const marker = await pool.query("SELECT to_regclass('public.demo_seed_schools') AS ref");
-    const { rows: schools } = marker.rows[0]?.ref
-      ? await pool.query(
-          `SELECT s.* FROM schools s JOIN demo_seed_schools dss ON dss.school_id = s.id
-           ORDER BY s.created_at, s.school_code`,
-        )
-      : { rows: [] };
+    // #1219 : base démo exigée d'emblée (marqueur de propriété démo + objets conformes), sans
+    // bootstrap ni DDL ; puis seuls les établissements marqués démo sont alimentés.
+    const probe = await pool.connect();
+    try {
+      await probe.query("BEGIN");
+      assertDemoScopeQualified(await openDemoSeedScope(probe, { mode: "existing" }), "migrate-test-data");
+    } finally {
+      await probe.query("ROLLBACK").catch(() => {});
+      probe.release();
+    }
+    const { rows: schools } = await pool.query(
+      `SELECT s.* FROM schools s JOIN demo_seed_schools dss ON dss.school_id = s.id
+       ORDER BY s.created_at, s.school_code`,
+    );
     let migratedSchools = 0;
 
     for (const school of schools) {
@@ -39,7 +44,8 @@ async function main() {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
-        await openDemoSeedScope(client);
+        // #1219 : base démo existante exigée (aucun bootstrap, aucun DDL) ; refus sinon.
+        assertDemoScopeQualified(await openDemoSeedScope(client, { mode: "existing" }), "migrate-test-data");
         await migrateSchool(client, school);
         await client.query("COMMIT");
       } catch (error) {

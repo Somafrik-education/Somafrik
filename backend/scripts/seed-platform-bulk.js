@@ -21,6 +21,7 @@ const { requireSameTenantRow } = require("../db/tenantSeedGuard");
 const {
   TENANT_SEED_SCHOOL_NOT_DEMO,
   insertOrReuseDemoSchool,
+  assertDemoScopeQualified,
   openDemoSeedScope,
   upsertSeedUser,
 } = require("../db/demoSeedProvenance");
@@ -594,9 +595,10 @@ async function bootstrapSuperAdminOnly(client) {
 async function main() {
   const fresh = process.argv.includes("--fresh");
   const bootstrapOnly = process.argv.includes("--bootstrap") && !process.argv.includes("--no-seed");
-  // #1219 : autorisation explicite obligatoire. Seul le reset Démo contrôlé (gardé par
-  // assertDemoResetSafety) peut s'en passer, et uniquement en mode --fresh.
-  assertDemoSeedCliAllowed(process.env, { allowDemoReset: fresh, script: "seed-platform-bulk" });
+  // #1219 : la purge (--fresh) n'existe QUE dans le canal reset Démo (autorisation distincte,
+  // endpoint et cluster approuvés, marqueur persistant vérifié avant purge). Sans --fresh :
+  // canal général non destructif (bootstrap d'une base vierge ou complément d'une base démo).
+  const authorization = assertDemoSeedCliAllowed(process.env, { demoReset: fresh, script: "seed-platform-bulk" });
   const seed = buildBulkPlatformSeed();
   const pool = new Pool({ connectionString: resolveDatabaseUrl() });
 
@@ -617,8 +619,16 @@ async function main() {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      // #1219 : verrou consultatif + provenance, dans la même transaction que toutes les écritures.
-      await openDemoSeedScope(client);
+      // #1219 : verrou consultatif + vérification de la base, dans la même transaction que
+      // toutes les écritures. En reset : marqueur de propriété démo, identité courante et
+      // identité approuvée vérifiés AVANT la purge.
+      const scope = fresh
+        ? await openDemoSeedScope(client, { mode: "reset", approval: authorization.approval })
+        : assertDemoScopeQualified(
+            await openDemoSeedScope(client, { mode: "seed", source: "cli:seed-platform-bulk" }),
+            "seed-platform-bulk",
+          );
+      console.log(`Base cible : statut ${scope.status}.`);
 
       if (fresh) {
         console.log("Suppression des données existantes…");

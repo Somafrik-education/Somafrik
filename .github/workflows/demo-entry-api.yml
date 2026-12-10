@@ -16,6 +16,8 @@ on:
       - 'backend/scripts/migrate-test-data.js'
       - 'backend/scripts/seed-demo-public.js'
       - 'backend/scripts/reset-demo-environment.js'
+      - 'backend/scripts/demo-bootstrap-database.js'
+      - 'backend/db/demoSeedProvenance.js'
       - 'backend/scripts/verify-demo-entry-api.js'
       - 'backend/scripts/verify-demo-runtime-data.js'
       - 'backend/package.json'
@@ -102,6 +104,21 @@ jobs:
             process.exit(1);
           });
           NODE
+      # SECURITY-TENANT-01 / #1219 : bootstrap NON destructif de la base vierge jetable (marqueur
+      # persistant de propriété démo), séparé du reset. L'identité affichée (identifiant système
+      # du cluster de service jetable, nom de base) est l'identité approuvée pour le reset CI.
+      - name: Bootstrap Demo ownership marker on the virgin disposable database
+        env:
+          NODE_ENV: test
+          SOMAFRIK_DEMO_SEED_AUTHORIZED: 'true'
+          DATABASE_URL: postgresql://postgres:${{ github.run_id }}@127.0.0.1:5432/somafrik_demo_ci
+        run: |
+          set -euo pipefail
+          out="$(npm --prefix backend run -s demo:bootstrap)"
+          echo "$out"
+          sysid="$(printf '%s\n' "$out" | sed -n 's/.*system_identifier=\([0-9][0-9]*\) database=somafrik_demo_ci$/\1/p')"
+          test -n "$sysid"
+          echo "SOMAFRIK_DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER=$sysid" >> "$GITHUB_ENV"
       - name: Verify full Demo reset on PostgreSQL 16
         env:
           APP_ENV: demo
@@ -109,6 +126,9 @@ jobs:
           DATABASE_URL: postgresql://postgres:${{ github.run_id }}@127.0.0.1:5432/somafrik_demo_ci
           SOMAFRIK_DEMO_DATABASE_URL_MARKER: somafrik_demo
           SOMAFRIK_DEMO_RESET_CONFIRM: RESET_DEMO_DATA
+          # #1219 : autorisation distincte du reset + endpoint exact approuvé (service jetable).
+          SOMAFRIK_DEMO_RESET_AUTHORIZED: 'true'
+          SOMAFRIK_DEMO_RESET_APPROVED_TARGET: 127.0.0.1:5432/somafrik_demo_ci
           DEMO_INTERNAL_SEED_PIN: CI_DEMO_RESET_TEST_VALUE_1234567890
         run: npm --prefix backend run demo:reset
       - name: Verify real Demo session and data hydration

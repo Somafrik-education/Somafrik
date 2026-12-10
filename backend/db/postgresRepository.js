@@ -732,7 +732,16 @@ class PostgresRepository {
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
-      await openDemoSeedScope(client);
+      const scope = await openDemoSeedScope(client, { mode: "seed", source: "boot" });
+      if (scope.status === "unqualified") {
+        // #1219 : base non vierge sans marqueur de propriété démo (préprod, prod, base réelle
+        // ou base de dev antérieure) : aucun DDL, aucune écriture ; le démarrage continue.
+        await client.query("ROLLBACK");
+        console.warn(
+          "[demo-seed] #1219 : seed démo ignoré — base non vierge sans marqueur de propriété démo (aucune écriture).",
+        );
+        return;
+      }
       await runWithIdempotencyTx({ tx: createTxAdapter(client) }, async () => {
         await this.seedIfEmpty(client);
         await this.ensurePlatformReferenceData();
@@ -6038,7 +6047,9 @@ class PostgresRepository {
 
     const demoSchoolId = schoolIds.get(demoSchoolCode);
     if (demoSchoolId) {
-      // #1219 : complète uniquement les secrets absents des comptes créés par le seed.
+      // #1219 : complète uniquement les secrets absents des comptes créés par CETTE transaction
+      // de seed (provenance horodatée now() = début de transaction). Un compte préexistant,
+      // même issu d'un seed antérieur, n'est jamais modifié hors du canal reset.
       await this.query(
         `UPDATE users u
          SET password_hash = COALESCE(password_hash, $1),
@@ -6046,7 +6057,10 @@ class PostgresRepository {
          WHERE u.school_id = $2
            AND u.role IN ('TEACHER', 'PARENT', 'STUDENT')
            AND (u.password_hash IS NULL OR u.pin_hash IS NULL)
-           AND ${seedProvenanceScopeSql("u")}`,
+           AND EXISTS (
+             SELECT 1 FROM seed_account_provenance sap
+             WHERE sap.user_id = u.id AND sap.created_at = now()
+           )`,
         [demoPasswordHash, demoSchoolId]
       );
     }

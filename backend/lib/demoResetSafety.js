@@ -1,42 +1,109 @@
+const DEMO_RESET_AUTHORIZATION_ENV = "SOMAFRIK_DEMO_RESET_AUTHORIZED";
+const DEMO_RESET_APPROVED_TARGET_ENV = "SOMAFRIK_DEMO_RESET_APPROVED_TARGET";
+const DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER_ENV = "SOMAFRIK_DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER";
+
+function resetRefusal(message) {
+  const error = new Error(`Reset Démo refusé : ${message}`);
+  error.code = "DEMO_RESET_NOT_AUTHORIZED";
+  return error;
+}
+
+/** Endpoint exact host:port/base d'une URL PostgreSQL (port 5432 par défaut). */
+function databaseEndpoint(parsed) {
+  const host = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  const port = parsed.port || "5432";
+  let database;
+  try {
+    database = decodeURIComponent(parsed.pathname.replace(/^\//, ""));
+  } catch {
+    database = "";
+  }
+  return `${host}:${port}/${database}`;
+}
+
+/**
+ * Garde du canal reset Démo (SECURITY-TENANT-01 / #1219, arbitrage CTO 7582347981).
+ * APP_ENV, confirmation et sous-chaîne d'URL restent exigés mais ne suffisent plus :
+ *   - autorisation explicite distincte du reset (SOMAFRIK_DEMO_RESET_AUTHORIZED=true), distincte
+ *     aussi de l'autorisation du seed non destructif ;
+ *   - jamais en production (NODE_ENV=production) ;
+ *   - endpoint exact approuvé (host:port/base, sans paramètre host/port/dbname d'URL) ;
+ *   - identifiant système du cluster approuvé, vérifié ensuite côté serveur, avec le marqueur
+ *     persistant de propriété démo, DANS la transaction et AVANT toute purge
+ *     (openDemoSeedScope mode "reset").
+ * Synchrone : n'ouvre aucune connexion.
+ */
 function assertDemoResetSafety(env = process.env) {
+  if (String(env.NODE_ENV ?? "").trim().toLowerCase() === "production") {
+    throw resetRefusal("jamais avec NODE_ENV=production.");
+  }
+
   const appEnv = String(env.APP_ENV ?? "").trim();
   if (appEnv !== "demo") {
-    throw new Error(`Reset Démo refusé : APP_ENV=demo requis (reçu: ${appEnv || "vide"}).`);
+    throw resetRefusal(`APP_ENV=demo requis (reçu: ${appEnv || "vide"}).`);
   }
 
   if (String(env.SOMAFRIK_SKIP_DEMO_SEED ?? "").trim() !== "true") {
-    throw new Error("Reset Démo refusé : SOMAFRIK_SKIP_DEMO_SEED=true est obligatoire.");
+    throw resetRefusal("SOMAFRIK_SKIP_DEMO_SEED=true est obligatoire.");
   }
 
   const confirmation = String(env.SOMAFRIK_DEMO_RESET_CONFIRM ?? "").trim();
   if (confirmation !== "RESET_DEMO_DATA") {
-    throw new Error("Reset Démo refusé : SOMAFRIK_DEMO_RESET_CONFIRM=RESET_DEMO_DATA requis.");
+    throw resetRefusal("SOMAFRIK_DEMO_RESET_CONFIRM=RESET_DEMO_DATA requis.");
+  }
+
+  if (String(env[DEMO_RESET_AUTHORIZATION_ENV] ?? "") !== "true") {
+    throw resetRefusal(`${DEMO_RESET_AUTHORIZATION_ENV}=true requis (autorisation distincte du reset).`);
   }
 
   const databaseUrl = String(env.DATABASE_URL ?? "").trim();
   if (!databaseUrl) {
-    throw new Error("Reset Démo refusé : DATABASE_URL Démo explicite obligatoire.");
+    throw resetRefusal("DATABASE_URL Démo explicite obligatoire.");
   }
 
   let parsed;
   try {
     parsed = new URL(databaseUrl);
   } catch {
-    throw new Error("Reset Démo refusé : DATABASE_URL invalide.");
+    throw resetRefusal("DATABASE_URL invalide.");
   }
   if (!/^postgres(ql)?:$/.test(parsed.protocol)) {
-    throw new Error("Reset Démo refusé : seule une URL PostgreSQL est acceptée.");
+    throw resetRefusal("seule une URL PostgreSQL est acceptée.");
+  }
+  for (const key of parsed.searchParams.keys()) {
+    if (["host", "hostaddr", "port", "dbname", "service"].includes(key.toLowerCase())) {
+      throw resetRefusal(`paramètre d'URL « ${key} » interdit (endpoint ambigu).`);
+    }
   }
 
   const marker = String(env.SOMAFRIK_DEMO_DATABASE_URL_MARKER ?? "").trim();
   if (marker.length < 8) {
-    throw new Error("Reset Démo refusé : SOMAFRIK_DEMO_DATABASE_URL_MARKER doit contenir au moins 8 caractères.");
+    throw resetRefusal("SOMAFRIK_DEMO_DATABASE_URL_MARKER doit contenir au moins 8 caractères.");
   }
   if (!databaseUrl.includes(marker)) {
-    throw new Error("Reset Démo refusé : DATABASE_URL ne contient pas le marqueur de base Démo attendu.");
+    throw resetRefusal("DATABASE_URL ne contient pas le marqueur de base Démo attendu.");
   }
 
-  return { databaseUrl, marker };
+  const endpoint = databaseEndpoint(parsed);
+  const approvedTarget = String(env[DEMO_RESET_APPROVED_TARGET_ENV] ?? "").trim().toLowerCase();
+  if (!approvedTarget) {
+    throw resetRefusal(`${DEMO_RESET_APPROVED_TARGET_ENV}=<host:port/base> approuvé requis.`);
+  }
+  if (approvedTarget !== endpoint) {
+    throw resetRefusal(`DATABASE_URL ne désigne pas l'endpoint approuvé (${DEMO_RESET_APPROVED_TARGET_ENV}).`);
+  }
+
+  const systemIdentifier = String(env[DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER_ENV] ?? "").trim();
+  if (!/^[0-9]{6,20}$/.test(systemIdentifier)) {
+    throw resetRefusal(`${DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER_ENV} (identifiant système du cluster approuvé) requis.`);
+  }
+
+  return {
+    databaseUrl,
+    marker,
+    endpoint,
+    approval: { systemIdentifier, database: endpoint.slice(endpoint.indexOf("/") + 1) },
+  };
 }
 
 function scrubCredentialFields(value) {
@@ -77,7 +144,11 @@ function hardenBackOfficeCredentials(payload, secretHash) {
 }
 
 module.exports = {
+  DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER_ENV,
+  DEMO_RESET_APPROVED_TARGET_ENV,
+  DEMO_RESET_AUTHORIZATION_ENV,
   assertDemoResetSafety,
+  databaseEndpoint,
   scrubCredentialFields,
   hardenBackOfficeCredentials,
 };
