@@ -97,21 +97,98 @@ COMMIT;
 - Le mot de passe est généré localement (par exemple `openssl rand -base64 32`) et conservé uniquement dans le gestionnaire de secrets de l'opérateur et dans son `~/.pgpass`.
 - Il n'est **jamais** transmis à Claude, ni dans GitHub ou dans un chat.
 
-## 4. Vérifications post-création (propriétaire, lecture seule)
+## 4. Vérifications post-création des privilèges **effectifs** (propriétaire, lecture seule)
+
+Chaque requête renvoie **0 ligne** si tout est conforme, sauf deux : 4.4 doit lister exactement les 26 colonnes accordées, et 4.9 les 3 réglages de timeout. Toute ligne inattendue impose d'arrêter et de révoquer (§ 6) avant usage.
+
+Les fonctions `has_*_privilege` et `pg_has_role` calculent les droits **effectifs**. Elles incluent donc les droits accordés à `PUBLIC` et ceux hérités par appartenance, y compris aux rôles prédéfinis (`pg_read_all_data`, `pg_write_all_data`, etc.).
 
 ```sql
-SELECT rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolinherit, rolreplication, rolconnlimit, rolvaliduntil
-  FROM pg_roles WHERE rolname = 'somafrik_audit_ro';
--- Attendu : f partout, connlimit 2, validuntil renseigné.
-SELECT t, p, has_table_privilege('somafrik_audit_ro', 'public.' || t, p) AS granted
-  FROM unnest(ARRAY['schools','academic_years','classes','subjects','teachers','students','teacher_assignments','enrollments']) t,
-       unnest(ARRAY['INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
- WHERE has_table_privilege('somafrik_audit_ro', 'public.' || t, p);
--- Attendu : 0 ligne.
-SELECT pg_has_role('somafrik_audit_ro', r.rolname, 'MEMBER') AS member, r.rolname
-  FROM pg_roles r WHERE pg_has_role('somafrik_audit_ro', r.rolname, 'MEMBER') AND r.rolname <> 'somafrik_audit_ro';
--- Attendu : 0 ligne (aucune appartenance héritée).
+-- 4.1 Attributs : aucune ligne attendue.
+SELECT rolname FROM pg_roles WHERE rolname = 'somafrik_audit_ro'
+   AND (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolinherit OR rolreplication
+        OR rolconnlimit NOT BETWEEN 1 AND 2 OR rolvaliduntil IS NULL);
+-- 4.2 Appartenances directes ou héritées (dont rôles prédéfinis pg_*) : aucune ligne attendue.
+--     Indispensable : avec NOINHERIT, une appartenance (ex. pg_write_all_data) n'apparaît PAS en 4.3,
+--     mais le rôle peut l'endosser par SET ROLE.
+SELECT r.rolname FROM pg_roles r
+ WHERE r.rolname <> 'somafrik_audit_ro' AND pg_has_role('somafrik_audit_ro', r.oid, 'MEMBER');
+-- 4.3 Écriture effective (PUBLIC et héritage compris) sur TOUTE table, vue ou table partitionnée hors catalogue : aucune ligne attendue.
+SELECT n.nspname, c.relname, p.priv FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ CROSS JOIN unnest(ARRAY['INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p(priv)
+ WHERE c.relkind IN ('r','p','v','m','f') AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%'
+   AND has_table_privilege('somafrik_audit_ro', c.oid, p.priv);
+-- 4.3 bis Écriture de colonne (UPDATE/INSERT par colonne) : aucune ligne attendue.
+SELECT n.nspname, c.relname, a.attname, p.priv FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+ CROSS JOIN unnest(ARRAY['INSERT','UPDATE','REFERENCES']) p(priv)
+ WHERE a.attnum > 0 AND NOT a.attisdropped AND c.relkind IN ('r','p','v','f') AND n.nspname NOT IN ('pg_catalog','information_schema')
+   AND has_column_privilege('somafrik_audit_ro', c.oid, a.attnum, p.priv);
+-- 4.4 Lecture effective : doit lister EXACTEMENT les colonnes du § 3.3 (26 lignes), rien d'autre.
+--     Une table lisible en entier (droit SELECT de table, par exemple via PUBLIC) y apparaîtrait colonne par colonne.
+SELECT c.relname, a.attname FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE a.attnum > 0 AND NOT a.attisdropped AND c.relkind IN ('r','p','v','m','f') AND n.nspname NOT IN ('pg_catalog','information_schema')
+   AND n.nspname NOT LIKE 'pg_toast%' AND has_column_privilege('somafrik_audit_ro', c.oid, a.attnum, 'SELECT')
+ ORDER BY 1, 2;
+-- 4.5 Séquences (nextval/setval écrivent) : aucune ligne attendue.
+SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE c.relkind = 'S' AND (has_sequence_privilege('somafrik_audit_ro', c.oid, 'USAGE') OR has_sequence_privilege('somafrik_audit_ro', c.oid, 'UPDATE'));
+-- 4.6 Création d'objets : aucune ligne attendue (CREATE sur un schéma, via PUBLIC compris ; CREATE sur la base).
+SELECT 'schema:' || nspname FROM pg_namespace
+ WHERE nspname NOT LIKE 'pg_%' AND nspname <> 'information_schema' AND has_schema_privilege('somafrik_audit_ro', oid, 'CREATE')
+UNION ALL SELECT 'database:' || current_database() WHERE has_database_privilege('somafrik_audit_ro', current_database(), 'CREATE');
+-- 4.7 Fonctions SECURITY DEFINER exécutables par le rôle (EXECUTE est accordé à PUBLIC par défaut) :
+--     à examiner une par une ; toute fonction qui écrit doit être retirée (REVOKE EXECUTE … FROM PUBLIC sur décision CTO) avant usage.
+SELECT n.nspname, p.proname, pg_get_function_identity_arguments(p.oid) AS args, pg_get_userbyid(p.proowner) AS owner
+  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+ WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog','information_schema')
+   AND has_function_privilege('somafrik_audit_ro', p.oid, 'EXECUTE');
+-- 4.8 RLS sur les 8 tables auditées : avec RLS active, les comptes du rôle NOBYPASSRLS seraient
+--     partiels ; le gate LOT 0 refuse alors (STOP). Aucune ligne attendue.
+SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class
+ WHERE oid IN ('public.schools'::regclass, 'public.academic_years'::regclass, 'public.classes'::regclass, 'public.subjects'::regclass,
+               'public.teachers'::regclass, 'public.students'::regclass, 'public.teacher_assignments'::regclass, 'public.enrollments'::regclass)
+   AND (relrowsecurity OR relforcerowsecurity);
+-- 4.9 Réglages forcés pour le rôle ou la base : seuls statement_timeout, lock_timeout et idle_in_transaction_session_timeout attendus.
+SELECT coalesce(d.datname, '*') AS db, cfg FROM pg_db_role_setting s LEFT JOIN pg_database d ON d.oid = s.setdatabase
+ CROSS JOIN LATERAL unnest(s.setconfig) cfg
+ WHERE s.setrole = 'somafrik_audit_ro'::regrole
+    OR (s.setrole = 0 AND cfg LIKE ANY (ARRAY['default_transaction_read_only=%', 'session_replication_role=%', 'row_security=%']));
 ```
+
+**Contrôle de ces requêtes sur PostgreSQL 16 réel** (base jetable, rôle créé selon le § 3.3). Le profil conforme donne 0 partout, avec 4.4 = 26 et 4.9 = 3. Chaque écart injecté est détecté :
+
+| Écart injecté | Détecté par |
+|---|---|
+| `GRANT pg_write_all_data` (invisible en 4.3, car NOINHERIT) | 4.2 = 1 |
+| `GRANT SELECT ON students TO PUBLIC` | 4.4 = 47 (21 colonnes de plus) |
+| `GRANT UPDATE (name) ON classes TO PUBLIC` | 4.3 bis = 1 |
+| `GRANT CREATE ON SCHEMA public TO PUBLIC` (défaut avant PostgreSQL 15) | 4.6 = 1 |
+| Fonction `SECURITY DEFINER` exécutable par PUBLIC | 4.7 = 1 |
+| RLS activée sur `enrollments` | 4.8 = 1 |
+| `ALTER ROLE … SET default_transaction_read_only = on` | 4.9 = 4 |
+| `USAGE` sur les séquences | 4.5 = 2 |
+
+La révocation du § 6 a ensuite été exécutée : 0 rôle restant.
+
+**TLS**, à vérifier à la première connexion du rôle RO, avant tout script :
+
+```sql
+SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid();
+-- Attendu : ssl = t, version TLSv1.2 ou TLSv1.3. Sinon : déconnexion et STOP.
+```
+
+**Droits Render**, à confirmer par l'opérateur avant usage (non vérifiable depuis la session Claude) :
+1. l'utilisateur Render par défaut peut-il créer un rôle (`CREATEROLE`), ou existe-t-il une gestion des utilisateurs dans le tableau de bord ?
+2. règles IP entrantes : restreintes à l'adresse IP de l'opérateur pendant la fenêtre d'audit ;
+3. `sslmode=require` au minimum, `verify-full` si une autorité de certification est fournie ;
+4. aucune option Render ne doit accorder automatiquement au nouveau rôle des appartenances supplémentaires. Les requêtes 4.2 et 4.4 le vérifient.
+
+### 4.10 Limites de `default_transaction_read_only`
+
+Ce réglage n'est pas retenu, pour trois raisons :
+- **Ce n'est pas une barrière de sécurité.** C'est une valeur par défaut, que la session peut annuler elle-même (`SET default_transaction_read_only = off` ou `BEGIN READ WRITE`). La lecture seule effective repose sur l'absence de droits (§ 4.3 à 4.7).
+- **Il casse les scripts LOT 1 et H4.** Ils créent des fonctions `pg_temp` : « cannot execute CREATE FUNCTION in a read-only transaction ». Le gate LOT 0 n'est pas affecté.
+- **Les scripts ouvrent déjà leurs propres transactions** `REPEATABLE READ READ ONLY` pour toutes leurs lectures de données.
 
 ## 5. Utilisation (audit) avec le rôle RO
 
