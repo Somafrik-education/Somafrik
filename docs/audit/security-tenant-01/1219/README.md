@@ -162,21 +162,32 @@ Pour chacun, on vérifie :
 
 **Statique.** Tout `ON CONFLICT (user_code) DO UPDATE` du backend doit être borné ou figurer dans une liste blanche justifiée.
 
-## 6. Diagnostic lecture seule, à exécuter après GO sur une base autorisée (rôle RO #1218)
+## 6. Diagnostic lecture seule, **agrégé et non nominatif** (après GO, base autorisée, rôle RO #1218)
 
-Il ne lit **aucune** colonne personnelle : codes, rôles et indicateurs uniquement. La liste `:codes_seed` est générée depuis `backend/data.js` et `lib/bulkPlatformSeed.js`.
+Conformément à la validation CTO 7580479493, aucun diagnostic nominatif n'est produit :
+- aucun `user_code`, nom, identifiant de ligne ou code d'établissement n'est affiché ;
+- seuls des **comptes agrégés** sortent.
+
+La liste `:codes_seed` est générée localement depuis `backend/data.js` et `lib/bulkPlatformSeed.js`. Elle ne contient que des codes de seed publics du dépôt.
 
 ```sql
--- Comptes portant un code de seed : rattachement et rôles actifs.
-SELECT u.user_code, u.role, (u.school_id IS NULL) AS plateforme, s.school_code,
-       (SELECT string_agg(r.role_key, ',') FROM user_roles r WHERE r.user_id = u.id AND r.status = 'active') AS roles_actifs
-  FROM users u LEFT JOIN schools s ON s.id = u.school_id
+-- D1 : comptes portant un code de seed, ventilés par nature (agrégats uniquement).
+SELECT count(*)                                                          AS comptes_code_seed,
+       count(*) FILTER (WHERE u.school_id IS NULL)                       AS dont_plateforme,
+       count(*) FILTER (WHERE u.school_id IS NULL AND u.role NOT IN ('SUPER_ADMIN','COUNTRY_ADMIN')) AS dont_sans_etablissement_non_plateforme,
+       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.status = 'active'
+                                        AND r.school_id IS DISTINCT FROM u.school_id)) AS dont_roles_actifs_hors_rattachement
+  FROM users u
  WHERE u.user_code = ANY (:'codes_seed'::text[]);
--- Établissements portant le code de l'école de démo, avec leur marqueur éventuel.
-SELECT school_code, login_code, status FROM schools WHERE school_code = 'CD-2026-0001';
+-- D2 : établissements portant le code de l'école de démo (nombre seulement).
+SELECT count(*) AS etablissements_code_demo FROM schools WHERE school_code = 'CD-2026-0001';
 ```
 
-Les colonnes `user_code`, `role` et `school_id` de `users`, et `role_key` de `user_roles`, devront être ajoutées aux droits de colonne du rôle RO **si le CTO l'autorise**. Elles ne sont pas incluses aujourd'hui.
+**Interprétation :**
+- des valeurs non nulles **ne prouvent pas** une compromission : elles justifient un examen ciblé, sous un GO distinct ;
+- aucune remédiation automatique.
+
+**Droits requis.** Les colonnes `user_code`, `role` et `school_id` de `users`, et `user_id`, `school_id`, `status` de `user_roles`, devront être ajoutées aux droits de colonne du rôle RO **si le CTO l'autorise**. Elles ne sont pas incluses aujourd'hui.
 
 ## 7. Hors périmètre
 
