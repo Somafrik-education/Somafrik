@@ -72,7 +72,9 @@ Les scripts `verify-*`, `bench-*` et les fixtures de test n'écrivent que dans l
 `shouldSeedDemoData()` (`lib/demoSeedPolicy.js:79`) :
 - renvoie `false` si `SOMAFRIK_SKIP_DEMO_SEED === "true"` ;
 - renvoie `false` si `NODE_ENV === "production"` ;
-- renvoie `true` **dans tous les autres cas**. C'est une politique **fail-open** : il suffit d'une variable absente pour activer le seed.
+- renvoie `true` **dans tous les autres cas**.
+
+Le seed est donc **actif lorsque `NODE_ENV` est différent de `production` ET `SOMAFRIK_SKIP_DEMO_SEED` est différent de `true`**, les deux conditions réunies (une variable absente compte comme « différente »). Il suffit que l'une des deux vaille respectivement `production` ou `true` pour le couper. C'est une politique **fail-open** : sans configuration explicite, le seed est actif.
 
 | Configuration versionnée | `NODE_ENV` | `SOMAFRIK_SKIP_DEMO_SEED` | Seed au démarrage |
 |---|---|---|---|
