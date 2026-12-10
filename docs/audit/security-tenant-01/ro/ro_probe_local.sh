@@ -52,8 +52,7 @@ own $D -qc "ALTER TABLE public.enrollments_probe_tmp RENAME TO enrollments" >/de
 step "création nominale"                                         0 own $D "${IDOK[@]}" -f $RO/ro_20_create.sql
 echo "    rolcanlogin=$(canlogin) (f attendu)"
 step "création répétée (rôle existant)"                          3 own $D "${IDOK[@]}" -f $RO/ro_20_create.sql
-own $D -qc "ALTER ROLE somafrik_audit_ro PASSWORD '$ROPW'" >/dev/null   # sonde uniquement : en réel, \password interactif
-step "connexion du rôle avant activation"                        2 ro -c "SELECT 1"
+step "connexion du rôle avant activation (NOLOGIN, aucun secret)"   2 ro -c "SELECT 1"
 
 echo "== 3. Contrôles et autres bases"
 own $D -f $RO/ro_30_checks.sql > /tmp/ro_probe_checks.$$; echo "    ro_30_checks.sql : exit=$? ; lignes 4.4 (écarts)=$(awk '/-- 4.4/{f=1;next}/-- 4.5/{f=0}f' /tmp/ro_probe_checks.$$ | grep -cE '^\s*[+-] ')"
@@ -79,6 +78,7 @@ inject "réglage default_transaction_read_only" "ALTER ROLE somafrik_audit_ro SE
 inject "fonction SECURITY DEFINER"       "CREATE FUNCTION public.ro_probe_definer() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'" "DROP FUNCTION public.ro_probe_definer()"
 step "activation conforme"                                       0 own $D "${IDOK[@]}" -v other_dbs_reviewed=$N -f $RO/ro_40_activate.sql
 echo "    rolcanlogin=$(canlogin) (t attendu)"
+own $D -qc "ALTER ROLE somafrik_audit_ro PASSWORD '$ROPW'" >/dev/null   # remise du secret APRÈS la porte (sonde : en réel, \password interactif)
 
 echo "== 5. Usage par le rôle RO"
 step "connexion RO + TLS (pg_stat_ssl)"                          0 ro -Atc "SELECT 'ssl='||ssl||' version='||coalesce(version,'') FROM pg_stat_ssl WHERE pid = pg_backend_pid()"

@@ -76,7 +76,7 @@ SELECT (:g41 = 0 AND :g42 = 0 AND :g43 = 0 AND :g43b = 0 AND :g44 = 0 AND :g45 =
         AND :g49 = 0 AND :g49_timeouts = 3 AND :g411 = 0 AND :g412 = :'other_dbs_reviewed'::int AND :g412b = 0) AS gate_ok \gset
 \if :gate_ok
   ALTER ROLE somafrik_audit_ro LOGIN;
-  \echo 'RO_ACTIVATED : LOGIN accordé. Vérifier TLS à la première connexion du rôle (pg_stat_ssl).'
+  \echo 'RO_ACTIVATED : LOGIN accordé, aucun mot de passe encore posé. Étape suivante : \\password somafrik_audit_ro (interactif), puis contrôle TLS à la première connexion.'
 \else
   DO $e$ BEGIN RAISE EXCEPTION 'RO_ACTIVATION_REFUSED : au moins un contrôle n''est pas conforme (voir PORTE ci-dessus et ro_30_checks.sql). Le rôle reste NOLOGIN : révoquer (ro_90_revoke.sql). STOP.'; END $e$;
 \endif

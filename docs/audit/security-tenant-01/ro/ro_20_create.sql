@@ -28,4 +28,4 @@ ALTER ROLE somafrik_audit_ro SET lock_timeout = '2s';
 ALTER ROLE somafrik_audit_ro SET idle_in_transaction_session_timeout = '60s';
 COMMIT;
 \echo 'RO_CREATED_NOLOGIN valid_until=' :valid_until
-\echo 'Étape suivante : \\password somafrik_audit_ro (session interactive), puis ro_30_checks.sql, ro_35_other_databases.sql et ro_40_activate.sql.'
+\echo 'Étape suivante : ro_30_checks.sql, ro_35_other_databases.sql, puis ro_40_activate.sql. Le mot de passe n''est posé qu''APRÈS l''activation.'

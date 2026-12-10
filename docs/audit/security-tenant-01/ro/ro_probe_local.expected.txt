@@ -12,7 +12,7 @@ création avec échec en cours de transaction (table absente)            exit=3 
 création nominale                                                       exit=0 [attendu 0] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
     rolcanlogin=false (f attendu)
 création répétée (rôle existant)                                    exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
-connexion du rôle avant activation                                      exit=2 [attendu 2] is not permitted to log in
+connexion du rôle avant activation (NOLOGIN, aucun secret)              exit=2 [attendu 2] 
 == 3. Contrôles et autres bases
     ro_30_checks.sql : exit=0 ; lignes 4.4 (écarts)=0
     4.12 : 3 base(s) accessibles par CONNECT (PUBLIC) : postgres, somafrik_ro_probe_other, template1

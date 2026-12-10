@@ -52,7 +52,7 @@ Avec le profil retenu, `SELECT first_name FROM students` renvoie `permission den
 
 ### 3.1 Avant de commencer
 
-**Prérequis Render — vérifiés dans la documentation officielle le 2026-12-10** (voir § 3.6 pour les sources et extraits) :
+**Prérequis Render — vérifiés dans la documentation officielle le 2026-12-10** (voir § 3.5 pour les sources et extraits) :
 - **Créer le rôle uniquement en SQL (`CREATE ROLE`, § 3.4). Ne pas utiliser « + New default credential » du tableau de bord, ni l'endpoint API « Create PostgreSQL User ».** D'après Render, tout utilisateur ajouté par ces voies **devient le nouvel utilisateur par défaut** : les URL de connexion affichées changent, et les variables d'environnement Blueprint qui référencent la chaîne de connexion prennent sa valeur à la prochaine synchronisation. L'application de préproduction pourrait alors se connecter avec le rôle d'audit, ou échouer. Les rôles créés par `CREATE USER`/`CREATE ROLE` ne sont pas gérés par Render, ne remplacent pas l'utilisateur par défaut et n'apparaissent ni dans le tableau de bord ni dans l'API.
 - La documentation Render **ne précise pas** les attributs de l'utilisateur par défaut. Avant toute commande, vérifier `CREATEROLE` : l'étape d'identification le contrôle (§ 3.3). Si le résultat est `f` : **STOP**, et retour au CTO. Aucun contournement n'est permis, en particulier pas par le tableau de bord.
 - **Accès réseau.** Les règles IP entrantes (« Networking », `render pg update --ip-allow-list`, ou paramètre API `ipAllowList`) ne s'appliquent **qu'à l'URL externe**. Par défaut, la base est joignable depuis `0.0.0.0/0`. Les services Render de la même région passent toujours par l'URL interne, quelles que soient ces règles. `--ip-allow-list` **remplace** la liste existante : c'est une **modification de configuration de la préproduction**, qui exige un GO CTO distinct. Avant la modification, relever la liste existante pour pouvoir la restaurer à l'identique (§ 6).
@@ -73,7 +73,7 @@ Toutes les commandes sont des fichiers versionnés dans [`ro/`](ro/). Elles sont
 | `ro_20_create.sql` | Création **sans LOGIN** (§ 3.4) | oui (rôle, droits) |
 | `ro_30_checks.sql` | Privilèges effectifs, diagnostic détaillé (§ 4) | non |
 | `ro_35_other_databases.sql` | Exposition dans chaque autre base du cluster (§ 4.12) | non |
-| `ro_40_activate.sql` | Porte d'activation : `LOGIN` seulement si tout est conforme (§ 3.7) | oui (`LOGIN`) |
+| `ro_40_activate.sql` | Porte d'activation : `LOGIN` seulement si tout est conforme (§ 3.7) ; secret posé ensuite (§ 3.9) | oui (`LOGIN`) |
 | `ro_90_revoke.sql` | Révocation idempotente, y compris après un échec partiel (§ 6) | oui |
 | `ro_probe_local.sh` / `.expected.txt` | Exécution intégrale sur PostgreSQL 16 local jetable (§ 3.8) | base locale uniquement |
 
@@ -131,20 +131,7 @@ psql -X -v ON_ERROR_STOP=1 -v expected_db="$EXPECTED_DB" -v expected_host="$EXPE
 - Le rôle est créé **`NOLOGIN`**. `VALID UNTIL` est calculé par le serveur (J+7) : aucune date à saisir.
 - Le rôle reçoit `CONNECT` et `TEMPORARY` sur la base, `USAGE` sur `public`, et `SELECT` par colonne sur les 26 colonnes clés, ainsi que les 3 timeouts (§ 2).
 
-### 3.5 Gestion du mot de passe
-
-Le mot de passe est posé sur le rôle encore `NOLOGIN`, en session **interactive** :
-
-```bash
-psql -X -c '\password somafrik_audit_ro'
-```
-
-psql le hache côté client (SCRAM). Il n'apparaît ni dans les journaux du serveur, ni dans l'historique, ni en argument.
-- Il est généré localement (par exemple `openssl rand -base64 32`).
-- Il est conservé uniquement dans le gestionnaire de secrets de l'opérateur et dans son `~/.pgpass` (`chmod 600`).
-- Il n'est **jamais** transmis à Claude, ni dans GitHub ou dans un chat.
-
-### 3.6 Sources Render consultées (documentation officielle, 2026-12-10)
+### 3.5 Sources Render consultées (documentation officielle, 2026-12-10)
 
 | Page | Point retenu |
 |---|---|
@@ -201,18 +188,31 @@ Résultat : **30 étapes sur 30 conformes à l'attendu**, 0 résidu (sortie de r
 | Mode `identify`, puis empreinte confirmée | arrêt volontaire, puis `RO_IDENTIFY_OK` |
 | Création sans identité dans la session | `RO_IDENTITY_REQUIRED` |
 | Création avec erreur en cours de transaction | refus, **0 rôle** (transaction annulée) |
-| Création nominale | `NOLOGIN` ; connexion refusée (« not permitted to log in ») |
+| Création nominale | `NOLOGIN`, sans mot de passe ; connexion refusée |
 | Création répétée | `RO_ROLE_EXISTS` |
 | Porte sans `other_dbs_reviewed`, ou avec une valeur fausse | refus |
 | Porte avec un écart injecté : `pg_write_all_data`, `SELECT students` à PUBLIC, `UPDATE(name)` à PUBLIC, droits par défaut, `default_transaction_read_only`, fonction `SECURITY DEFINER` | refus ×6, `rolcanlogin` reste `f` |
 | Porte avec un droit du rôle sur une table d'**une autre base** (invisible depuis la base principale) | refus par **4.12 bis** (`pg_shdepend`) |
 | `ro_35` sur une autre base contenant une table lisible par PUBLIC | détecté (table 1, colonnes 2) |
-| Porte conforme | `LOGIN` accordé |
+| Porte conforme | `LOGIN` accordé ; secret posé **ensuite** |
 | Rôle RO : TLS, lecture de `students.first_name`, `INSERT`, `SET ROLE` | `ssl = t`, TLSv1.3 ; puis `permission denied` ×3 |
 | Gate LOT 0 en mode `identify` exécuté par le rôle RO | **même empreinte** que l'étape propriétaire (même base) |
 | Révocation avec une session RO active, propriétaire non superuser | session coupée, rôle supprimé, **0 session orpheline** |
 | Révocation répétée | `RO_ABSENT`, exit 0 |
 | Échec partiel : droits résiduels dans une autre base | `DROP ROLE` bloqué en nommant la base, rôle `NOLOGIN` ; révocation dans cette base, puis rôle supprimé |
+
+### 3.9 Remise du secret (après la porte d'activation uniquement)
+
+Les vérifications de privilèges (§ 4, § 4.12, porte du § 3.7) **précèdent** l'activation `LOGIN` et la remise du secret. Jusqu'à la porte, le rôle n'a ni `LOGIN` ni mot de passe. Le mot de passe n'est posé qu'après `RO_ACTIVATED`, en session **interactive** :
+
+```bash
+psql -X -c '\password somafrik_audit_ro'
+```
+
+psql le hache côté client (SCRAM). Il n'apparaît ni dans les journaux du serveur, ni dans l'historique, ni en argument.
+- Il est généré localement (par exemple `openssl rand -base64 32`).
+- Il est conservé uniquement dans le gestionnaire de secrets de l'opérateur et dans son `~/.pgpass` (`chmod 600`).
+- Il n'est **jamais** transmis à Claude, ni dans GitHub ou dans un chat.
 
 ## 4. Vérifications post-création des privilèges **effectifs** (propriétaire, lecture seule)
 
@@ -272,7 +272,7 @@ SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid();
 -- Attendu : ssl = t, version TLSv1.2 ou TLSv1.3. Sinon : déconnexion et STOP.
 ```
 
-**Droits Render**, à confirmer par l'opérateur avant usage (documentation vérifiée au § 3.6, valeurs effectives à lire en base) :
+**Droits Render**, à confirmer par l'opérateur avant usage (documentation vérifiée au § 3.5, valeurs effectives à lire en base) :
 1. `rolcreaterole = t` pour l'utilisateur par défaut (§ 3.3). Sinon STOP. **Jamais** le tableau de bord ni l'API « Create PostgreSQL User », qui changeraient l'utilisateur par défaut.
 2. Règles IP entrantes : modification de la préproduction sous GO CTO distinct. Relever la liste existante, puis restreindre temporairement à l'adresse IP de l'opérateur. Rappel : l'URL interne n'est pas filtrée par ces règles.
 3. `sslmode=require` au minimum ; `verify-full` seulement si la chaîne de certificats se valide (URL externe uniquement) ; contrôle `pg_stat_ssl` ci-dessus.
