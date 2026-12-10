@@ -23,6 +23,7 @@
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { Pool } = require("pg");
+const { openDemoSeedScope } = require("./demoSeedProvenance");
 const { createPostgresRepository } = require("./repositoryFactory");
 const { TENANT_SEED_CODE_COLLISION } = require("./tenantSeedGuard");
 const seedData = require("../data");
@@ -126,6 +127,15 @@ async function inSeedTransaction(name, fn) {
   try {
     await client.query("BEGIN");
     try {
+      // #1219 : les seeds n'écrivent que dans un établissement de démonstration. A joue
+      // l'établissement créé par le seed (marqué dans la transaction) ; B reste non démo.
+      await openDemoSeedScope(client);
+      await client.query(
+        `INSERT INTO demo_seed_schools (school_id, source)
+         SELECT id, 'test:h2' FROM schools WHERE school_code = $1
+         ON CONFLICT (school_id) DO NOTHING`,
+        [SCHOOL_CODES.A],
+      );
       await fn(client);
       await client.query("COMMIT");
       return null;

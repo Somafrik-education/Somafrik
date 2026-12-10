@@ -18,6 +18,13 @@ const { buildEmptyBackOfficeState } = require("../lib/emptyBackOfficeState");
 const { buildBulkPlatformSeed } = require("../lib/bulkPlatformSeed");
 const { hashSecret } = require("../services/credentialService");
 const { requireSameTenantRow } = require("../db/tenantSeedGuard");
+const {
+  TENANT_SEED_SCHOOL_NOT_DEMO,
+  insertOrReuseDemoSchool,
+  openDemoSeedScope,
+  upsertSeedUser,
+} = require("../db/demoSeedProvenance");
+const { assertDemoSeedCliAllowed } = require("../lib/demoSeedPolicy");
 const { hashSeedUserSecrets, assertAcceptableSuperadminPassword } = require("../lib/superadminSeedSecret");
 
 const ROLE_TO_DB = {
@@ -104,6 +111,7 @@ async function one(client, sql, params) {
 }
 
 async function wipeDatabase(pool) {
+  // #1219 : dans la transaction du seed ; TRUNCATE … CASCADE vide aussi les tables de provenance.
   await pool.query(`TRUNCATE TABLE ${TABLES.join(", ")} RESTART IDENTITY CASCADE`);
   const payload = buildEmptyBackOfficeState();
   await pool.query(
@@ -117,14 +125,16 @@ async function wipeDatabase(pool) {
 async function insertCountries(client, countries) {
   const ids = new Map();
   for (const country of countries) {
-    const row = await one(
-      client,
-      `INSERT INTO countries (name, iso_code, phone_code, currency, is_active, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, TRUE, NOW(), NOW())
-       ON CONFLICT (iso_code) DO UPDATE SET name = EXCLUDED.name
-       RETURNING id, iso_code`,
-      [country.name, country.code, country.phonePrefix, country.currency],
-    );
+    // #1219 : un pays existant n'est jamais modifié.
+    const row =
+      (await one(
+        client,
+        `INSERT INTO countries (name, iso_code, phone_code, currency, is_active, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, TRUE, NOW(), NOW())
+         ON CONFLICT (iso_code) DO NOTHING
+         RETURNING id, iso_code`,
+        [country.name, country.code, country.phonePrefix, country.currency],
+      )) ?? (await one(client, "SELECT id, iso_code FROM countries WHERE iso_code = $1", [country.code]));
     ids.set(country.code, row.id);
     if (country.code === "CD") ids.set("RDC", row.id);
   }
@@ -163,13 +173,16 @@ async function insertSchools(client, platformSchools, countryIds) {
       throw new Error(`SEED_SCHOOL_COUNTRY_NOT_FOUND:${iso}:${school.code}`);
     }
     const shortCode = resolveSeedSchoolShortCode(school);
-    const row = await one(
-      client,
-      `INSERT INTO schools (country_id, school_code, short_code, name, logo_url, address, city, phone, email, school_type, status, created_at, updated_at)
+    // #1219 : établissement créé et marqué démo dans la transaction, ou déjà marqué démo ;
+    // jamais d'adoption d'un établissement existant non démo.
+    const created = await insertOrReuseDemoSchool(client, {
+      source: "cli:seed-platform-bulk",
+      schoolCode: school.code,
+      insertSql: `INSERT INTO schools (country_id, school_code, short_code, name, logo_url, address, city, phone, email, school_type, status, created_at, updated_at)
        VALUES ($1, $2, $3, $4, '', $5, $6, $7, $8, $9, 'active', NOW(), NOW())
-       ON CONFLICT (school_code) DO UPDATE SET name = EXCLUDED.name
-       RETURNING id, school_code, login_code`,
-      [
+       ON CONFLICT (school_code) DO NOTHING
+       RETURNING id`,
+      params: [
         countryId,
         school.code,
         shortCode,
@@ -180,7 +193,8 @@ async function insertSchools(client, platformSchools, countryIds) {
         school.email,
         school.type,
       ],
-    );
+    });
+    const row = await one(client, "SELECT id, school_code, login_code FROM schools WHERE id = $1", [created.id]);
     ids.set(school.code, row.id);
     if (school.loginCode) ids.set(school.loginCode, row.id);
     if (row.login_code) ids.set(row.login_code, row.id);
@@ -210,31 +224,26 @@ async function insertSubscriptions(client, subscriptions, schoolIds) {
 
 async function insertUsers(client, userAccounts, schoolIds) {
   for (const user of userAccounts) {
-    const schoolId = user.schoolCode === "*" ? null : schoolIds.get(user.schoolCode) ?? null;
+    const platform = user.schoolCode === "*";
+    const schoolId = platform ? null : schoolIds.get(user.schoolCode) ?? null;
+    // #1219 : jamais de compte établissement inséré avec school_id NULL.
+    if (!platform && !schoolId) continue;
     const { passwordHash, pinHash } = hashSeedUserSecrets(user);
-    await client.query(
-      `INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'active', NOW(), NOW())
-       ON CONFLICT (user_code) DO UPDATE SET
-         first_name = EXCLUDED.first_name,
-         last_name = EXCLUDED.last_name,
-         email = EXCLUDED.email,
-         phone = EXCLUDED.phone,
-         password_hash = EXCLUDED.password_hash,
-         pin_hash = EXCLUDED.pin_hash,
-         role = EXCLUDED.role,
-         school_id = EXCLUDED.school_id`,
-      [
-        schoolId,
-        user.publicId,
-        user.firstName,
-        user.lastName,
-        user.email ?? "",
-        user.phone ?? "",
-        passwordHash,
-        pinHash,
-        ROLE_TO_DB[user.role] ?? "SCHOOL_ADMIN",
-      ],
+    await upsertSeedUser(
+      client,
+      {
+        school_id: schoolId,
+        user_code: user.publicId,
+        first_name: user.firstName,
+        last_name: user.lastName,
+        email: user.email ?? "",
+        phone: user.phone ?? "",
+        password_hash: passwordHash,
+        pin_hash: pinHash,
+        role: ROLE_TO_DB[user.role] ?? "SCHOOL_ADMIN",
+        status: "active",
+      },
+      { source: "cli:seed-platform-bulk", platform },
     );
   }
 }
@@ -293,21 +302,21 @@ async function insertSchoolBundle(client, bundle, schoolId) {
   const teacherIds = new Map();
   const pinHash = hashSecret("1234");
   for (const teacher of teachers) {
-    const user = await one(
+    const user = await upsertSeedUser(
       client,
-      `INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status)
-       VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, 'TEACHER', 'active')
-       ON CONFLICT (user_code) DO UPDATE SET first_name = EXCLUDED.first_name
-       RETURNING id`,
-      [
-        schoolId,
-        `USR-${teacher.publicId}`.slice(0, 64),
-        teacher.firstName,
-        teacher.name.replace(teacher.firstName, "").trim() || teacher.name,
-        teacher.email,
-        teacher.phone,
-        pinHash,
-      ],
+      {
+        school_id: schoolId,
+        user_code: `USR-${teacher.publicId}`.slice(0, 64),
+        first_name: teacher.firstName,
+        last_name: teacher.name.replace(teacher.firstName, "").trim() || teacher.name,
+        email: teacher.email,
+        phone: teacher.phone,
+        password_hash: null,
+        pin_hash: pinHash,
+        role: "TEACHER",
+        status: "active",
+      },
+      { source: "cli:seed-platform-bulk:teacher" },
     );
     const row = await one(
       client,
@@ -344,21 +353,21 @@ async function insertSchoolBundle(client, bundle, schoolId) {
     // Les coordonnées du parent restent portées par la fiche élève / le compte parent.
     // Le compte STUDENT se connecte par son identifiant canonique et ne doit pas
     // dupliquer l'identité email/téléphone d'un autre utilisateur de l'établissement.
-    const studentUser = await one(
+    const studentUser = await upsertSeedUser(
       client,
-      `INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status)
-       VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, 'STUDENT', 'active')
-       ON CONFLICT (user_code) DO UPDATE SET pin_hash = EXCLUDED.pin_hash
-       RETURNING id`,
-      [
-        schoolId,
-        row.student_code,
-        student.firstName,
-        student.name.replace(student.firstName, "").trim() || student.name,
-        "",
-        "",
-        pinHash,
-      ],
+      {
+        school_id: schoolId,
+        user_code: row.student_code,
+        first_name: student.firstName,
+        last_name: student.name.replace(student.firstName, "").trim() || student.name,
+        email: "",
+        phone: "",
+        password_hash: null,
+        pin_hash: pinHash,
+        role: "STUDENT",
+        status: "active",
+      },
+      { source: "cli:seed-platform-bulk:student" },
     );
 
     await client.query(
@@ -461,6 +470,7 @@ async function insertSchoolBundle(client, bundle, schoolId) {
       `INSERT INTO exams (school_id, class_id, subject_id, term_id, exam_code, name, exam_type, exam_date, status, created_by, published_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
        ON CONFLICT (exam_code) DO UPDATE SET name = EXCLUDED.name
+         WHERE exams.school_id = EXCLUDED.school_id
        RETURNING id`,
       [
         schoolId,
@@ -474,7 +484,7 @@ async function insertSchoolBundle(client, bundle, schoolId) {
         index % 2 === 0 ? "completed" : "validated",
         adminUser?.id ?? null,
       ],
-    );
+    ).then((r) => requireSameTenantRow(r, { table: "exams", codeColumn: "exam_code", code: examCode, schoolId }));
 
     const studentList = students.slice(0, Math.min(5, students.length));
     for (const [studentIndex, student] of studentList.entries()) {
@@ -553,18 +563,30 @@ function buildBackOfficePayload(seed) {
   };
 }
 
-async function bootstrapSuperAdminOnly(pool) {
+async function bootstrapSuperAdminOnly(client) {
   const identifier = String(process.env.BOOTSTRAP_SUPERADMIN_ID ?? "superadmin").trim();
   const password = assertAcceptableSuperadminPassword(
     String(process.env.BOOTSTRAP_SUPERADMIN_PASSWORD ?? "").trim(),
   );
   const email = String(process.env.BOOTSTRAP_SUPERADMIN_EMAIL ?? "superadmin@somafrik.app").trim();
   const userCode = String(process.env.BOOTSTRAP_SUPERADMIN_CODE ?? "USR-2026-000002").trim();
-  await pool.query(
-    `INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status, must_change_password)
-     VALUES (NULL, $1, 'Super', 'Admin', $2, '', $3, $3, 'SUPER_ADMIN', 'active', TRUE)
-     ON CONFLICT (user_code) DO NOTHING`,
-    [userCode, email, hashSecret(password)],
+  const secretHash = hashSecret(password);
+  await upsertSeedUser(
+    client,
+    {
+      school_id: null,
+      user_code: userCode,
+      first_name: "Super",
+      last_name: "Admin",
+      email,
+      phone: "",
+      password_hash: secretHash,
+      pin_hash: secretHash,
+      role: "SUPER_ADMIN",
+      status: "active",
+      must_change_password: true,
+    },
+    { source: "cli:seed-platform-bulk:bootstrap", platform: true },
   );
   return { identifier, password };
 }
@@ -572,6 +594,9 @@ async function bootstrapSuperAdminOnly(pool) {
 async function main() {
   const fresh = process.argv.includes("--fresh");
   const bootstrapOnly = process.argv.includes("--bootstrap") && !process.argv.includes("--no-seed");
+  // #1219 : autorisation explicite obligatoire. Seul le reset Démo contrôlé (gardé par
+  // assertDemoResetSafety) peut s'en passer, et uniquement en mode --fresh.
+  assertDemoSeedCliAllowed(process.env, { allowDemoReset: fresh, script: "seed-platform-bulk" });
   const seed = buildBulkPlatformSeed();
   const pool = new Pool({ connectionString: resolveDatabaseUrl() });
 
@@ -579,10 +604,7 @@ async function main() {
     await pool.query("SELECT 1");
     console.log("Connexion PostgreSQL OK");
 
-    if (fresh) {
-      console.log("Suppression des données existantes…");
-      await wipeDatabase(pool);
-    } else {
+    if (!fresh) {
       const existing = await pool.query("SELECT COUNT(*)::int AS count FROM countries");
       if (existing.rows[0].count > 0 && !process.argv.includes("--force")) {
         console.error(
@@ -592,14 +614,36 @@ async function main() {
       }
     }
 
-    if (bootstrapOnly && fresh && process.argv.includes("--bootstrap")) {
-      const creds = await bootstrapSuperAdminOnly(pool);
-      console.log(`Super admin bootstrap : ${creds.identifier} / ${creds.password}`);
-    }
-
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
+      // #1219 : verrou consultatif + provenance, dans la même transaction que toutes les écritures.
+      await openDemoSeedScope(client);
+
+      if (fresh) {
+        console.log("Suppression des données existantes…");
+        await wipeDatabase(client);
+      } else {
+        // #1219 : --force n'opère que sur une base dont tous les établissements sont des
+        // établissements de démonstration (backoffice_state est global).
+        const foreign = await one(
+          client,
+          `SELECT COUNT(*)::int AS count FROM schools s
+           WHERE NOT EXISTS (SELECT 1 FROM demo_seed_schools dss WHERE dss.school_id = s.id)`,
+        );
+        if (foreign.count > 0) {
+          const error = new Error(
+            `SECURITY-TENANT-01/#1219 : --force refusé, la base contient ${foreign.count} établissement(s) non démo. Aucune écriture.`,
+          );
+          error.code = TENANT_SEED_SCHOOL_NOT_DEMO;
+          throw error;
+        }
+      }
+
+      if (bootstrapOnly && fresh && process.argv.includes("--bootstrap")) {
+        const creds = await bootstrapSuperAdminOnly(client);
+        console.log(`Super admin bootstrap : ${creds.identifier} / ${creds.password}`);
+      }
 
       console.log("Insertion des pays et établissements…");
       const countryIds = await insertCountries(client, seed.countries);

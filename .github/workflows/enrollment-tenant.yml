@@ -47,6 +47,8 @@ jobs:
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
       NODE_ENV: test
+      # #1219 : seed démo explicitement autorisé (PostgreSQL jetable du job).
+      SOMAFRIK_DEMO_SEED_AUTHORIZED: "true"
       JWT_SECRET: ci-test-secret-with-enough-length-for-production-checks
     steps:
       - uses: actions/checkout@v4

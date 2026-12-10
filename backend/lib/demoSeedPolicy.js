@@ -87,6 +87,61 @@ function shouldSeedDemoData(env = process.env) {
   return true;
 }
 
+/**
+ * SECURITY-TENANT-01 / #1219 (P0) — écriture du seed démo dans PostgreSQL.
+ *
+ * `shouldSeedDemoData` ne décrit que l'activation des fixtures démo (dépôt mémoire de
+ * secours, jamais en production). L'écriture dans une base PostgreSQL est désormais
+ * refusée par défaut : elle exige une autorisation explicite
+ * `SOMAFRIK_DEMO_SEED_AUTHORIZED=true`, et reste interdite si `NODE_ENV=production` ou
+ * `SOMAFRIK_SKIP_DEMO_SEED=true`, même autorisée. Une base vierge n'est jamais une
+ * autorisation suffisante : aucune heuristique sur le contenu de la base n'intervient ici.
+ */
+const DEMO_SEED_AUTHORIZATION_ENV = "SOMAFRIK_DEMO_SEED_AUTHORIZED";
+
+function demoSeedPostgresRefusal(env = process.env) {
+  if (isProductionEnvironment(env)) return "NODE_ENV=production";
+  if (env.SOMAFRIK_SKIP_DEMO_SEED === "true") return "SOMAFRIK_SKIP_DEMO_SEED=true";
+  if (env[DEMO_SEED_AUTHORIZATION_ENV] !== "true") {
+    return `${DEMO_SEED_AUTHORIZATION_ENV}=true absent`;
+  }
+  return null;
+}
+
+function shouldWriteDemoSeedToPostgres(env = process.env) {
+  if (demoSeedPostgresRefusal(env)) return false;
+  return shouldSeedDemoData(env);
+}
+
+/**
+ * Garde des scripts CLI d'alimentation démo (seed-platform-bulk, migrate-test-data,
+ * fix-student-pins). Même règle que le boot. Seule exception : le reset Démo contrôlé
+ * (reset-demo-environment.js), déjà gardé par assertDemoResetSafety (APP_ENV=demo,
+ * SOMAFRIK_SKIP_DEMO_SEED=true pour l'API, confirmation explicite, marqueur d'URL), qui
+ * passe `allowDemoReset: true` pour le seul writer bulk en mode --fresh.
+ */
+function assertDemoSeedCliAllowed(env = process.env, { allowDemoReset = false, script = "seed" } = {}) {
+  if (allowDemoReset) {
+    const { assertDemoResetSafety } = require("./demoResetSafety");
+    try {
+      assertDemoResetSafety(env);
+      return { channel: "demo-reset" };
+    } catch {
+      // Pas un reset Démo contrôlé : la règle générale s'applique.
+    }
+  }
+  const refusal = demoSeedPostgresRefusal(env);
+  if (refusal) {
+    const error = new Error(
+      `SECURITY-TENANT-01/#1219 : ${script} refusé (${refusal}). ` +
+        `L'écriture du seed démo exige ${DEMO_SEED_AUTHORIZATION_ENV}=true, hors production et sans SOMAFRIK_SKIP_DEMO_SEED=true.`,
+    );
+    error.code = "DEMO_SEED_NOT_AUTHORIZED";
+    throw error;
+  }
+  return { channel: "authorized" };
+}
+
 function assertProductionSecurityConfiguration(env = process.env) {
   if (!isProductionEnvironment(env)) {
     return;
@@ -114,5 +169,9 @@ module.exports = {
   isStudentDemoAccount,
   resolveStudentDemoLoginIdentity,
   shouldSeedDemoData,
+  shouldWriteDemoSeedToPostgres,
+  demoSeedPostgresRefusal,
+  assertDemoSeedCliAllowed,
+  DEMO_SEED_AUTHORIZATION_ENV,
   assertProductionSecurityConfiguration,
 };
