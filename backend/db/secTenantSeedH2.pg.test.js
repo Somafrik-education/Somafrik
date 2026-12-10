@@ -242,54 +242,104 @@ test("H2 seed démo témoin : sans collision, succès ; code déjà présent dan
   assert.equal(await crossTenantChildren(name), 0);
 });
 
-test("H2 seed-platform-bulk : collision classes puis teachers refusée, aucune modification de B, rien créé pour A", { skip }, async () => {
-  const { insertSchoolBundle } = require("../scripts/seed-platform-bulk");
-  const { buildBulkPlatformSeed } = require("../lib/bulkPlatformSeed");
-  const bundle = buildBulkPlatformSeed().schoolBundles[0];
-  const name = await bootedDatabase("bulk");
-  const schoolA = await insertSchool(name, "A");
-  const schoolB = await insertSchool(name, "B");
-
-  for (const [table, code] of [["classes", bundle.classes[0].publicId], ["teachers", bundle.teachers[0].publicId]]) {
+// seed-platform-bulk : students n'est pas upserté par code (INSERT sans ON CONFLICT, code généré par
+// PostgreSQL) ; seules les entités classes et teachers y présentent le mécanisme H2.
+for (const table of ["classes", "teachers"]) {
+  test(`H2 seed-platform-bulk : collision ${table} refusée, aucune modification de B, rien créé pour A`, { skip }, async () => {
+    const { insertSchoolBundle } = require("../scripts/seed-platform-bulk");
+    const { buildBulkPlatformSeed } = require("../lib/bulkPlatformSeed");
+    const bundle = buildBulkPlatformSeed().schoolBundles[0];
+    const name = await bootedDatabase(`bulk_${table}`);
+    const schoolA = await insertSchool(name, "A");
+    const schoolB = await insertSchool(name, "B");
+    const code = { classes: bundle.classes[0].publicId, teachers: bundle.teachers[0].publicId }[table];
     const before = await foreignRow(name, schoolB, table, code);
     const beforeB = await counts(name, schoolB.id);
+
     const error = await inSeedTransaction(name, (client) => insertSchoolBundle(client, bundle, schoolA.id));
+
+    assertCollision(error, table);
+    assert.deepEqual(await snapshot(name, table, code), before, "ligne de l'autre établissement inchangée");
+    assert.deepEqual(await counts(name, schoolB.id), beforeB);
+    assert.deepEqual(await counts(name, schoolA.id),
+      { classes: 0, teachers: 0, students: 0, enrollments: 0, teacher_assignments: 0, academic_years: 0 });
+    assert.equal(await crossTenantChildren(name), 0);
+  });
+}
+
+// migrate-test-data : students.student_code n'est pas exercé ici : le trigger d'identifiant canonique
+// (20260823) réécrit le code des élèves insérés par ce script, si bien qu'aucune collision de student_code
+// n'y est atteignable ; la garde reste en place et la collision élève est couverte par le seed démo.
+// Ce script échoue par ailleurs, AVANT et APRÈS ce correctif, sur le compte élève
+// (STUDENT_CANONICAL_IDENTIFIER_REQUIRED) : échec préexistant hors périmètre H2, distingué ci-dessous.
+for (const table of ["classes", "teachers"]) {
+  test(`H2 migrate-test-data : collision ${table} refusée sans modification ni réutilisation`, { skip }, async () => {
+    const { migrateSchool } = require("../scripts/migrate-test-data");
+    const name = await bootedDatabase(`migrate_${table}`);
+    const schoolA = await insertSchool(name, "A");
+    const schoolB = await insertSchool(name, "B");
+    const scoped = (value) => `${schoolA.school_code}-${value}`.replace(/[^A-Za-z0-9-]/g, "-").replace(/-+/g, "-").slice(0, 64);
+    const code = { classes: scoped(seedData.classes[0].publicId), teachers: scoped(seedData.teachers[0].publicId) }[table];
+    const before = await foreignRow(name, schoolB, table, code);
+    const beforeB = await counts(name, schoolB.id);
+
+    const error = await inSeedTransaction(name, (client) => migrateSchool(client, schoolA));
+
     assertCollision(error, table);
     assert.deepEqual(await snapshot(name, table, code), before);
     assert.deepEqual(await counts(name, schoolB.id), beforeB);
     assert.deepEqual(await counts(name, schoolA.id),
       { classes: 0, teachers: 0, students: 0, enrollments: 0, teacher_assignments: 0, academic_years: 0 });
-    // Retire la collision de classe (ligne créée par CE test) pour exercer ensuite celle des enseignants.
-    if (table === "classes") await pool(name).query("DELETE FROM classes WHERE class_code = $1 AND school_id = $2", [code, schoolB.id]);
-  }
-  assert.equal(await crossTenantChildren(name), 0);
+    assert.equal(await crossTenantChildren(name), 0);
+  });
+}
+
+test("H2 migrate-test-data témoin : sans collision, l'échec préexistant reste STUDENT_CANONICAL_IDENTIFIER_REQUIRED (pas H2)", { skip }, async () => {
+  const { migrateSchool } = require("../scripts/migrate-test-data");
+  const name = await bootedDatabase("migrate_preexisting");
+  const schoolA = await insertSchool(name, "A");
+  await insertSchool(name, "B");
+  const error = await inSeedTransaction(name, (client) => migrateSchool(client, schoolA));
+  // Distinction : l'échec n'est PAS une collision H2 ; il provient du trigger 20260823, comme sur develop.
+  assert.ok(error, "échec préexistant attendu (hors périmètre H2)");
+  assert.notEqual(error.code, TENANT_SEED_CODE_COLLISION);
+  assert.match(String(error.message), /STUDENT_CANONICAL_IDENTIFIER_REQUIRED/);
+  assert.deepEqual(await counts(name, schoolA.id),
+    { classes: 0, teachers: 0, students: 0, enrollments: 0, teacher_assignments: 0, academic_years: 0 }, "transaction annulée");
 });
 
-// students.student_code n'est pas exercé ici : le trigger d'identifiant canonique (20260823) réécrit le code
-// des élèves insérés par ce script, si bien qu'aucune collision de student_code n'y est atteignable ; la garde
-// reste en place et la collision élève est couverte par le seed démo ci-dessus.
-test("H2 migrate-test-data : collisions classes puis teachers refusées sans modification ni réutilisation", { skip }, async () => {
-  const { migrateSchool } = require("../scripts/migrate-test-data");
-  const name = await bootedDatabase("migrate");
-  const schoolA = await insertSchool(name, "A");
-  const schoolB = await insertSchool(name, "B");
-  const scoped = (value) => `${schoolA.school_code}-${value}`.replace(/[^A-Za-z0-9-]/g, "-").replace(/-+/g, "-").slice(0, 64);
-  const cases = [
-    ["classes", scoped(seedData.classes[0].publicId)],
-    ["teachers", scoped(seedData.teachers[0].publicId)],
-  ];
-
-  for (const [table, code] of cases) {
-    const before = await foreignRow(name, schoolB, table, code);
-    const beforeB = await counts(name, schoolB.id);
-    const error = await inSeedTransaction(name, (client) => migrateSchool(client, schoolA));
-    assertCollision(error, table);
-    assert.deepEqual(await snapshot(name, table, code), before);
-    assert.deepEqual(await counts(name, schoolB.id), beforeB);
-    assert.deepEqual(await counts(name, schoolA.id),
-      { classes: 0, teachers: 0, students: 0, enrollments: 0, teacher_assignments: 0, academic_years: 0 });
-    // Retire la ligne de collision créée par CE test avant le cas suivant.
-    await pool(name).query(`DELETE FROM ${table} WHERE ${CODE_COLUMN[table]} = $1 AND school_id = $2`, [code, schoolB.id]);
+test("H2 couverture statique : tout upsert sur code unique global des trois fichiers est borné à l'établissement", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const root = path.resolve(__dirname, "..");
+  const TABLE = { class_code: "classes", teacher_code: "teachers", student_code: "students" };
+  const found = [];
+  for (const site of ["db/postgresRepository.js", "scripts/seed-platform-bulk.js", "scripts/migrate-test-data.js"]) {
+    const src = fs.readFileSync(path.join(root, site), "utf8");
+    // Corps du seed démo dans postgresRepository : seule zone où la garde explicite est exigée.
+    const seedStart = site.startsWith("db/") ? src.indexOf("async seedAcademicData(") : 0;
+    const seedEnd = site.startsWith("db/") ? src.indexOf("\n  async ", seedStart + 10) : src.length;
+    for (const m of src.matchAll(/ON CONFLICT \((class_code|teacher_code|student_code)\) DO UPDATE SET/g)) {
+      const stmt = src.slice(m.index, src.indexOf("RETURNING", m.index));
+      const inSeed = m.index > seedStart && m.index < seedEnd;
+      found.push(`${site}:${m[1]}:${inSeed ? "seed" : "runtime"}`);
+      assert.ok(stmt.includes(`WHERE ${TABLE[m[1]]}.school_id = EXCLUDED.school_id`), `${site} : upsert ${m[1]} non borné à l'établissement`);
+      if (inSeed) {
+        assert.match(src.slice(m.index, m.index + 700), new RegExp(`requireSameTenantRow\\(r, \\{ table: "${TABLE[m[1]]}"`),
+          `${site} : ${m[1]} sans garde explicite`);
+      }
+    }
   }
-  assert.equal(await crossTenantChildren(name), 0);
+  assert.deepEqual(found.sort(), [
+    "db/postgresRepository.js:class_code:seed",
+    "db/postgresRepository.js:student_code:runtime", // materializeBackOfficeStudent : déjà borné sur develop
+    "db/postgresRepository.js:student_code:seed",
+    "db/postgresRepository.js:teacher_code:runtime", // materializeBackOfficeTeacher : déjà borné sur develop
+    "db/postgresRepository.js:teacher_code:seed",
+    "scripts/migrate-test-data.js:class_code:seed",
+    "scripts/migrate-test-data.js:student_code:seed",
+    "scripts/migrate-test-data.js:teacher_code:seed",
+    "scripts/seed-platform-bulk.js:class_code:seed",
+    "scripts/seed-platform-bulk.js:teacher_code:seed",
+  ]);
 });
