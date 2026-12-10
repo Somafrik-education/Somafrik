@@ -76,6 +76,8 @@ jobs:
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
       NODE_ENV: test
+      # #1219 : seed démo explicitement autorisé (PostgreSQL jetable du job).
+      SOMAFRIK_DEMO_SEED_AUTHORIZED: "true"
       JWT_SECRET: ci-test-secret-with-enough-length-for-production-checks
     steps:
       - uses: actions/checkout@v4
@@ -98,5 +100,7 @@ jobs:
           npm ci
           npm ci --prefix backend
           npm ci --prefix web
+      - name: Approve disposable test cluster for Demo bootstrap (read-only, #1219)
+        run: node backend/scripts/approve-disposable-test-cluster.js >> "$GITHUB_ENV"
       - name: Verify Communications C3 E2E
         run: npm run verify:communications-c3

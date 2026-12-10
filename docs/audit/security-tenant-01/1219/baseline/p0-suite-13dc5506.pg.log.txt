@@ -1,0 +1,408 @@
+TAP version 13
+# [teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+# [teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+# [teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+# [teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+# [users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+# [parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+# [parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+# [education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+# [establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+# [evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+# [school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+# [documents-exams] inventaire residual : 0 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+# [documents-exams] inventaire statuts exams : unknown=0
+# [teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+# [teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+# [teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+# [teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+# [users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+# [parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+# [parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+# [education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+# [establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+# [evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+# [school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+# [documents-exams] inventaire residual : 0 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+# [documents-exams] inventaire statuts exams : unknown=0
+# Subtest: \#1219 politique : seed PostgreSQL refusé par défaut, autorisation explicite, jamais en production ni avec SKIP
+ok 1 - \#1219 politique : seed PostgreSQL refusé par défaut, autorisation explicite, jamais en production ni avec SKIP
+  ---
+  duration_ms: 11439.210901
+  type: 'test'
+  ...
+# [teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+# [teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+# [teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+# [teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+# [users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+# [parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+# [parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+# [education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+# [establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+# [evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+# [school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+# [documents-exams] inventaire residual : 1 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+# [documents-exams] inventaire statuts exams : unknown=0
+# [teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+# [teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+# [teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+# [teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+# [users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+# [parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+# [parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+# [education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+# [establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+# [evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+# [school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+# [documents-exams] inventaire residual : 1 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+# [documents-exams] inventaire statuts exams : unknown=0
+# [teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+# [teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+# [teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+# [teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+# [users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+# [parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+# [parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+# [education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+# [establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+# [evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+# [school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+# [documents-exams] inventaire residual : 1 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+# [documents-exams] inventaire statuts exams : unknown=0
+# [teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+# [teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+# [teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+# [teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+# [users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+# [parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+# [parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+# [education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+# [establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+# [evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+# [school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+# [documents-exams] inventaire residual : 1 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+# [documents-exams] inventaire statuts exams : unknown=0
+# [teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+# [teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+# [teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+# [teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+# [users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+# [parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+# [parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+# [education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+# [establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+# [evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+# [school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+# [documents-exams] inventaire residual : 1 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+# [documents-exams] inventaire statuts exams : unknown=0
+# [teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+# [teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+# [teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+# [teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+# [users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+# [parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+# [parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+# [education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+# [establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+# [evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+# [school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+# [documents-exams] inventaire residual : 1 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+# [documents-exams] inventaire statuts exams : unknown=0
+# [teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+# [teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+# [teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+# [teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+# [users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+# [parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+# [parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+# [education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+# [establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+# [evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+# [school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+# [documents-exams] inventaire residual : 1 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+# [documents-exams] inventaire statuts exams : unknown=0
+# [teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+# [teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+# [teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+# [teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+# [users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+# [parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+# [parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+# [education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+# [establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+# [evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+# [school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+# [documents-exams] inventaire residual : 1 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+# [documents-exams] inventaire statuts exams : unknown=0
+# [teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+# [teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+# [teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+# [teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+# [users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+# [parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+# [parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+# [education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+# [establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+# [evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+# [school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+# [documents-exams] inventaire residual : 1 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+# [documents-exams] inventaire statuts exams : unknown=0
+# [teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+# [teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+# [teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+# [teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+# [users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+# [parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+# [parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+# [education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+# [establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+# [evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+# [school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+# [documents-exams] inventaire residual : 1 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+# [documents-exams] inventaire statuts exams : unknown=0
+# [teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+# [teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+# [teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+# [teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+# [users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+# [parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+# [parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+# [education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+# [establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+# [evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+# [school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+# [documents-exams] inventaire residual : 0 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+# [documents-exams] inventaire statuts exams : unknown=0
+# Subtest: \#1219 T0 : base vierge + aucune autorisation / SKIP / production → aucune écriture de seed
+ok 2 - \#1219 T0 : base vierge + aucune autorisation / SKIP / production → aucune écriture de seed
+  ---
+  duration_ms: 4476.112099
+  type: 'test'
+  ...
+# [teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+# [teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+# [teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+# [teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+# [users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+# [parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+# [parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+# [education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+# [establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+# [evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+# [school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+# [documents-exams] inventaire residual : 1 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+# [documents-exams] inventaire statuts exams : unknown=0
+# [teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+# [teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+# [teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+# [teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+# [users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+# [parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+# [parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+# [education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+# [establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+# [evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+# [school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+# [documents-exams] inventaire residual : 1 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+# [documents-exams] inventaire statuts exams : unknown=0
+# [demo-seed] \#1219 : seed démo ignoré — base non vierge sans marqueur de propriété démo (not_virgin, aucune écriture).
+# Subtest: \#1219 T1 : comptes étrangers aux user_code du seed, seed autorisé → aucun compte modifié ni promu
+ok 3 - \#1219 T1 : comptes étrangers aux user_code du seed, seed autorisé → aucun compte modifié ni promu
+  ---
+  duration_ms: 981.548423
+  type: 'test'
+  ...
+# [teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+# [teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+# [teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+# [teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+# [users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+# [parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+# [parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+# [education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+# [establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+# [evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+# [school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+# [documents-exams] inventaire residual : 1 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+# [documents-exams] inventaire statuts exams : unknown=0
+# [teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+# [teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+# [teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+# [teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+# [users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+# [parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+# [parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+# [education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+# [establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+# [evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+# [school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+# [documents-exams] inventaire residual : 1 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+# [documents-exams] inventaire statuts exams : unknown=0
+# [demo-seed] \#1219 : seed démo ignoré — base non vierge sans marqueur de propriété démo (not_virgin, aucune écriture).
+# Subtest: \#1219 T2 : établissement existant au school_code de la démo (CD-2026-0001) → jamais marqué, aucun compte injecté
+ok 4 - \#1219 T2 : établissement existant au school_code de la démo (CD-2026-0001) → jamais marqué, aucun compte injecté
+  ---
+  duration_ms: 854.529686
+  type: 'test'
+  ...
+# Subtest: \#1219 base démo de référence : tous les comptes et établissements portent la provenance du seed
+ok 5 - \#1219 base démo de référence : tous les comptes et établissements portent la provenance du seed
+  ---
+  duration_ms: 12.552347
+  type: 'test'
+  ...
+# Subtest: \#1219 marqueur et provenance : écriture refusée hors transaction de seed, suppression permise
+ok 6 - \#1219 marqueur et provenance : écriture refusée hors transaction de seed, suppression permise
+  ---
+  duration_ms: 7007.177046
+  type: 'test'
+  ...
+# Subtest: \#1219 objets de provenance altérés → seed refusé, aucune réparation ni écriture
+ok 7 - \#1219 objets de provenance altérés → seed refusé, aucune réparation ni écriture
+  ---
+  duration_ms: 6490.807013
+  type: 'test'
+  ...
+# Subtest: \#1219 compte plateforme du seed : seuls SUPER_ADMIN / COUNTRY_ADMIN admis
+ok 8 - \#1219 compte plateforme du seed : seuls SUPER_ADMIN / COUNTRY_ADMIN admis
+  ---
+  duration_ms: 7030.558829
+  type: 'test'
+  ...
+# Subtest: \#1219 U2 : un compte du seed préexistant aux secrets absents n'est jamais complété hors reset
+ok 9 - \#1219 U2 : un compte du seed préexistant aux secrets absents n'est jamais complété hors reset
+  ---
+  duration_ms: 7914.476931
+  type: 'test'
+  ...
+# Subtest: \#1219 collisions sur base démo : établissement étranger, plateforme NULL, provenance absente, rôle différent → refus atomique
+ok 10 - \#1219 collisions sur base démo : établissement étranger, plateforme NULL, provenance absente, rôle différent → refus atomique
+  ---
+  duration_ms: 37703.835267
+  type: 'test'
+  ...
+# Subtest: \#1219 idempotence et concurrence : seed rejoué ou parallèle → aucune différence
+ok 11 - \#1219 idempotence et concurrence : seed rejoué ou parallèle → aucune différence
+  ---
+  duration_ms: 17530.619835
+  type: 'test'
+  ...
+# Subtest: \#1219 CLI : sans autorisation, en production ou avec SKIP → refus avant toute écriture
+ok 12 - \#1219 CLI : sans autorisation, en production ou avec SKIP → refus avant toute écriture
+  ---
+  duration_ms: 2210.934433
+  type: 'test'
+  ...
+# Subtest: \#1219 CLI seed-platform-bulk : bootstrap vierge autorisé marque base et établissements ; --force refusé si un établissement non démo existe
+ok 13 - \#1219 CLI seed-platform-bulk : bootstrap vierge autorisé marque base et établissements ; --force refusé si un établissement non démo existe
+  ---
+  duration_ms: 40005.275693
+  type: 'test'
+  ...
+# Subtest: \#1219 CLI seed-platform-bulk : user_code du seed déjà pris hors seed → refus, transaction annulée
+ok 14 - \#1219 CLI seed-platform-bulk : user_code du seed déjà pris hors seed → refus, transaction annulée
+  ---
+  duration_ms: 31527.836642
+  type: 'test'
+  ...
+# Subtest: \#1219 CLI fix-student-pins : non démo jamais touché ; PIN du seed réaligné seulement dans le canal reset
+ok 15 - \#1219 CLI fix-student-pins : non démo jamais touché ; PIN du seed réaligné seulement dans le canal reset
+  ---
+  duration_ms: 10493.468021
+  type: 'test'
+  ...
+# Subtest: \#1219 CLI migrate-test-data : base non démo refusée (aucun DDL) ; base démo : établissement non démo jamais alimenté
+ok 16 - \#1219 CLI migrate-test-data : base non démo refusée (aucun DDL) ; base démo : établissement non démo jamais alimenté
+  ---
+  duration_ms: 10484.595652
+  type: 'test'
+  ...
+# Subtest: \#1219 boot concurrent : deux démarrages autorisés simultanés sur base vierge → un seul jeu démo
+ok 17 - \#1219 boot concurrent : deux démarrages autorisés simultanés sur base vierge → un seul jeu démo
+  ---
+  duration_ms: 8554.004341
+  type: 'test'
+  ...
+# [demo-seed] \#1219 : seed démo ignoré — base non vierge sans marqueur de propriété démo (not_virgin, aucune écriture).
+# [demo-seed] \#1219 : seed démo ignoré — base non vierge sans marqueur de propriété démo (not_virgin, aucune écriture).
+# [demo-seed] \#1219 : seed démo ignoré — base non vierge sans marqueur de propriété démo (not_virgin, aucune écriture).
+# Subtest: \#1219 bootstrap Démo : identité approuvée exigée avant DDL, base vierge seulement (résidus métier refusés), idempotent
+ok 18 - \#1219 bootstrap Démo : identité approuvée exigée avant DDL, base vierge seulement (résidus métier refusés), idempotent
+  ---
+  duration_ms: 1925.795395
+  type: 'test'
+  ...
+# [demo-seed] \#1219 : seed démo refusé — DEMO_DATABASE_IDENTITY_MISMATCH (aucune écriture).
+# Subtest: \#1219 identité du marqueur : copie, restauration, homonyme recréé → refus dans tous les modes avant écriture et avant GUC
+    # Subtest: copie CREATE DATABASE … TEMPLATE
+    ok 1 - copie CREATE DATABASE … TEMPLATE
+      ---
+      duration_ms: 4005.730154
+      type: 'test'
+      ...
+# [demo-seed] \#1219 : seed démo refusé — DEMO_DATABASE_IDENTITY_MISMATCH (aucune écriture).
+    # Subtest: restauration pg_dump → nouvelle base
+    ok 2 - restauration pg_dump → nouvelle base
+      ---
+      duration_ms: 5091.193219
+      type: 'test'
+      ...
+# [demo-seed] \#1219 : seed démo refusé — DEMO_DATABASE_IDENTITY_MISMATCH (aucune écriture).
+    # Subtest: base homonyme recréée (même nom, nouvel oid) puis restaurée
+    ok 3 - base homonyme recréée (même nom, nouvel oid) puis restaurée
+      ---
+      duration_ms: 11050.489763
+      type: 'test'
+      ...
+    1..3
+ok 19 - \#1219 identité du marqueur : copie, restauration, homonyme recréé → refus dans tous les modes avant écriture et avant GUC
+  ---
+  duration_ms: 26864.375008
+  type: 'test'
+  ...
+# Subtest: \#1219 session_replication_role ≠ origin → refus avant toute écriture (boot, portée, CLI)
+ok 20 - \#1219 session_replication_role ≠ origin → refus avant toute écriture (boot, portée, CLI)
+  ---
+  duration_ms: 7394.752683
+  type: 'test'
+  ...
+# Subtest: \#1219 qualification public : un objet homonyme d'un autre schéma en tête du search_path est ignoré
+ok 21 - \#1219 qualification public : un objet homonyme d'un autre schéma en tête du search_path est ignoré
+  ---
+  duration_ms: 6302.854384
+  type: 'test'
+  ...
+# Subtest: \#1219 reset Démo refusé AVANT toute purge : faux marqueur d'URL, mauvais endpoint, base non démo, copie, production, cluster ou oid non approuvé
+ok 22 - \#1219 reset Démo refusé AVANT toute purge : faux marqueur d'URL, mauvais endpoint, base non démo, copie, production, cluster ou oid non approuvé
+  ---
+  duration_ms: 8330.058128
+  type: 'test'
+  ...
+# Subtest: \#1219 LOT B reset en UNE transaction : échec à chaque étape (purge … validation finale) → état complet inchangé
+ok 23 - \#1219 LOT B reset en UNE transaction : échec à chaque étape (purge … validation finale) → état complet inchangé
+  ---
+  duration_ms: 35938.825729
+  type: 'test'
+  ...
+# Subtest: \#1219 concurrence : un reset attend le verrou consultatif d'une transaction de seed en cours, sans rien écrire
+ok 24 - \#1219 concurrence : un reset attend le verrou consultatif d'une transaction de seed en cours, sans rien écrire
+  ---
+  duration_ms: 7212.518637
+  type: 'test'
+  ...
+# Subtest: \#1219 flux Démo CI jetable : schéma → identité lue → bootstrap approuvé → demo:reset approuvé (rejouable)
+ok 25 - \#1219 flux Démo CI jetable : schéma → identité lue → bootstrap approuvé → demo:reset approuvé (rejouable)
+  ---
+  duration_ms: 7055.916571
+  type: 'test'
+  ...
+1..25
+# tests 28
+# suites 0
+# pass 28
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 313983.858305

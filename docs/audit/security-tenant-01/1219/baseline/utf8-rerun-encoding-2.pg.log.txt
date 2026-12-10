@@ -1,0 +1,164 @@
+✔ migration légitime : un compte hérité sans user_roles reçoit ses rôles au boot (523.128566ms)
+✔ rôle secondaire hérité révoqué via l'API : jamais recréé au boot (193.194965ms)
+✔ rôle primaire hérité révoqué via l'API : jamais recréé au boot (173.726303ms)
+✔ révocation enregistrée sans resynchroniser users.role : jamais recréée au boot (141.357789ms)
+✔ compte créé via l'API : révocation du dernier rôle puis boot (191.521558ms)
+✔ nouvel octroi explicite après révocation : actif, unique, conservé au boot (288.495605ms)
+✔ isolation tenant : une révocation dans l'école A ne touche ni un autre compte ni l'école B (144.609966ms)
+✔ rôle plateforme (sans établissement) révoqué : jamais recréé au boot (104.807691ms)
+[teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+[teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+[teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+[teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+[users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+[parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+[parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+[education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+[establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+[evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+[school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+[documents-exams] inventaire residual : 0 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+[documents-exams] inventaire statuts exams : unknown=0
+studentAccessCards.attendance.pg.test.js OK
+✔ backend/lib/studentAccessCards.attendance.pg.test.js (4890.984959ms)
+[teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+[teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+[teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+[teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+[users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+[parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+[parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+[education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+[establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+[evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+[school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+[documents-exams] inventaire residual : 0 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+[documents-exams] inventaire statuts exams : unknown=0
+studentAccessCards.finance.pg.test.js OK
+✔ backend/lib/studentAccessCards.finance.pg.test.js (13604.599897ms)
+[teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+[teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+[teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+[teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+[users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+[parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+[parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+[education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+[establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+[evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+[school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+[documents-exams] inventaire residual : 0 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+[documents-exams] inventaire statuts exams : unknown=0
+studentAccessCards.scan.http.pg.test.js OK
+✔ backend/lib/studentAccessCards.scan.http.pg.test.js (3297.157439ms)
+[teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+[teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+[teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+[teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+[users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+[parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+[parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+[education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+[establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+[evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+[school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+[documents-exams] inventaire residual : 0 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+[documents-exams] inventaire statuts exams : unknown=0
+studentAdministrativeNotes.http.pg.test.js: OK
+✔ backend/lib/studentAdministrativeNotes.http.pg.test.js (12602.644558ms)
+[teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+[teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+[teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+[teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+[users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+[parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+[parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+[education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+[establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+[evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+[school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+[documents-exams] inventaire residual : 0 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+[documents-exams] inventaire statuts exams : unknown=0
+studentCardEntry.http.pg.test.js OK
+✔ backend/lib/studentCardEntry.http.pg.test.js (4401.853404ms)
+[teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+[teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+[teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+[teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+[users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+[parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+[parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+[education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+[establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+[evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+[school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+[documents-exams] inventaire residual : 0 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+[documents-exams] inventaire statuts exams : unknown=0
+studentCardPhoto.http.pg.test.js PASS
+✔ backend/lib/studentCardPhoto.http.pg.test.js (3098.66684ms)
+[teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+[teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+[teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+[teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+[users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+[parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+[parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+[education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+[establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+[evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+[school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+[documents-exams] inventaire residual : 0 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+[documents-exams] inventaire statuts exams : unknown=0
+studentCardVerification.http.pg.test.js OK
+✔ backend/lib/studentCardVerification.http.pg.test.js (3950.330561ms)
+userRolesMigration.pg.test.js OK
+✔ backend/lib/userRolesMigration.pg.test.js (4316.746059ms)
+[teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+[teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+[teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+[teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+[users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+[parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+[parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+[education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+[establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+[evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+[school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+[documents-exams] inventaire residual : 0 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+[documents-exams] inventaire statuts exams : unknown=0
+OK usersTenant.http.pg.test.js — P0 dual-identity leftover ≠ login_code
+✔ backend/lib/usersTenant.http.pg.test.js (3441.229976ms)
+ℹ tests 17
+ℹ suites 0
+ℹ pass 17
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 55510.904451
+
+## Baseline tests backend — pg
+
+Fichiers de test du mode : 10 (dont 0 sous régime d'exception)
+
+Plan CI-FAST-01 : sélection targeted (10 / 175 fichiers).
+
+Variables de base retirées de l'environnement des tests : `SOMAFRIK_TEST_PG_URL`.
+
+Cluster de test vérifié (base sentinelle, commentaire, bases toutes de test) — PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1).
+
+Base source des tests : `postgres` du cluster vérifié ; base NFC `nfc_encoding_test` créée et possédée par cette exécution (`somafrik:test-run:21087_82c863f1006a`).
+
+| Catégorie | Nombre |
+|---|---|
+| PASS | 17 |
+| FAIL | 0 |
+| SKIP | 0 |
+| TODO | 0 |
+| Échecs attendus vérifiés (manifeste) | 0 / 0 |
+
+Couverture pg : non demandée.
+
+Limite connue : backend/server.js est lancé dans des processus enfants arrêtés par signal ; sa couverture HTTP n'est pas collectée.
+
+✔ Baseline pg verte.

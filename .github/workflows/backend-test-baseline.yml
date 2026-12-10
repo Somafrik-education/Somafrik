@@ -126,6 +126,8 @@ jobs:
           --health-retries 5
     env:
       NODE_ENV: test
+      # #1219 : seed démo explicitement autorisé (PostgreSQL jetable du job).
+      SOMAFRIK_DEMO_SEED_AUTHORIZED: "true"
       # Cluster éphémère du job, dédié aux tests. DATABASE_URL n'est jamais lue par
       # l'exécuteur : il crée et supprime ses propres bases somafrik_test_run_*.
       SOMAFRIK_TEST_PG_URL: postgres://postgres:postgres@localhost:5432/somafrik_disposable_test_cluster

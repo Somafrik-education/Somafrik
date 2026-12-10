@@ -41,6 +41,8 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5000,http://127.0.0.1:5000,http://localhost:5173,http://127.0.0.1:5173}
       SOMAFRIK_DB_REQUIRED: ${SOMAFRIK_DB_REQUIRED:-true}
       SOMAFRIK_SKIP_DEMO_SEED: ${SOMAFRIK_SKIP_DEMO_SEED:-false}
+      # #1219 : seed démo refusé par défaut ; autorisé uniquement via .env local (base jetable).
+      SOMAFRIK_DEMO_SEED_AUTHORIZED: ${SOMAFRIK_DEMO_SEED_AUTHORIZED:-false}
       SOMAFRIK_DISABLE_LOGIN_LOCKOUT: ${SOMAFRIK_DISABLE_LOGIN_LOCKOUT:-true}
       JSON_BODY_LIMIT: ${JSON_BODY_LIMIT:-1mb}
       WEB_DIST_PATH: /web/dist

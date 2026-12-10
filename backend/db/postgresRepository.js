@@ -3,11 +3,20 @@ const fs = require("fs");
 const path = require("path");
 const { Pool } = require("pg");
 const { hashSecret } = require("../services/credentialService");
+const { requireSameTenantRow } = require("./tenantSeedGuard");
 const {
-  shouldSeedDemoData,
+  shouldWriteDemoSeedToPostgres,
   isStudentDemoAccount,
   resolveStudentDemoLoginIdentity,
 } = require("../lib/demoSeedPolicy");
+const {
+  DEMO_DATABASE_IDENTITY_MISMATCH,
+  insertOrReuseDemoSchool,
+  openDemoSeedScope,
+  seedProvenanceScopeSql,
+  upsertSeedUser,
+} = require("./demoSeedProvenance");
+const { resolveBootBootstrapApproval } = require("./demoBootApproval");
 const { hashSeedUserSecrets } = require("../lib/superadminSeedSecret");
 const { isPlatformScopePrincipal } = require("../lib/platformScopePrincipal");
 const seedData = require("../data");
@@ -64,6 +73,11 @@ const CANONICAL_ROLE_KEYS = new Set([
  * Un libellé démo sans correspondance reste NULL : pas de role_key inventé,
  * et le boot suivant ne tombe pas sur USER_ROLES_MIGRATION_AMBIGUOUS.
  */
+// #1219 : résolution school_code → id limitée aux établissements marqués démo.
+const DEMO_SCHOOLS_BY_CODE_SQL = `SELECT s.school_code, s.id
+FROM schools s
+JOIN demo_seed_schools dss ON dss.school_id = s.id`;
+
 function canonicalPersistedRole(role) {
   const raw = String(role ?? "").trim();
   if (!raw) return null;
@@ -115,6 +129,7 @@ class PostgresRepository {
   constructor(databaseConfig) {
     const poolConfig =
       typeof databaseConfig === "string" ? { connectionString: databaseConfig } : databaseConfig;
+    this.poolConfig = poolConfig;
     this.pool = new Pool(poolConfig);
     this.ready = false;
     this.cachedDataset = null;
@@ -179,16 +194,12 @@ class PostgresRepository {
     await this.runSchoolSettingsCanonicalBoot();
     await this.ensureSchoolSetupGuidedSchema();
     await this.runDocumentsExamsCanonicalBoot();
-    if (shouldSeedDemoData()) {
-      await this.seedIfEmpty();
-      await this.ensurePlatformReferenceData();
-      await this.ensureStudentUsers();
-      await this.ensureDemoWebAccounts();
-      await this.ensureV2Data();
-      // Après les INSERT users du seed : le passage canonique du début de init()
-      // a tourné sur une table encore vide. Sans cette écriture, Finance live
-      // fail-closed en 403. Pas de fallback JWT, pas d'écriture à la requête.
-      await this.ensureSeededUserRoles();
+    // SECURITY-TENANT-01 / #1219 (P0) : seed démo refusé par défaut. Il exige
+    // SOMAFRIK_DEMO_SEED_AUTHORIZED=true et reste interdit en production ou avec
+    // SOMAFRIK_SKIP_DEMO_SEED=true. Toutes ses écritures passent par une seule transaction,
+    // sous verrou consultatif, bornées aux établissements et comptes dont il est la source.
+    if (shouldWriteDemoSeedToPostgres()) {
+      await this.runDemoSeedTransaction();
     }
     await this.ensurePlatformPersonalDataDeny();
     await this.ensureP1RgpdSchema();
@@ -716,6 +727,62 @@ class PostgresRepository {
    * Un libellé non résolu ne reçoit pas de ligne : s'il empêche un rôle
    * déterministe d'être écrit, le boot échoue explicitement.
    */
+  /**
+   * #1219 : seed démo atomique. Un échec (collision de user_code, établissement non démo…)
+   * annule l'ensemble : aucune écriture partielle, aucun compte existant modifié.
+   */
+  async runDemoSeedTransaction() {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      let scope;
+      try {
+        // #1219 (arbitrage CTO, option 2) : aucune qualification automatique d'une base non
+        // marquée. Approbation indépendante résolue en lecture seule, avant tout DDL.
+        const boot = await resolveBootBootstrapApproval(client, { poolConfig: this.poolConfig });
+        scope = await openDemoSeedScope(client, { mode: "seed", approval: boot.approval, source: "boot" });
+        if (scope.status === "unqualified" && scope.reason === "bootstrap_not_approved" && boot.reason) {
+          scope = { ...scope, reason: boot.reason };
+        }
+      } catch (error) {
+        if (error?.code !== DEMO_DATABASE_IDENTITY_MISMATCH) throw error;
+        // #1219 : marqueur d'une autre base (copie, restauration, base homonyme recréée) :
+        // refus, aucune écriture, aucune GUC ; le démarrage continue sans seed.
+        await client.query("ROLLBACK");
+        console.warn(`[demo-seed] #1219 : seed démo refusé — ${DEMO_DATABASE_IDENTITY_MISMATCH} (aucune écriture).`);
+        return;
+      }
+      if (scope.status === "unqualified") {
+        // #1219 : base sans marqueur de propriété démo — non vierge (préprod, prod, base réelle
+        // ou base de dev antérieure) ou vierge sans approbation indépendante du bootstrap :
+        // aucun DDL, aucune écriture ; le démarrage continue.
+        await client.query("ROLLBACK");
+        console.warn(
+          `[demo-seed] #1219 : seed démo ignoré — base sans marqueur de propriété démo (${scope.reason}, aucune écriture).`,
+        );
+        return;
+      }
+      await runWithIdempotencyTx({ tx: createTxAdapter(client) }, async () => {
+        await this.seedIfEmpty(client);
+        await this.ensurePlatformReferenceData();
+        await this.ensureStudentUsers();
+        await this.ensureDemoWebAccounts();
+        await this.ensureV2Data();
+        // Après les INSERT users du seed : le passage canonique du début de init()
+        // a tourné sur une table encore vide. Sans cette écriture, Finance live
+        // fail-closed en 403. Pas de fallback JWT, pas d'écriture à la requête.
+        await this.ensureSeededUserRoles();
+      });
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+    this.cachedDataset = null;
+  }
+
   async ensureSeededUserRoles() {
     const {
       seedDeterministicUserRolesSql,
@@ -723,10 +790,15 @@ class PostgresRepository {
       inventoryUnknownUsersRoleSql,
       inventoryUnknownSecondaryRolesSql,
     } = require("./userRolesSchema");
+    // #1219 : user_roles n'est écrit que pour les comptes créés par le seed (provenance).
+    // Sans table de provenance, aucun compte n'est un compte du seed : rien à écrire.
+    const provenanceRel = await this.all(`SELECT to_regclass('public.seed_account_provenance') AS ref`);
+    if (!provenanceRel[0]?.ref) return;
     const catalogRel = await this.all(`SELECT to_regclass('public.establishment_roles') AS ref`);
     const catalogAvailable = Boolean(catalogRel[0]?.ref);
-    await this.query(seedDeterministicUserRolesSql(catalogAvailable));
-    const missing = await this.all(missingMappedUserRolesSql(catalogAvailable));
+    const scope = { scopeSql: seedProvenanceScopeSql("u") };
+    await this.query(seedDeterministicUserRolesSql(catalogAvailable, scope));
+    const missing = await this.all(missingMappedUserRolesSql(catalogAvailable, scope));
     const unknownRoles = await this.all(inventoryUnknownUsersRoleSql(catalogAvailable));
     const profilePayloadColumns = await this.all(
       `SELECT 1
@@ -5556,29 +5628,17 @@ class PostgresRepository {
     return attendance ? this.mapAttendance(attendance) : null;
   }
 
-  async seedIfEmpty() {
-    if (!shouldSeedDemoData()) {
-      return;
+  /** Appelé uniquement par runDemoSeedTransaction, sur le client de sa transaction. */
+  async seedIfEmpty(client) {
+    if (!client) {
+      throw new Error("seedIfEmpty: client transactionnel du seed obligatoire (#1219)");
     }
-    const existing = await this.one("SELECT COUNT(*)::int AS count FROM countries");
-
+    const existing = (await client.query("SELECT COUNT(*)::int AS count FROM countries")).rows[0];
     if (existing.count > 0) {
       return;
     }
-
-    const client = await this.pool.connect();
-
-    try {
-      await client.query("BEGIN");
-      const maps = await this.seedReferenceData(client);
-      await this.seedAcademicData(client, maps);
-      await client.query("COMMIT");
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
+    const maps = await this.seedReferenceData(client);
+    await this.seedAcademicData(client, maps);
   }
 
   async seedReferenceData(client) {
@@ -5603,13 +5663,14 @@ class PostgresRepository {
 
     for (const school of seedData.platformSchools) {
       const countryId = countryIds.get(this.getCountryCodeForSchool(school)) ?? countryIds.get("CD") ?? [...countryIds.values()][0];
-      const row = await this.insertOne(
-        client,
-        `INSERT INTO schools (country_id, school_code, name, logo_url, address, city, phone, email, school_type, status, created_at, updated_at)
+      const row = await insertOrReuseDemoSchool(client, {
+        source: "boot:seedReferenceData",
+        schoolCode: school.code,
+        insertSql: `INSERT INTO schools (country_id, school_code, name, logo_url, address, city, phone, email, school_type, status, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), NOW())
-         ON CONFLICT (school_code) DO UPDATE SET name = EXCLUDED.name
+         ON CONFLICT (school_code) DO NOTHING
          RETURNING id`,
-        [
+        params: [
           countryId,
           school.code,
           school.name,
@@ -5620,8 +5681,8 @@ class PostgresRepository {
           school.email ?? "",
           school.type ?? "Établissement",
           this.toDbStatus(school.status),
-        ]
-      );
+        ],
+      });
       schoolIds.set(school.code, row.id);
     }
 
@@ -5645,27 +5706,27 @@ class PostgresRepository {
 
     for (const user of seedData.userAccounts) {
       if (isStudentDemoAccount(user)) continue;
-      const schoolId = user.schoolCode === "*" ? null : schoolIds.get(user.schoolCode);
+      const platform = user.schoolCode === "*";
+      const schoolId = platform ? null : schoolIds.get(user.schoolCode) ?? null;
+      // #1219 : jamais de compte établissement inséré avec school_id NULL.
+      if (!platform && !schoolId) continue;
       const { passwordHash, pinHash } = hashSeedUserSecrets(user);
-      const row = await this.insertOne(
+      const row = await upsertSeedUser(
         client,
-        `INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status, last_login_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-         ON CONFLICT (user_code) DO UPDATE SET first_name = EXCLUDED.first_name
-         RETURNING id`,
-        [
-          schoolId,
-          user.publicId,
-          user.firstName,
-          user.lastName,
-          user.email ?? "",
-          user.phone ?? "",
-          passwordHash,
-          pinHash,
-          canonicalPersistedRole(user.role),
-          this.toDbStatus(user.status),
-          this.parseDate(user.lastLoginAt),
-        ]
+        {
+          school_id: schoolId,
+          user_code: user.publicId,
+          first_name: user.firstName,
+          last_name: user.lastName,
+          email: user.email ?? "",
+          phone: user.phone ?? "",
+          password_hash: passwordHash,
+          pin_hash: pinHash,
+          role: canonicalPersistedRole(user.role),
+          status: this.toDbStatus(user.status),
+          last_login_at: this.parseDate(user.lastLoginAt),
+        },
+        { source: "boot:seedReferenceData", platform },
       );
       userIds.set(user.id, row.id);
       userIds.set(user.phone, row.id);
@@ -5703,9 +5764,10 @@ class PostgresRepository {
         `INSERT INTO classes (school_id, academic_year_id, class_code, name, level, section, status)
          VALUES ($1, $2, $3, $4, $5, $6, 'active')
          ON CONFLICT (class_code) DO UPDATE SET name = EXCLUDED.name
+           WHERE classes.school_id = EXCLUDED.school_id
          RETURNING id`,
         [schoolId, academicYear.id, schoolClass.publicId, schoolClass.name, schoolClass.level, schoolClass.track]
-      );
+      ).then((r) => requireSameTenantRow(r, { table: "classes", codeColumn: "class_code", code: schoolClass.publicId, schoolId }));
       classIds.set(schoolClass.name, row.id);
       classIds.set(schoolClass.id, row.id);
     }
@@ -5732,20 +5794,29 @@ class PostgresRepository {
         `INSERT INTO teachers (school_id, user_id, teacher_code, speciality, hire_date, status)
          VALUES ($1, $2, $3, $4, $5, 'active')
          ON CONFLICT (teacher_code) DO UPDATE SET speciality = EXCLUDED.speciality
+           WHERE teachers.school_id = EXCLUDED.school_id
          RETURNING id`,
         [schoolId, userId, teacher.publicId, teacher.mainSubject, "2025-09-01"]
-      );
+      ).then((r) => requireSameTenantRow(r, { table: "teachers", codeColumn: "teacher_code", code: teacher.publicId, schoolId }));
       teacherIds.set(teacher.id, row.id);
       teacherIds.set(teacher.publicId, row.id);
 
       if (!userId) {
-        const createdUser = await this.insertOne(
+        const createdUser = await upsertSeedUser(
           client,
-          `INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status)
-           VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, 'TEACHER', 'active')
-           ON CONFLICT (user_code) DO UPDATE SET phone = EXCLUDED.phone
-           RETURNING id`,
-          [schoolId, `USR-${teacher.publicId}`, teacher.firstName, teacher.name.replace(teacher.firstName, "").trim() || teacher.name, teacher.email, teacher.phone, hashSecret(teacher.password)]
+          {
+            school_id: schoolId,
+            user_code: `USR-${teacher.publicId}`,
+            first_name: teacher.firstName,
+            last_name: teacher.name.replace(teacher.firstName, "").trim() || teacher.name,
+            email: teacher.email,
+            phone: teacher.phone,
+            password_hash: null,
+            pin_hash: hashSecret(teacher.password),
+            role: "TEACHER",
+            status: "active",
+          },
+          { source: "boot:seedAcademicData:teacher" },
         );
         await client.query("UPDATE teachers SET user_id = $1 WHERE id = $2", [createdUser.id, row.id]);
       }
@@ -5758,6 +5829,7 @@ class PostgresRepository {
         `INSERT INTO students (school_id, student_code, first_name, last_name, gender, birth_date, birth_place, photo_url, parent_phone, parent_email, status)
          VALUES ($1, $2, $3, $4, $5, $6, '', '', $7, $8, $9)
          ON CONFLICT (student_code) DO UPDATE SET first_name = EXCLUDED.first_name
+           WHERE students.school_id = EXCLUDED.school_id
          RETURNING id, student_code`,
         [
           schoolId,
@@ -5770,26 +5842,27 @@ class PostgresRepository {
           student.parentEmail,
           student.archived ? "archived" : "active",
         ]
-      );
+      ).then((r) => requireSameTenantRow(r, { table: "students", codeColumn: "student_code", code: student.matricule, schoolId }));
       studentIds.set(student.id, row.id);
       studentIds.set(student.matricule, row.id);
       studentIds.set(row.student_code, row.id);
 
       const studentLogin = resolveStudentDemoLoginIdentity(student, seedData.userAccounts);
-      await client.query(
-        `INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status)
-         VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, 'STUDENT', $8)
-         ON CONFLICT (user_code) DO UPDATE SET pin_hash = EXCLUDED.pin_hash`,
-        [
-          schoolId,
-          row.student_code,
-          student.firstName ?? firstName,
-          lastNameParts.join(" ") || student.name,
-          studentLogin.email,
-          studentLogin.phone,
-          hashSecret(student.pin ?? "1234"),
-          student.archived ? "archived" : "active",
-        ]
+      await upsertSeedUser(
+        client,
+        {
+          school_id: schoolId,
+          user_code: row.student_code,
+          first_name: student.firstName ?? firstName,
+          last_name: lastNameParts.join(" ") || student.name,
+          email: studentLogin.email,
+          phone: studentLogin.phone,
+          password_hash: null,
+          pin_hash: hashSecret(student.pin ?? "1234"),
+          role: "STUDENT",
+          status: student.archived ? "archived" : "active",
+        },
+        { source: "boot:seedAcademicData:student" },
       );
 
       const classId = classIds.get(student.className);
@@ -5882,25 +5955,24 @@ class PostgresRepository {
     return client.query(sql, params).then((result) => result.rows[0]);
   }
 
+  /** Seed démo (#1219) : appelé uniquement dans runDemoSeedTransaction. */
   async ensurePlatformReferenceData() {
-    if (!shouldSeedDemoData()) {
-      return;
-    }
+    // #1219 : seuls les établissements marqués démo sont résolus ; le school_code seul ne suffit pas.
+    // Sans établissement démo (base non créée par le seed), aucune écriture : ni pays, ni compte
+    // plateforme, ni compte établissement.
+    const schoolRows = await this.all(DEMO_SCHOOLS_BY_CODE_SQL);
+    if (!schoolRows.length) return;
+
+    // #1219 : un pays existant n'est jamais modifié par le seed (is_active compris).
     for (const country of seedData.countries) {
       await this.query(
         `INSERT INTO countries (name, iso_code, phone_code, currency, is_active, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
-         ON CONFLICT (iso_code) DO UPDATE SET
-           name = EXCLUDED.name,
-           phone_code = EXCLUDED.phone_code,
-           currency = EXCLUDED.currency,
-           is_active = EXCLUDED.is_active,
-           updated_at = NOW()`,
+         ON CONFLICT (iso_code) DO NOTHING`,
         [country.name, country.code, country.phonePrefix, country.currency, country.status !== "Suspendu"]
       );
     }
 
-    const schoolRows = await this.all("SELECT school_code, id FROM schools");
     const schoolIds = new Map(schoolRows.map((school) => [school.school_code, school.id]));
     const platformRoles = new Set([
       "Super Administrateur Somafrik",
@@ -5913,114 +5985,102 @@ class PostgresRepository {
     ]);
 
     for (const user of seedData.userAccounts.filter((item) => platformRoles.has(item.role))) {
-      const schoolId = user.schoolCode === "*" ? null : schoolIds.get(user.schoolCode);
+      const platform = user.schoolCode === "*";
+      const schoolId = platform ? null : schoolIds.get(user.schoolCode) ?? null;
+      // #1219 : aucun compte établissement sans établissement démo (jamais de school_id NULL).
+      if (!platform && !schoolId) continue;
       const { passwordHash, pinHash } = hashSeedUserSecrets(user);
-      await this.query(
-        `INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status, last_login_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-         ON CONFLICT (user_code) DO UPDATE SET
-           school_id = EXCLUDED.school_id,
-           first_name = EXCLUDED.first_name,
-           last_name = EXCLUDED.last_name,
-           email = EXCLUDED.email,
-           phone = EXCLUDED.phone,
-           password_hash = COALESCE(EXCLUDED.password_hash, users.password_hash),
-           pin_hash = COALESCE(EXCLUDED.pin_hash, users.pin_hash),
-           role = EXCLUDED.role,
-           status = EXCLUDED.status,
-           last_login_at = COALESCE(users.last_login_at, EXCLUDED.last_login_at)`,
-        [
-          schoolId,
-          user.publicId,
-          user.firstName,
-          user.lastName,
-          user.email ?? "",
-          user.phone ?? "",
-          passwordHash,
-          pinHash,
-          canonicalPersistedRole(user.role),
-          this.toDbStatus(user.status),
-          this.parseDate(user.lastLoginAt),
-        ]
+      await upsertSeedUser(
+        this,
+        {
+          school_id: schoolId,
+          user_code: user.publicId,
+          first_name: user.firstName,
+          last_name: user.lastName,
+          email: user.email ?? "",
+          phone: user.phone ?? "",
+          password_hash: passwordHash,
+          pin_hash: pinHash,
+          role: canonicalPersistedRole(user.role),
+          status: this.toDbStatus(user.status),
+          last_login_at: this.parseDate(user.lastLoginAt),
+        },
+        { source: "boot:ensurePlatformReferenceData", platform },
       );
     }
   }
 
+  /** Seed démo (#1219) : comptes Élève manquants, établissements démo uniquement. */
   async ensureStudentUsers() {
-    if (!shouldSeedDemoData()) {
-      return;
-    }
     await this.query(
-      `INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status)
-       SELECT st.school_id, st.student_code, st.first_name, st.last_name, '', '',
-              NULL, $1, 'STUDENT', st.status
-       FROM students st
-       LEFT JOIN users u ON u.school_id = st.school_id AND u.user_code = st.student_code
-       WHERE u.id IS NULL
-       ON CONFLICT (user_code) DO NOTHING`,
+      `WITH inserted AS (
+         INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status)
+         SELECT st.school_id, st.student_code, st.first_name, st.last_name, '', '',
+                NULL, $1, 'STUDENT', st.status
+         FROM students st
+         JOIN demo_seed_schools dss ON dss.school_id = st.school_id
+         LEFT JOIN users u ON u.school_id = st.school_id AND u.user_code = st.student_code
+         WHERE u.id IS NULL
+         ON CONFLICT (user_code) DO NOTHING
+         RETURNING id
+       )
+       INSERT INTO seed_account_provenance (user_id, source)
+       SELECT id, 'boot:ensureStudentUsers' FROM inserted`,
       [hashSecret("1234")]
     );
   }
 
+  /** Seed démo (#1219) : appelé uniquement dans runDemoSeedTransaction. */
   async ensureDemoWebAccounts() {
-    if (!shouldSeedDemoData()) {
-      return;
-    }
-
     const demoSchoolCode = seedData.school.code;
     const demoPasswordHash = hashSecret("1234");
-    const schoolRows = await this.all("SELECT school_code, id FROM schools");
+    const schoolRows = await this.all(DEMO_SCHOOLS_BY_CODE_SQL);
+    if (!schoolRows.length) return;
     const schoolIds = new Map(schoolRows.map((school) => [school.school_code, school.id]));
     const demoRoles = new Set(["Enseignant", "Parent"]);
 
     for (const user of seedData.userAccounts.filter((item) => demoRoles.has(item.role))) {
-      const schoolId = user.schoolCode === "*" ? null : schoolIds.get(user.schoolCode);
-      if (!schoolId && user.schoolCode !== "*") {
+      const platform = user.schoolCode === "*";
+      const schoolId = platform ? null : schoolIds.get(user.schoolCode) ?? null;
+      if (!schoolId && !platform) {
         continue;
       }
-
-      try {
-        await this.query(
-          `INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status, last_login_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-           ON CONFLICT (user_code) DO UPDATE SET
-             school_id = EXCLUDED.school_id,
-             first_name = EXCLUDED.first_name,
-             last_name = EXCLUDED.last_name,
-             email = EXCLUDED.email,
-             phone = EXCLUDED.phone,
-             password_hash = EXCLUDED.password_hash,
-             pin_hash = EXCLUDED.pin_hash,
-             role = EXCLUDED.role,
-             status = EXCLUDED.status`,
-          [
-            schoolId,
-            user.publicId,
-            user.firstName,
-            user.lastName,
-            user.email ?? "",
-            user.phone ?? "",
-            hashSecret(user.password),
-            hashSecret(user.temporaryPassword || user.password || "1234"),
-            canonicalPersistedRole(user.role),
-            this.toDbStatus(user.status),
-            this.parseDate(user.lastLoginAt),
-          ]
-        );
-      } catch (error) {
-        console.error(`ensureDemoWebAccounts: ${user.publicId} (${user.role})`, error.message);
-      }
+      // #1219 : plus de try/catch silencieux. Une collision annule toute la transaction du seed.
+      await upsertSeedUser(
+        this,
+        {
+          school_id: schoolId,
+          user_code: user.publicId,
+          first_name: user.firstName,
+          last_name: user.lastName,
+          email: user.email ?? "",
+          phone: user.phone ?? "",
+          password_hash: hashSecret(user.password),
+          pin_hash: hashSecret(user.temporaryPassword || user.password || "1234"),
+          role: canonicalPersistedRole(user.role),
+          status: this.toDbStatus(user.status),
+          last_login_at: this.parseDate(user.lastLoginAt),
+        },
+        { source: "boot:ensureDemoWebAccounts", platform },
+      );
     }
 
     const demoSchoolId = schoolIds.get(demoSchoolCode);
     if (demoSchoolId) {
+      // #1219 : complète uniquement les secrets absents des comptes créés par CETTE transaction
+      // de seed (provenance horodatée now() = début de transaction). Un compte préexistant,
+      // même issu d'un seed antérieur, n'est jamais modifié hors du canal reset.
       await this.query(
-        `UPDATE users
+        `UPDATE users u
          SET password_hash = COALESCE(password_hash, $1),
              pin_hash = COALESCE(pin_hash, $1)
-         WHERE school_id = $2
-           AND role IN ('TEACHER', 'PARENT', 'STUDENT')
-           AND (password_hash IS NULL OR pin_hash IS NULL)`,
+         WHERE u.school_id = $2
+           AND u.role IN ('TEACHER', 'PARENT', 'STUDENT')
+           AND (u.password_hash IS NULL OR u.pin_hash IS NULL)
+           AND EXISTS (
+             SELECT 1 FROM seed_account_provenance sap
+             WHERE sap.user_id = u.id AND sap.created_at = now()
+           )`,
         [demoPasswordHash, demoSchoolId]
       );
     }
@@ -6028,11 +6088,12 @@ class PostgresRepository {
     this.cachedDataset = null;
   }
 
+  /** Seed démo (#1219) : établissement démo marqué uniquement. */
   async ensureV2Data() {
-    if (!shouldSeedDemoData()) {
-      return;
-    }
-    const school = await this.one("SELECT id FROM schools WHERE school_code = $1", [seedData.school.code]);
+    const school = await this.one(
+      `SELECT s.id FROM schools s JOIN demo_seed_schools dss ON dss.school_id = s.id WHERE s.school_code = $1`,
+      [seedData.school.code],
+    );
     if (!school) return;
 
     const existingExam = await this.one("SELECT id FROM exams WHERE school_id = $1 LIMIT 1", [school.id]);
@@ -6063,10 +6124,11 @@ class PostgresRepository {
       const subject = subjects[index];
       const examCode = `EXA-2026-${String(index + 1).padStart(4, "0")}`;
       const exam = await this.insertOne(
-        this.pool,
+        this,
         `INSERT INTO exams (school_id, class_id, subject_id, term_id, exam_code, name, exam_type, exam_date, status, created_by, published_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
          ON CONFLICT (exam_code) DO UPDATE SET status = EXCLUDED.status
+           WHERE exams.school_id = EXCLUDED.school_id
          RETURNING id`,
         [
           school.id,
@@ -6080,7 +6142,7 @@ class PostgresRepository {
           index === 0 ? "completed" : "validated",
           adminUser?.id ?? null,
         ]
-      );
+      ).then((r) => requireSameTenantRow(r, { table: "exams", codeColumn: "exam_code", code: examCode, schoolId: school.id }));
 
       for (const [studentIndex, student] of students.slice(0, 5).entries()) {
         const score = 10 + ((studentIndex + index) % 9);
@@ -6143,11 +6205,22 @@ class PostgresRepository {
     ];
 
     for (const [code, firstName, lastName, email, role] of roles) {
-      await this.query(
-        `INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status)
-         VALUES ($1, $2, $3, $4, $5, NULL, $6, NULL, $7, 'active')
-         ON CONFLICT (user_code) DO UPDATE SET role = EXCLUDED.role, email = EXCLUDED.email`,
-        [schoolId, code, firstName, lastName, email, hashSecret("1234"), role]
+      // #1219 : plus de promotion de rôle ni de changement d'e-mail d'un compte existant.
+      await upsertSeedUser(
+        this,
+        {
+          school_id: schoolId,
+          user_code: code,
+          first_name: firstName,
+          last_name: lastName,
+          email,
+          phone: null,
+          password_hash: hashSecret("1234"),
+          pin_hash: null,
+          role,
+          status: "active",
+        },
+        { source: "boot:ensureV2Roles" },
       );
     }
   }

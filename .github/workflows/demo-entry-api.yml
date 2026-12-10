@@ -9,6 +9,7 @@ on:
       - 'backend/lib/demoGatewayPolicy.js'
       - 'backend/lib/demoResetSafety.js'
       - 'backend/lib/demoShowcaseDataSeed.js'
+      - 'backend/lib/demoCanonicalPlanningSeed.js'
       - 'backend/lib/demoPublicPlatformSeed.js'
       - 'backend/lib/subjectConflictScope.guard.test.js'
       - 'backend/db/pedagogyPgStore.js'
@@ -16,6 +17,8 @@ on:
       - 'backend/scripts/migrate-test-data.js'
       - 'backend/scripts/seed-demo-public.js'
       - 'backend/scripts/reset-demo-environment.js'
+      - 'backend/scripts/demo-bootstrap-database.js'
+      - 'backend/db/demoSeedProvenance.js'
       - 'backend/scripts/verify-demo-entry-api.js'
       - 'backend/scripts/verify-demo-runtime-data.js'
       - 'backend/package.json'
@@ -102,6 +105,34 @@ jobs:
             process.exit(1);
           });
           NODE
+      # SECURITY-TENANT-01 / #1219 : bootstrap NON destructif de la base vierge jetable (marqueur
+      # persistant de propriété démo), séparé du reset. L'identité (identifiant système du cluster
+      # de service jetable, nom, oid de la base) est lue en lecture seule, approuvée AVANT le
+      # bootstrap et son DDL, puis réutilisée comme identité approuvée du reset CI.
+      - name: Read disposable Demo database identity (read-only)
+        env:
+          DATABASE_URL: postgresql://postgres:${{ github.run_id }}@127.0.0.1:5432/somafrik_demo_ci
+        run: |
+          set -euo pipefail
+          out="$(npm --prefix backend run -s demo:bootstrap -- --print-identity)"
+          echo "$out"
+          sysid="$(printf '%s\n' "$out" | sed -n 's/.*system_identifier=\([0-9][0-9]*\) database=somafrik_demo_ci database_oid=[0-9][0-9]*$/\1/p')"
+          dboid="$(printf '%s\n' "$out" | sed -n 's/.*system_identifier=[0-9][0-9]* database=somafrik_demo_ci database_oid=\([0-9][0-9]*\)$/\1/p')"
+          test -n "$sysid"
+          test -n "$dboid"
+          {
+            echo "SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_SYSTEM_IDENTIFIER=$sysid"
+            echo "SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_DATABASE_OID=$dboid"
+            echo "SOMAFRIK_DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER=$sysid"
+            echo "SOMAFRIK_DEMO_RESET_APPROVED_DATABASE_OID=$dboid"
+          } >> "$GITHUB_ENV"
+      - name: Bootstrap Demo ownership marker on the virgin disposable database
+        env:
+          NODE_ENV: test
+          SOMAFRIK_DEMO_SEED_AUTHORIZED: 'true'
+          DATABASE_URL: postgresql://postgres:${{ github.run_id }}@127.0.0.1:5432/somafrik_demo_ci
+          SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_TARGET: 127.0.0.1:5432/somafrik_demo_ci
+        run: npm --prefix backend run -s demo:bootstrap
       - name: Verify full Demo reset on PostgreSQL 16
         env:
           APP_ENV: demo
@@ -109,6 +140,9 @@ jobs:
           DATABASE_URL: postgresql://postgres:${{ github.run_id }}@127.0.0.1:5432/somafrik_demo_ci
           SOMAFRIK_DEMO_DATABASE_URL_MARKER: somafrik_demo
           SOMAFRIK_DEMO_RESET_CONFIRM: RESET_DEMO_DATA
+          # #1219 : autorisation distincte du reset + endpoint exact approuvé (service jetable).
+          SOMAFRIK_DEMO_RESET_AUTHORIZED: 'true'
+          SOMAFRIK_DEMO_RESET_APPROVED_TARGET: 127.0.0.1:5432/somafrik_demo_ci
           DEMO_INTERNAL_SEED_PIN: CI_DEMO_RESET_TEST_VALUE_1234567890
         run: npm --prefix backend run demo:reset
       - name: Verify real Demo session and data hydration
