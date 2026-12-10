@@ -1,0 +1,39 @@
+############ ARBRE AVANT : fb3bad8ada61498b2d1acd6640e1082dd8481c3b
+== T0 témoins : défaut (aucune variable), SOMAFRIK_SKIP_DEMO_SEED=true, NODE_ENV=production
+    démarrage [] exit=0
+    démarrage [SOMAFRIK_SKIP_DEMO_SEED=true] exit=0
+    démarrage [NODE_ENV=production SOMAFRIK_SKIP_DEMO_SEED=true] exit=0
+    users inchangés : NON
+== T1 collision user_code avec un autre établissement (seed : NODE_ENV=development)
+    démarrage [NODE_ENV=development] exit=0
+    USR-2026-000001    role=SCHOOL_ADMIN ecole=NULL             pin=ECRASE pwd=ECRASE tel=ECRASE mail=ECRASE user_roles_actifs=[SCHOOL_ADMIN@NULL,TEACHER@SCH-FICTIFB0001]
+    USR-2026-000002    role=SUPER_ADMIN  ecole=NULL             pin=ECRASE pwd=ECRASE tel=ECRASE mail=ECRASE user_roles_actifs=[SUPER_ADMIN@NULL,TEACHER@SCH-FICTIFB0001]
+    USR-2026-000004    role=TEACHER      ecole=SCH-FICTIFB0001  pin=intact pwd=intact tel=intact mail=intact user_roles_actifs=[TEACHER@SCH-FICTIFB0001]
+    USR-FICTIF-TEMOIN  role=TEACHER      ecole=SCH-FICTIFB0001  pin=intact pwd=intact tel=intact mail=intact user_roles_actifs=[TEACHER@SCH-FICTIFB0001]
+    users inchangés : NON
+== T2 établissement existant au school_code de la démo, CD-2026-0001 (seed : NODE_ENV=development)
+    démarrage [NODE_ENV=development] exit=0
+    comptes créés dans l'établissement fictif : 6 ; rôles : PARENT,PREFET_ETUDES,PROVISEUR,SCHOOL_ADMIN,SECRETARY,TEACHER
+    user_roles actifs dans cet établissement : 6
+    comptes plateforme (school_id NULL) créés : 5
+    pays ajoutés : 50
+############ ARBRE APRES : ef7b6bc767cec39c29a987570e5da065d1787f9f
+== T0 témoins : défaut (aucune variable), SOMAFRIK_SKIP_DEMO_SEED=true, NODE_ENV=production
+    démarrage [] exit=0
+    démarrage [SOMAFRIK_SKIP_DEMO_SEED=true] exit=0
+    démarrage [NODE_ENV=production SOMAFRIK_SKIP_DEMO_SEED=true] exit=0
+    users inchangés : OUI
+== T1 collision user_code avec un autre établissement (seed : NODE_ENV=development SOMAFRIK_DEMO_SEED_AUTHORIZED=true)
+    démarrage [NODE_ENV=development SOMAFRIK_DEMO_SEED_AUTHORIZED=true] exit=0
+    USR-2026-000001    role=TEACHER      ecole=SCH-FICTIFB0001  pin=intact pwd=intact tel=intact mail=intact user_roles_actifs=[TEACHER@SCH-FICTIFB0001]
+    USR-2026-000002    role=TEACHER      ecole=SCH-FICTIFB0001  pin=intact pwd=intact tel=intact mail=intact user_roles_actifs=[TEACHER@SCH-FICTIFB0001]
+    USR-2026-000004    role=TEACHER      ecole=SCH-FICTIFB0001  pin=intact pwd=intact tel=intact mail=intact user_roles_actifs=[TEACHER@SCH-FICTIFB0001]
+    USR-FICTIF-TEMOIN  role=TEACHER      ecole=SCH-FICTIFB0001  pin=intact pwd=intact tel=intact mail=intact user_roles_actifs=[TEACHER@SCH-FICTIFB0001]
+    users inchangés : OUI
+== T2 établissement existant au school_code de la démo, CD-2026-0001 (seed : NODE_ENV=development SOMAFRIK_DEMO_SEED_AUTHORIZED=true)
+    démarrage [NODE_ENV=development SOMAFRIK_DEMO_SEED_AUTHORIZED=true] exit=0
+    comptes créés dans l'établissement fictif : 0 ; rôles : 
+    user_roles actifs dans cet établissement : 0
+    comptes plateforme (school_id NULL) créés : 0
+    pays ajoutés : 0
+résidu : 0
