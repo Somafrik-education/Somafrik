@@ -52,10 +52,11 @@ Avec le profil retenu, `SELECT first_name FROM students` renvoie `permission den
 
 ### 3.1 Avant de commencer
 
-**Prérequis Render, non vérifiés par Claude** (la documentation `render.com` n'était pas joignable depuis la session) :
-- vérifier dans la documentation Render que l'utilisateur par défaut de la base dispose de `CREATEROLE`. À défaut, utiliser la fonctionnalité de gestion des utilisateurs du tableau de bord Render, si elle existe, avec le même profil ;
-- restreindre l'accès externe (Access Control / règles IP entrantes) à l'adresse IP de l'opérateur pendant la fenêtre d'audit uniquement ;
-- utiliser au minimum `sslmode=require`, et `verify-full` si Render fournit le certificat d'autorité.
+**Prérequis Render — vérifiés dans la documentation officielle le 2026-12-10** (voir § 3.5 pour les sources et extraits) :
+- **Créer le rôle uniquement en SQL (`CREATE ROLE`, § 3.3). Ne pas utiliser « + New default credential » du tableau de bord, ni l'endpoint API « Create PostgreSQL User ».** D'après Render, tout utilisateur ajouté par ces voies **devient le nouvel utilisateur par défaut** : les URL de connexion affichées changent, et les variables d'environnement Blueprint qui référencent la chaîne de connexion prennent sa valeur à la prochaine synchronisation. L'application de préproduction pourrait alors se connecter avec le rôle d'audit, ou échouer. Les rôles créés par `CREATE USER`/`CREATE ROLE` ne sont pas gérés par Render, ne remplacent pas l'utilisateur par défaut et n'apparaissent ni dans le tableau de bord ni dans l'API.
+- La documentation Render **ne précise pas** les attributs de l'utilisateur par défaut. Avant toute commande, vérifier `CREATEROLE` avec la requête du § 3.2. Si le résultat est `f` : **STOP**, et retour au CTO. Aucun contournement n'est permis, en particulier pas par le tableau de bord.
+- **Accès réseau.** Les règles IP entrantes (« Networking », `render pg update --ip-allow-list`, ou paramètre API `ipAllowList`) ne s'appliquent **qu'à l'URL externe**. Par défaut, la base est joignable depuis `0.0.0.0/0`. Les services Render de la même région passent toujours par l'URL interne, quelles que soient ces règles. `--ip-allow-list` **remplace** la liste existante : c'est une **modification de configuration de la préproduction**, qui exige un GO CTO distinct. Avant la modification, relever la liste existante pour pouvoir la restaurer à l'identique (§ 6).
+- **TLS.** En connexion externe, Render chiffre toujours le trafic avec des certificats gérés par Render, et rejette `sslmode=disable`. TLS 1.2 minimum. Utiliser `sslmode=require`, ou `verify-full` si la chaîne de certificats se valide avec les autorités de confiance du poste opérateur (`sslrootcert=system`, libpq ≥ 16). Ne jamais descendre sous `require`. En connexion interne, les certificats sont auto-signés : `verify-ca` et `verify-full` ne sont pas supportés, et `sslmode=require` évite le repli en clair.
 
 **Connexion** :
 - se connecter via `~/.pg_service.conf` et `~/.pgpass` (`chmod 600`) ;
@@ -66,6 +67,14 @@ Avec le profil retenu, `SELECT first_name FROM students` renvoie `permission den
 ```bash
 export PGSERVICE=somafrik_preprod_owner        # service local de l'opérateur
 psql -X -v ON_ERROR_STOP=1 -c "SELECT current_database(), current_user, version()"
+```
+
+Attributs de l'utilisateur connecté (lecture seule). La documentation Render ne les précise pas :
+
+```sql
+SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls
+FROM pg_roles WHERE rolname = current_user;
+-- Attendu : rolcreaterole = t. Si f : STOP, retour au CTO (ne pas passer par le tableau de bord, voir § 3.1).
 ```
 
 ### 3.3 Création du rôle
@@ -96,6 +105,26 @@ COMMIT;
 
 - Le mot de passe est généré localement (par exemple `openssl rand -base64 32`) et conservé uniquement dans le gestionnaire de secrets de l'opérateur et dans son `~/.pgpass`.
 - Il n'est **jamais** transmis à Claude, ni dans GitHub ou dans un chat.
+
+### 3.5 Sources Render consultées (documentation officielle, 2026-12-10)
+
+| Page | Point retenu |
+|---|---|
+| `render.com/docs/postgresql-credentials` | Un utilisateur ajouté par le tableau de bord ou l'API devient le nouvel utilisateur **par défaut** (URL de connexion, variables Blueprint à la prochaine synchronisation). Les utilisateurs créés par `CREATE USER` ne sont pas gérés par Render, ne remplacent pas l'utilisateur par défaut et ne sont pas listés. Supprimer l'utilisateur d'origine ne fait que lui retirer `LOGIN`. |
+| `render.com/docs/postgresql-creating-connecting` | URL interne et URL externe. Les règles IP ne s'appliquent qu'à l'URL externe, avec `0.0.0.0/0` par défaut ; `--ip-allow-list` remplace la liste. En externe : TLS obligatoire (certificats gérés par Render, `sslmode=disable` rejeté, TLS ≥ 1.2). En interne : TLS optionnel, auto-signé, sans `verify-ca`/`verify-full`. |
+| `render.com/docs/postgresql-read-replicas` | Une réplique de lecture « n'autorise que les opérations de lecture ». Elle est facturée comme la base primaire. Voir l'alternative ci-dessous. |
+
+**Points que la documentation ne couvre pas**, à vérifier en base par l'opérateur :
+- les attributs de l'utilisateur par défaut (§ 3.2) ;
+- d'éventuelles appartenances ou privilèges accordés automatiquement par Render (§ 4.2 à 4.4) ;
+- les réglages `ALTER ROLE … SET`.
+
+La documentation ne garantit pas l'absence de ces éléments : seules les requêtes du § 4 font foi.
+
+**Alternative à soumettre au CTO (non retenue par défaut).** Une réplique de lecture Render ajoute une barrière physique : la réplique refuse toute écriture, quels que soient les privilèges. En revanche :
+- c'est une création d'infrastructure facturée, qui exige un GO distinct ;
+- le rôle `somafrik_audit_ro` doit tout de même être créé sur la base primaire (il est répliqué) ;
+- les données de la réplique sont asynchrones, donc potentiellement en retard.
 
 ## 4. Vérifications post-création des privilèges **effectifs** (propriétaire, lecture seule)
 
@@ -153,6 +182,12 @@ SELECT coalesce(d.datname, '*') AS db, cfg FROM pg_db_role_setting s LEFT JOIN p
  CROSS JOIN LATERAL unnest(s.setconfig) cfg
  WHERE s.setrole = 'somafrik_audit_ro'::regrole
     OR (s.setrole = 0 AND cfg LIKE ANY (ARRAY['default_transaction_read_only=%', 'session_replication_role=%', 'row_security=%']));
+-- 4.11 Droits par défaut (ALTER DEFAULT PRIVILEGES) : ils s'appliqueraient aux tables créées plus tard par le propriétaire
+--      (par exemple par une migration) et pourraient accorder une écriture différée. Aucune ligne attendue.
+SELECT pg_get_userbyid(d.defaclrole) AS owner, CASE WHEN d.defaclnamespace = 0 THEN '*' ELSE d.defaclnamespace::regnamespace::text END AS schema,
+       d.defaclobjtype AS objtype, CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END AS grantee, a.privilege_type
+  FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+ WHERE a.grantee = 0 OR pg_has_role('somafrik_audit_ro', a.grantee, 'MEMBER');
 ```
 
 **Contrôle de ces requêtes sur PostgreSQL 16 réel** (base jetable, rôle créé selon le § 3.3). Le profil conforme donne 0 partout, avec 4.4 = 26 et 4.9 = 3. Chaque écart injecté est détecté :
@@ -167,6 +202,8 @@ SELECT coalesce(d.datname, '*') AS db, cfg FROM pg_db_role_setting s LEFT JOIN p
 | RLS activée sur `enrollments` | 4.8 = 1 |
 | `ALTER ROLE … SET default_transaction_read_only = on` | 4.9 = 4 |
 | `USAGE` sur les séquences | 4.5 = 2 |
+| `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT INSERT, UPDATE ON TABLES TO PUBLIC` | 4.11 = 2 |
+| `ALTER DEFAULT PRIVILEGES GRANT DELETE ON TABLES` à un rôle dont le rôle RO est membre (NOINHERIT) | 4.11 = 1 |
 
 La révocation du § 6 a ensuite été exécutée : 0 rôle restant.
 
@@ -177,11 +214,12 @@ SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid();
 -- Attendu : ssl = t, version TLSv1.2 ou TLSv1.3. Sinon : déconnexion et STOP.
 ```
 
-**Droits Render**, à confirmer par l'opérateur avant usage (non vérifiable depuis la session Claude) :
-1. l'utilisateur Render par défaut peut-il créer un rôle (`CREATEROLE`), ou existe-t-il une gestion des utilisateurs dans le tableau de bord ?
-2. règles IP entrantes : restreintes à l'adresse IP de l'opérateur pendant la fenêtre d'audit ;
-3. `sslmode=require` au minimum, `verify-full` si une autorité de certification est fournie ;
-4. aucune option Render ne doit accorder automatiquement au nouveau rôle des appartenances supplémentaires. Les requêtes 4.2 et 4.4 le vérifient.
+**Droits Render**, à confirmer par l'opérateur avant usage (documentation vérifiée au § 3.5, valeurs effectives à lire en base) :
+1. `rolcreaterole = t` pour l'utilisateur par défaut (§ 3.2). Sinon STOP. **Jamais** le tableau de bord ni l'API « Create PostgreSQL User », qui changeraient l'utilisateur par défaut.
+2. Règles IP entrantes : modification de la préproduction sous GO CTO distinct. Relever la liste existante, puis restreindre temporairement à l'adresse IP de l'opérateur. Rappel : l'URL interne n'est pas filtrée par ces règles.
+3. `sslmode=require` au minimum ; `verify-full` seulement si la chaîne de certificats se valide (URL externe uniquement) ; contrôle `pg_stat_ssl` ci-dessus.
+4. Aucune appartenance ni aucun privilège supplémentaire hérité d'un mécanisme Render. Les requêtes 4.2 à 4.4 le vérifient : un écart entraîne la révocation (§ 6).
+5. Aucun privilège d'écriture indirect : fonctions `SECURITY DEFINER` exécutables (4.7), droits par défaut (4.11), `CREATE` sur un schéma (4.6), séquences (4.5), `pg_write_all_data`/`pg_signal_backend` (4.2).
 
 ### 4.10 Limites de `default_transaction_read_only`
 
@@ -224,7 +262,7 @@ DROP ROLE somafrik_audit_ro;
 ```
 
 Après révocation :
-- retirer la règle IP entrante temporaire côté Render ;
+- restaurer à l'identique la liste IP relevée avant la fenêtre d'audit (`--ip-allow-list` remplace la liste entière). Il s'agit d'une modification de la préproduction, couverte par le même GO CTO ;
 - supprimer l'entrée `~/.pgpass` de l'opérateur.
 
 ## 7. Ce que la procédure ne fait pas
