@@ -98,6 +98,7 @@ Le script affiche les signaux d'identité, puis s'arrête volontairement (exit 3
 - serveur primaire ou réplique ;
 - nombre d'établissements, date du premier établissement ;
 - **empreinte** : même formule que le gate LOT 0 (#1211) ;
+- **identifiant du cluster** (`cluster_id` = `pg_control_system().system_identifier`) et oid de la base. S'il est illisible (droit `EXECUTE` retiré par l'hébergeur), le script échoue : STOP, retour CTO ;
 - `CREATEROLE` de l'opérateur.
 
 **Vérification par un canal indépendant**, avant toute écriture :
@@ -108,7 +109,10 @@ Le script affiche les signaux d'identité, puis s'arrête volontairement (exit 3
 
 ```bash
 read -r -p "Empreinte confirmée par le CTO dans #1178 : " EXPECTED_FINGERPRINT
+read -r -p "cluster_id affiché par ro_10_identify.sql (même session d'identification) : " EXPECTED_CLUSTER
 ```
+
+`EXPECTED_CLUSTER` n'est pas publié dans #1178 (identifiant technique de l'hébergeur). Il sert à la révocation (§ 6).
 
 Le script refuse (exit 3, rien n'est créé) dans les cas suivants :
 - variable manquante ;
@@ -130,6 +134,7 @@ psql -X -v ON_ERROR_STOP=1 -v expected_db="$EXPECTED_DB" -v expected_host="$EXPE
 - Une seule transaction. En cas d'erreur à mi-parcours (testé avec une table absente), **rien** n'est créé.
 - Le rôle est créé **`NOLOGIN`**. `VALID UNTIL` est calculé par le serveur (J+7) : aucune date à saisir.
 - Le rôle reçoit `CONNECT` et `TEMPORARY` sur la base, `USAGE` sur `public`, et `SELECT` par colonne sur les 26 colonnes clés, ainsi que les 3 timeouts (§ 2).
+- **Marqueur de provenance**, dans la même transaction : `COMMENT ON ROLE somafrik_audit_ro IS 'somafrik:security-tenant-01:ro-audit:v1:cluster=<cluster_id>:db=<base>:dboid=<oid>:fp=<empreinte>'`. Un rôle homonyme sans ce marqueur, ou portant celui d'un autre cluster, n'est jamais traité comme le rôle de cette procédure (§ 6).
 
 ### 3.5 Sources Render consultées (documentation officielle, 2026-12-10)
 
@@ -154,21 +159,23 @@ La documentation ne garantit pas l'absence de ces éléments : seules les requê
 ### 3.7 Porte d'activation (LOGIN)
 
 1. Exécuter les contrôles détaillés du § 4 (`ro_30_checks.sql`).
-2. Exécuter `ro_35_other_databases.sql` **connecté à chaque base** listée par 4.12. Chaque base doit être entièrement à 0.
-3. Ouvrir la porte :
+2. Exécuter `ro_35_other_databases.sql` **connecté à chaque base** listée par 4.12 (`psql -X -v ON_ERROR_STOP=1 -d <base> -f ro_35_other_databases.sql`). Chaque base doit être entièrement à 0 ; le script délivre alors une ligne `RO35_PREUVE <base>=<preuve>`. Sinon `RO35_STOP` (exit 3), aucune preuve. Une base accessible au rôle mais où l'opérateur ne peut pas se connecter ne produit pas de preuve : STOP.
+3. Ouvrir la porte avec **toutes** les preuves, une par base accessible :
 
 ```bash
-read -r -p "Nombre de bases 4.12 examinées avec ro_35 et trouvées à 0 : " OTHER_DBS_REVIEWED
+read -r -p "Lignes RO35_PREUVE, au format base=preuve séparées par des virgules : " OTHER_DBS_PROOFS
 psql -X -v ON_ERROR_STOP=1 -v expected_db="$EXPECTED_DB" -v expected_host="$EXPECTED_HOST" \
-     -v expected_fingerprint="$EXPECTED_FINGERPRINT" -v other_dbs_reviewed="$OTHER_DBS_REVIEWED" \
+     -v expected_fingerprint="$EXPECTED_FINGERPRINT" -v other_dbs_proofs="$OTHER_DBS_PROOFS" \
      -f ro_10_identify.sql -f ro_40_activate.sql
 ```
+
+La preuve est `md5('ro35-v1' | cluster_id | oid de la base | nom de la base | oid du rôle | 'verdict=0')`. La porte la recalcule pour **chaque** base à laquelle le rôle peut se connecter (`CONNECT`, `datallowconn`). Elle refuse donc un simple nombre de bases, une base sans preuve, une preuve d'une autre base, d'un autre cluster ou d'un rôle antérieur (autre oid), et toute base inconnue.
 
 La porte refait l'identification, puis recalcule **tous** les contrôles du § 4 en une requête. Elle n'accorde `LOGIN` que si toutes ces conditions sont réunies :
 - 4.1 (rôle encore `NOLOGIN`, attributs, J+8 au plus), 4.2, 4.3, 4.3 bis, 4.5, 4.6, 4.7, 4.8, 4.11 et **4.12 bis** sont à 0 ;
 - 4.4 ne présente **aucun écart** avec les 26 colonnes accordées ;
 - 4.9 ne contient que les 3 timeouts ;
-- 4.12 est égal à `other_dbs_reviewed`.
+- 4.12 : chaque base accessible a sa preuve exacte (`non prouvées = 0`) et aucune preuve ne désigne une base inconnue (`preuves inconnues = 0`).
 
 Sinon : `RO_ACTIVATION_REFUSED`, le rôle reste `NOLOGIN`, et on révoque (§ 6).
 
@@ -180,26 +187,31 @@ Sinon : `RO_ACTIVATION_REFUSED`, le rôle reste `NOLOGIN`, et on révoque (§ 6)
 - garde loopback ;
 - mot de passe dans un `PGPASSFILE` temporaire.
 
-Résultat : **30 étapes sur 30 conformes à l'attendu**, 0 résidu (sortie de référence : `ro/ro_probe_local.expected.txt`).
+Résultat : **50 étapes sur 50 conformes à l'attendu**, 0 résidu (sortie de référence : `ro/ro_probe_local.expected.txt`, empreinte masquée ; l'identifiant de cluster n'y figure pas). Exécution avec `OTHER_PGPORT` : second cluster local jetable pour le cas « mauvais cluster ».
 
 | Étape | Résultat |
 |---|---|
 | Identification sans variables, mauvais hôte, mauvaise base, mauvaise empreinte | refus (exit 3), rien créé |
-| Mode `identify`, puis empreinte confirmée | arrêt volontaire, puis `RO_IDENTIFY_OK` |
+| Mode `identify`, puis empreinte confirmée | arrêt volontaire, puis `RO_IDENTIFY_OK` ; `cluster_id` lisible par le propriétaire non superuser |
 | Création sans identité dans la session | `RO_IDENTITY_REQUIRED` |
 | Création avec erreur en cours de transaction | refus, **0 rôle** (transaction annulée) |
-| Création nominale | `NOLOGIN`, sans mot de passe ; connexion refusée |
+| Création nominale | `NOLOGIN`, sans mot de passe, **marqueur de provenance** du cluster ; connexion refusée |
 | Création répétée | `RO_ROLE_EXISTS` |
-| Porte sans `other_dbs_reviewed`, ou avec une valeur fausse | refus |
-| Porte avec un écart injecté : `pg_write_all_data`, `SELECT students` à PUBLIC, `UPDATE(name)` à PUBLIC, droits par défaut, `default_transaction_read_only`, fonction `SECURITY DEFINER` | refus ×6, `rolcanlogin` reste `f` |
+| `ro_35`, autre base : table lisible par PUBLIC ; séquence `USAGE` à PUBLIC ; séquence `UPDATE` à PUBLIC ; privilège futur séquences à PUBLIC ; privilège futur tables à PUBLIC ; privilège futur fonctions au rôle | `RO35_STOP` ×6 (exit 3), aucune preuve |
+| `ro_35` sur chaque base accessible, conforme | une preuve par base |
+| Porte : sans `other_dbs_proofs` ; avec un simple nombre (ancien format) ; sans aucune preuve ; une base sans preuve ; preuve forgée ; preuve d'une base attribuée à une autre ; base inconnue ajoutée | refus ×7 |
+| Base accessible au rôle mais pas à l'opérateur | `ro_35` ne peut s'y connecter (exit 2) ; porte refusée |
+| Porte avec un écart injecté : `pg_write_all_data`, `SELECT students` à PUBLIC, `UPDATE(name)` à PUBLIC, droits par défaut, `default_transaction_read_only`, séquence `USAGE` à PUBLIC (base principale), fonction `SECURITY DEFINER` | refus ×7, `rolcanlogin` reste `f` |
 | Porte avec un droit du rôle sur une table d'**une autre base** (invisible depuis la base principale) | refus par **4.12 bis** (`pg_shdepend`) |
-| `ro_35` sur une autre base contenant une table lisible par PUBLIC | détecté (table 1, colonnes 2) |
-| Porte conforme | `LOGIN` accordé ; secret posé **ensuite** |
+| Porte conforme (une preuve par base accessible) | `LOGIN` accordé ; secret posé **ensuite** |
 | Rôle RO : TLS, lecture de `students.first_name`, `INSERT`, `SET ROLE` | `ssl = t`, TLSv1.3 ; puis `permission denied` ×3 |
 | Gate LOT 0 en mode `identify` exécuté par le rôle RO | **même empreinte** que l'étape propriétaire (même base) |
+| Révocation sans `expected_cluster`, ou avec un `expected_cluster` faux | refus, rôle et `LOGIN` inchangés |
 | Révocation avec une session RO active, propriétaire non superuser | session coupée, rôle supprimé, **0 session orpheline** |
 | Révocation répétée | `RO_ABSENT`, exit 0 |
-| Échec partiel : droits résiduels dans une autre base | `DROP ROLE` bloqué en nommant la base, rôle `NOLOGIN` ; révocation dans cette base, puis rôle supprimé |
+| Échec partiel : droits résiduels dans une autre base | `DROP ROLE` bloqué en nommant la base, rôle `NOLOGIN` ; reprise dans cette base avec un `expected_cluster` faux refusée ; reprise correcte : rôle supprimé |
+| Rôle homonyme **sans marqueur**, puis avec le marqueur **d'un autre cluster** | `RO_REVOKE_PROVENANCE` ×2 : rien modifié (`LOGIN`, limite de connexions inchangés) |
+| Second cluster portant un rôle homonyme au marqueur **recopié** du bon cluster | refus (cluster connecté ≠ `expected_cluster`), rôle intact |
 
 ### 3.9 Remise du secret (après la porte d'activation uniquement)
 
@@ -242,7 +254,7 @@ Les fonctions `has_*_privilege` et `pg_has_role` calculent les droits **effectif
 `CONNECT` est accordé à PUBLIC sur chaque base par défaut. Le rôle peut donc se connecter aux autres bases du cluster : `postgres`, `template1`, d'éventuelles bases annexes.
 
 Ses droits **dans** une base ne sont visibles qu'en s'y connectant. Les contrôles se répartissent ainsi :
-- `ro_35_other_databases.sql` compte, dans chaque base, les droits de table, de colonne et de séquence, `CREATE` sur un schéma ou sur la base, les fonctions `SECURITY DEFINER` et les droits par défaut ouverts à PUBLIC ou au rôle ;
+- `ro_35_other_databases.sql` compte, dans chaque base, les droits de table et de colonne, les droits de séquence **`SELECT`, `USAGE` et `UPDATE`** (`nextval` / `setval`), `CREATE` sur un schéma ou sur la base, les fonctions `SECURITY DEFINER`, et les **privilèges futurs** (`ALTER DEFAULT PRIVILEGES`) ouverts à PUBLIC ou au rôle, par type : tables, séquences, fonctions, autres. Ce dernier contrôle est strict, comme 4.11 : toute entrée, y compris `EXECUTE` ou `USAGE` à PUBLIC, est un STOP. Il délivre une preuve par base, exigée par la porte (§ 3.7) ;
 - les droits accordés **nominativement** au rôle, dans n'importe quelle base, sont vus depuis la base principale par 4.12 bis ;
 - seule l'exposition via PUBLIC exige l'examen base par base.
 
@@ -312,10 +324,14 @@ La session Claude Code dans le cloud ne joint que des hôtes HTTPS via un proxy.
 ## 6. Révocation (fin de fenêtre d'audit, échec partiel, ou en cas de doute)
 
 ```bash
-psql -X -v ON_ERROR_STOP=1 -f ro_90_revoke.sql
+psql -X -v ON_ERROR_STOP=1 -v expected_cluster="$EXPECTED_CLUSTER" -f ro_90_revoke.sql
 ```
 
-Révoquer est toujours permis, sans étape d'identité. Le script est idempotent : sans rôle, il affiche `RO_ABSENT`.
+**Garde d'identité et de provenance**, avant toute écriture, à chaque exécution (y compris à la reprise dans une autre base) :
+- `expected_cluster` obligatoire ; le cluster connecté doit être celui-là. Sinon STOP, rien modifié ;
+- si le rôle existe, il doit porter le marqueur de provenance de **ce** cluster (§ 3.4). Sinon `RO_REVOKE_PROVENANCE` : rôle homonyme, rien modifié, retour CTO.
+
+Le script est idempotent : sans rôle, il affiche `RO_ABSENT`. Si `EXPECTED_CLUSTER` a été perdu, le relire avec `ro_10_identify.sql` en mode `identify` (lecture seule) : il est affiché avant l'arrêt volontaire.
 
 Ordre fail-closed, éprouvé avec un propriétaire **non superuser** :
 1. **`NOLOGIN`** : plus aucune nouvelle connexion.
@@ -325,7 +341,7 @@ Ordre fail-closed, éprouvé avec un propriétaire **non superuser** :
    - Le script s'accorde donc les privilèges du rôle (`GRANT … WITH INHERIT TRUE, SET FALSE`, permis par l'ADMIN OPTION du créateur en PostgreSQL 16), puis coupe les sessions avec `pg_terminate_backend(pid, 5000)`.
    - Si une session reste ouverte : STOP, le rôle reste `NOLOGIN`, et on relance.
 3. **Retrait des droits** : tables, séquences, schéma et base. Les droits de niveau base sur les autres bases sont aussi retirés, puis `DROP ROLE`.
-4. **Échec partiel.** Si `DROP ROLE` échoue parce que des droits subsistent sur des objets d'une autre base, l'erreur nomme cette base. Le rôle reste `NOLOGIN` et sans session. On exécute alors `ro_90_revoke.sql` connecté à cette base : il y retire les droits et supprime le rôle.
+4. **Échec partiel.** Si `DROP ROLE` échoue parce que des droits subsistent sur des objets d'une autre base, l'erreur nomme cette base. Le rôle reste `NOLOGIN` et sans session. On exécute alors `ro_90_revoke.sql` connecté à cette base, **avec le même `expected_cluster`** : la garde de cluster et de provenance s'y applique à nouveau ; il y retire les droits et supprime le rôle.
 
 Après révocation :
 - restaurer à l'identique la liste IP relevée avant la fenêtre d'audit (`--ip-allow-list` remplace la liste entière). Il s'agit d'une modification de la préproduction, couverte par le même GO CTO ;

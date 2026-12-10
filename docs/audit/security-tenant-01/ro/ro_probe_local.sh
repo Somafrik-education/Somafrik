@@ -2,7 +2,10 @@
 # SECURITY-TENANT-01 / rôle RO — exécution intégrale de la procédure sur PostgreSQL 16 LOCAL jetable.
 # Propriétaire simulé NON superuser avec CREATEROLE (profil probable de l'utilisateur Render par défaut).
 # Données fictives. Aucun accès distant. Usage (racine du dépôt, dépendances backend installées) :
-#   PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=… bash docs/audit/security-tenant-01/ro/ro_probe_local.sh
+#   PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=… [OTHER_PGPORT=<port d'un 2e cluster local jetable>] \
+#     bash docs/audit/security-tenant-01/ro/ro_probe_local.sh
+# OTHER_PGPORT (facultatif) : second cluster local, même superuser, pour la révocation sur un MAUVAIS cluster portant
+# un rôle homonyme (marqueur recopié). Sans lui, ce cas est rejoué par un expected_cluster faux sur le même cluster.
 set -uo pipefail
 case "${PGHOST:-}" in 127.0.0.1|localhost|::1) ;; *) echo "REFUS : PGHOST doit être loopback"; exit 2 ;; esac
 export PGPORT="${PGPORT:-5432}"
@@ -10,6 +13,7 @@ ROOT=$(git rev-parse --show-toplevel) || exit 2; cd "$ROOT"; RO=docs/audit/secur
 D=somafrik_ro_probe; DO=somafrik_ro_probe_other; OWN=somafrik_ro_probe_owner; OWNPW="probe-owner-$$-$RANDOM"; ROPW="probe-ro-$$-$RANDOM"
 SU="psql -X -q -v ON_ERROR_STOP=1 -d postgres"
 cleanup() { $SU -c "DROP DATABASE IF EXISTS $D WITH (FORCE)" 2>/dev/null; $SU -c "DROP DATABASE IF EXISTS $DO WITH (FORCE)" 2>/dev/null
+  $SU -c "DROP DATABASE IF EXISTS somafrik_ro_probe_closed WITH (FORCE)" 2>/dev/null
   $SU -c "DROP ROLE IF EXISTS somafrik_audit_ro" 2>/dev/null; $SU -c "DROP ROLE IF EXISTS $OWN" 2>/dev/null; }
 cleanup
 $SU -c "CREATE ROLE $OWN LOGIN CREATEROLE NOSUPERUSER PASSWORD '$OWNPW'"
@@ -37,6 +41,8 @@ echo "== 1. Identification formelle"
 step "identify sans variables"                                   3 own $D -f $RO/ro_10_identify.sql
 step "identify (étape 1)"                                        3 own $D "${ID[@]}" -v expected_fingerprint=identify -f $RO/ro_10_identify.sql
 FP=$(echo "$LAST" | sed -n 's/^IDENTITÉ : fingerprint= *//p')
+CL=$(echo "$LAST" | sed -n 's/^IDENTITÉ : cluster_id= *\([0-9]*\).*/\1/p')
+echo "    cluster_id lu par le propriétaire non superuser : $([ -n "$CL" ] && echo OUI || echo NON)"
 step "mauvais hôte"                                              3 own $D -v expected_db=$D -v expected_host=db.autre.invalid -v expected_fingerprint=$FP -f $RO/ro_10_identify.sql
 step "mauvaise base"                                             3 own $D -v expected_db=somafrik_production -v expected_host=$PGHOST -v expected_fingerprint=$FP -f $RO/ro_10_identify.sql
 step "mauvaise empreinte"                                        3 own $D "${ID[@]}" -v expected_fingerprint=00000000000000000000000000000000 -f $RO/ro_10_identify.sql
@@ -50,7 +56,7 @@ step "création avec échec en cours de transaction (table absente)" 3 own $D "$
 echo "    rôle après échec partiel : $(rolecount) (0 attendu : transaction annulée)"
 own $D -qc "ALTER TABLE public.enrollments_probe_tmp RENAME TO enrollments" >/dev/null
 step "création nominale"                                         0 own $D "${IDOK[@]}" -f $RO/ro_20_create.sql
-echo "    rolcanlogin=$(canlogin) (f attendu)"
+echo "    rolcanlogin=$(canlogin) (f attendu) ; marqueur de provenance du cluster : $($SU -Atc "SELECT shobj_description('somafrik_audit_ro'::regrole, 'pg_authid') LIKE 'somafrik:security-tenant-01:ro-audit:v1:cluster=$CL:db=$D:%'")"
 step "création répétée (rôle existant)"                          3 own $D "${IDOK[@]}" -f $RO/ro_20_create.sql
 step "connexion du rôle avant activation (NOLOGIN, aucun secret)"   2 ro -c "SELECT 1"
 
@@ -58,25 +64,57 @@ echo "== 3. Contrôles et autres bases"
 own $D -f $RO/ro_30_checks.sql > /tmp/ro_probe_checks.$$; echo "    ro_30_checks.sql : exit=$? ; lignes 4.4 (écarts)=$(awk '/-- 4.4/{f=1;next}/-- 4.5/{f=0}f' /tmp/ro_probe_checks.$$ | grep -cE '^\s*[+-] ')"
 N=$($SU -Atc "SELECT count(*) FROM pg_database WHERE datname <> '$D' AND datallowconn AND has_database_privilege('somafrik_audit_ro', oid, 'CONNECT')")
 echo "    4.12 : $N base(s) accessibles par CONNECT (PUBLIC) : $($SU -Atc "SELECT string_agg(datname, ', ' ORDER BY datname) FROM pg_database WHERE datname <> '$D' AND datallowconn AND has_database_privilege('somafrik_audit_ro', oid, 'CONNECT')")"
-own $DO -qc "CREATE TABLE public.donnee_fictive (id int, secret text); GRANT SELECT ON public.donnee_fictive TO PUBLIC" >/dev/null
-echo "    ro_35 sur $DO, table lisible par PUBLIC : $(own $DO -At -F' ' -f $RO/ro_35_other_databases.sql | tail -1)"
+r35() { own "$1" -At -f $RO/ro_35_other_databases.sql; }
+r35step() { local label=$1 expect=$2 db=$3; local out rc; out=$(r35 "$db"); rc=$?
+  printf '%-72s exit=%s %s %s\n' "ro_35 $db : $label" "$rc" "$([ "$rc" = "$expect" ] && echo "[attendu $expect]" || echo "[INATTENDU, attendu $expect]")" \
+    "$(echo "$out" | grep -oE 'RO35_STOP|RO35_PREUVE [^=]*=' | head -1) $(echo "$out" | grep -oE '(droits_table|droits_sequence|defaut_sequences|defaut_fonctions|defaut_tables)=[1-9][0-9]*' | paste -sd' ')"; }
+own $DO -qc "CREATE TABLE public.donnee_fictive (id int, secret text); CREATE SEQUENCE public.seq_fictive" >/dev/null
+own $DO -qc "GRANT SELECT ON public.donnee_fictive TO PUBLIC" >/dev/null;  r35step "table lisible par PUBLIC"            3 $DO
 own $DO -qc "REVOKE SELECT ON public.donnee_fictive FROM PUBLIC" >/dev/null
+own $DO -qc "GRANT USAGE ON SEQUENCE public.seq_fictive TO PUBLIC" >/dev/null; r35step "séquence USAGE à PUBLIC"      3 $DO
+own $DO -qc "REVOKE USAGE ON SEQUENCE public.seq_fictive FROM PUBLIC; GRANT UPDATE ON SEQUENCE public.seq_fictive TO PUBLIC" >/dev/null
+r35step "séquence UPDATE à PUBLIC (nextval/setval)"   3 $DO
+own $DO -qc "REVOKE UPDATE ON SEQUENCE public.seq_fictive FROM PUBLIC" >/dev/null
+own $DO -qc "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, UPDATE ON SEQUENCES TO PUBLIC" >/dev/null
+r35step "privilège futur : séquences à PUBLIC"        3 $DO
+own $DO -qc "ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE USAGE, UPDATE ON SEQUENCES FROM PUBLIC" >/dev/null
+own $DO -qc "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO PUBLIC" >/dev/null
+r35step "privilège futur : tables à PUBLIC"           3 $DO
+own $DO -qc "ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE SELECT ON TABLES FROM PUBLIC" >/dev/null
+own $DO -qc "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO somafrik_audit_ro" >/dev/null
+r35step "privilège futur : fonctions au rôle"         3 $DO
+own $DO -qc "ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM somafrik_audit_ro" >/dev/null
+echo "    privilèges futurs résiduels sur $DO : $(own $DO -Atc "SELECT count(*) FROM pg_default_acl") (0 attendu)"
+PROOFS=""
 for db in $($SU -Atc "SELECT datname FROM pg_database WHERE datname <> '$D' AND datallowconn AND has_database_privilege('somafrik_audit_ro', oid, 'CONNECT') ORDER BY 1"); do
-  echo "    ro_35 sur $db : $(own $db -At -F' ' -f $RO/ro_35_other_databases.sql | tail -1)"; done
+  out=$(r35 "$db"); p=$(echo "$out" | sed -n 's/^RO35_PREUVE *\([^ =]*\) *= *\([0-9a-f]*\)$/\1=\2/p')
+  echo "    ro_35 sur $db : exit=$? preuve=$([ -n "$p" ] && echo obtenue || echo ABSENTE)"; PROOFS="${PROOFS:+$PROOFS,}$p"; done
+echo "    preuves : $(echo "$PROOFS" | tr ',' '\n' | grep -c =) pour $N base(s) accessibles"
 
 echo "== 4. Porte d'activation"
-step "activation sans other_dbs_reviewed"                        3 own $D "${IDOK[@]}" -f $RO/ro_40_activate.sql
-step "activation avec other_dbs_reviewed faux"                   3 own $D "${IDOK[@]}" -v other_dbs_reviewed=0 -f $RO/ro_40_activate.sql
+step "activation sans other_dbs_proofs"                          3 own $D "${IDOK[@]}" -f $RO/ro_40_activate.sql
+step "activation avec un simple nombre de bases (ancien format)" 3 own $D "${IDOK[@]}" -v other_dbs_proofs=$N -f $RO/ro_40_activate.sql
+step "activation sans aucune preuve (bases non vérifiées)"       3 own $D "${IDOK[@]}" -v other_dbs_proofs= -f $RO/ro_40_activate.sql
+FIRST=${PROOFS%%,*}; REST=${PROOFS#*,}; [ "$REST" = "$PROOFS" ] && REST=""
+step "activation, une base accessible sans preuve"               3 own $D "${IDOK[@]}" -v other_dbs_proofs="$REST" -f $RO/ro_40_activate.sql
+step "activation, preuve forgée (verdict non vérifié)"           3 own $D "${IDOK[@]}" -v other_dbs_proofs="${FIRST%%=*}=$(printf '0%.0s' {1..32})${REST:+,$REST}" -f $RO/ro_40_activate.sql
+step "activation, preuve d'une base attribuée à une autre"       3 own $D "${IDOK[@]}" -v other_dbs_proofs="$(echo "$PROOFS" | awk -F, -v OFS=, '{ if (NF>1) { split($1,a,"="); split($2,b,"="); $1=a[1]"="b[2]; $2=b[1]"="a[2] } else { $1="base_inconnue="substr($1,index($1,"=")+1) } print }')" -f $RO/ro_40_activate.sql
+step "activation, base inconnue ajoutée"                         3 own $D "${IDOK[@]}" -v other_dbs_proofs="$PROOFS,base_fantome=$(printf 'f%.0s' {1..32})" -f $RO/ro_40_activate.sql
+$SU -qc "CREATE DATABASE somafrik_ro_probe_closed" >/dev/null; $SU -d somafrik_ro_probe_closed -qc "REVOKE CONNECT ON DATABASE somafrik_ro_probe_closed FROM PUBLIC; GRANT CONNECT ON DATABASE somafrik_ro_probe_closed TO somafrik_audit_ro" >/dev/null
+r35step "base accessible au rôle mais pas à l'opérateur"  2 somafrik_ro_probe_closed
+step "activation, base accessible non vérifiable"                3 own $D "${IDOK[@]}" -v other_dbs_proofs="$PROOFS" -f $RO/ro_40_activate.sql
+$SU -qc "DROP DATABASE somafrik_ro_probe_closed" >/dev/null
 inject() { local label=$1 on=$2 off=$3; $SU -d $D -qc "$on" >/dev/null 2>&1 || psql -X -q -d $D -c "$on"
-  step "écart injecté : $label" 3 own $D "${IDOK[@]}" -v other_dbs_reviewed=$N -f $RO/ro_40_activate.sql
+  step "écart injecté : $label" 3 own $D "${IDOK[@]}" -v other_dbs_proofs="$PROOFS" -f $RO/ro_40_activate.sql
   echo "    rolcanlogin=$(canlogin)"; psql -X -q -d $D -c "$off" >/dev/null; }
 inject "appartenance pg_write_all_data"  "GRANT pg_write_all_data TO somafrik_audit_ro"                    "REVOKE pg_write_all_data FROM somafrik_audit_ro"
 inject "SELECT students à PUBLIC"        "GRANT SELECT ON public.students TO PUBLIC"                        "REVOKE SELECT ON public.students FROM PUBLIC"
 inject "UPDATE(name) classes à PUBLIC"   "GRANT UPDATE (name) ON public.classes TO PUBLIC"                  "REVOKE UPDATE (name) ON public.classes FROM PUBLIC"
 inject "droits par défaut INSERT PUBLIC" "ALTER DEFAULT PRIVILEGES FOR ROLE $OWN IN SCHEMA public GRANT INSERT ON TABLES TO PUBLIC" "ALTER DEFAULT PRIVILEGES FOR ROLE $OWN IN SCHEMA public REVOKE INSERT ON TABLES FROM PUBLIC"
 inject "réglage default_transaction_read_only" "ALTER ROLE somafrik_audit_ro SET default_transaction_read_only = on" "ALTER ROLE somafrik_audit_ro RESET default_transaction_read_only"
+inject "séquence USAGE à PUBLIC (base principale)" "CREATE SEQUENCE public.ro_probe_seq; GRANT USAGE ON SEQUENCE public.ro_probe_seq TO PUBLIC" "DROP SEQUENCE public.ro_probe_seq"
 inject "fonction SECURITY DEFINER"       "CREATE FUNCTION public.ro_probe_definer() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'" "DROP FUNCTION public.ro_probe_definer()"
-step "activation conforme"                                       0 own $D "${IDOK[@]}" -v other_dbs_reviewed=$N -f $RO/ro_40_activate.sql
+step "activation conforme (une preuve par base accessible)"     0 own $D "${IDOK[@]}" -v other_dbs_proofs="$PROOFS" -f $RO/ro_40_activate.sql
 echo "    rolcanlogin=$(canlogin) (t attendu)"
 own $D -qc "ALTER ROLE somafrik_audit_ro PASSWORD '$ROPW'" >/dev/null   # remise du secret APRÈS la porte (sonde : en réel, \password interactif)
 
@@ -95,17 +133,40 @@ fi
 echo "== 6. Révocation"
 ( env -u PGPASSWORD psql -X -h "$PGHOST" -p "$PGPORT" -U somafrik_audit_ro -d "$D" -c "SELECT pg_sleep(60)" >/dev/null 2>&1 & ); sleep 2
 echo "    session RO ouverte : $($SU -Atc "SELECT count(*) FROM pg_stat_activity WHERE usename='somafrik_audit_ro'")"
-step "révocation, session active, propriétaire non superuser"    0 own $D -f $RO/ro_90_revoke.sql
+step "révocation sans expected_cluster"                          3 own $D -f $RO/ro_90_revoke.sql
+step "révocation, expected_cluster faux (mauvais cluster)"       3 own $D -v expected_cluster=1234567890 -f $RO/ro_90_revoke.sql
+echo "    rôle=$(rolecount) rolcanlogin=$(canlogin) (inchangés attendus : 1, t)"
+REV=(-v expected_cluster=$CL -f $RO/ro_90_revoke.sql)
+step "révocation, session active, propriétaire non superuser"    0 own $D "${REV[@]}"
 echo "    rôle=$(rolecount) ; sessions orphelines (pg_sleep(60))=$($SU -Atc "SELECT count(*) FROM pg_stat_activity WHERE query LIKE 'SELECT pg_sleep(60)%'")"
-step "révocation répétée (rôle absent)"                          0 own $D -f $RO/ro_90_revoke.sql
+step "révocation répétée (rôle absent)"                          0 own $D "${REV[@]}"
 echo "-- échec partiel : rôle créé, activation refusée, droits résiduels dans une autre base"
 step "re-création nominale"                                      0 own $D "${IDOK[@]}" -f $RO/ro_20_create.sql
 own $DO -qc "GRANT CONNECT ON DATABASE $DO TO somafrik_audit_ro; GRANT SELECT ON public.donnee_fictive TO somafrik_audit_ro" >/dev/null
-step "activation (refusée : droit résiduel dans une autre base, 4.12 bis)"            3 own $D "${IDOK[@]}" -v other_dbs_reviewed=$N -f $RO/ro_40_activate.sql
-step "révocation dans la base principale (DROP bloqué attendu)"  3 own $D -f $RO/ro_90_revoke.sql
+step "activation (refusée : droit résiduel dans une autre base, 4.12 bis)"            3 own $D "${IDOK[@]}" -v other_dbs_proofs="$PROOFS" -f $RO/ro_40_activate.sql
+step "révocation dans la base principale (DROP bloqué attendu)"  3 own $D "${REV[@]}"
 echo "    $(echo "$LAST" | grep -E 'DETAIL|privileges for' | head -1 | cut -c1-120) ; rolcanlogin=$(canlogin)"
-step "révocation dans l'autre base"                              0 own $DO -f $RO/ro_90_revoke.sql
+step "reprise dans l'autre base, expected_cluster faux"          3 own $DO -v expected_cluster=1234567890 -f $RO/ro_90_revoke.sql
+step "reprise dans l'autre base (même cluster, marqueur vérifié)" 0 own $DO "${REV[@]}"
 echo "    rôle=$(rolecount) (0 attendu)"
+echo "-- rôle homonyme (sans marqueur, ou marqueur d'un autre cluster) : jamais touché"
+$SU -qc "CREATE ROLE somafrik_audit_ro LOGIN CONNECTION LIMIT 5" >/dev/null; $SU -qc "GRANT somafrik_audit_ro TO $OWN" >/dev/null
+step "révocation d'un rôle homonyme sans marqueur"               3 own $D "${REV[@]}"
+echo "    rôle=$(rolecount) rolcanlogin=$(canlogin) connlimit=$($SU -Atc "SELECT rolconnlimit FROM pg_roles WHERE rolname='somafrik_audit_ro'") (inchangés attendus : 1, t, 5)"
+$SU -qc "COMMENT ON ROLE somafrik_audit_ro IS 'somafrik:security-tenant-01:ro-audit:v1:cluster=1234567890:db=$D:dboid=1:fp=x'" >/dev/null
+step "révocation, marqueur d'un autre cluster"                   3 own $D "${REV[@]}"
+echo "    rôle=$(rolecount) rolcanlogin=$(canlogin) (inchangés attendus : 1, t)"
+$SU -qc "DROP ROLE somafrik_audit_ro" >/dev/null
+if [ -n "${OTHER_PGPORT:-}" ]; then
+  echo "-- second cluster local (port distinct) portant un rôle homonyme au marqueur recopié du premier cluster"
+  SU2="psql -X -q -v ON_ERROR_STOP=1 -p $OTHER_PGPORT -d postgres"
+  $SU2 -c "DROP ROLE IF EXISTS somafrik_audit_ro" >/dev/null 2>&1
+  $SU2 -c "CREATE ROLE somafrik_audit_ro LOGIN" -c "COMMENT ON ROLE somafrik_audit_ro IS 'somafrik:security-tenant-01:ro-audit:v1:cluster=$CL:db=$D:dboid=1:fp=x'" >/dev/null
+  other() { psql -X -p "$OTHER_PGPORT" -d postgres -v ON_ERROR_STOP=1 "$@" 2>&1; }
+  step "révocation sur le mauvais cluster (expected_cluster du bon)" 3 other "${REV[@]}"
+  echo "    rôle sur le second cluster=$($SU2 -Atc "SELECT count(*)||' login='||bool_and(rolcanlogin) FROM pg_roles WHERE rolname='somafrik_audit_ro'") (1 login=t attendu)"
+  $SU2 -c "DROP ROLE somafrik_audit_ro" >/dev/null
+fi
 
 rm -f "$PGPASSFILE" /tmp/ro_probe_checks.$$ /tmp/ro_probe_lot0.$$.sql; cleanup
 echo "résidus : bases=$($SU -Atc "SELECT count(*) FROM pg_database WHERE datname IN ('$D','$DO')") rôles=$($SU -Atc "SELECT count(*) FROM pg_roles WHERE rolname IN ('somafrik_audit_ro','$OWN')")"

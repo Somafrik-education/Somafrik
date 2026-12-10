@@ -1,15 +1,17 @@
 -- SECURITY-TENANT-01 / rôle RO — étape 4 : porte d'activation. LOGIN n'est accordé que si TOUS les contrôles passent.
 -- Usage : psql -X -v ON_ERROR_STOP=1 -v expected_db="$EXPECTED_DB" -v expected_host="$EXPECTED_HOST" \
---              -v expected_fingerprint="$EXPECTED_FINGERPRINT" -v other_dbs_reviewed="$OTHER_DBS_REVIEWED" \
+--              -v expected_fingerprint="$EXPECTED_FINGERPRINT" -v other_dbs_proofs="$OTHER_DBS_PROOFS" \
 --              -f ro_10_identify.sql -f ro_40_activate.sql
--- other_dbs_reviewed : nombre de bases listées par 4.12, chacune examinée avec ro_35_other_databases.sql
--- et trouvée entièrement à 0. Une valeur différente du nombre réel refuse l'activation.
+-- other_dbs_proofs : liste « base=preuve,base=preuve » des lignes RO35_PREUVE de ro_35_other_databases.sql, une par
+-- autre base à laquelle le rôle peut se connecter (vide si aucune). La porte recalcule, pour CHAQUE base accessible,
+-- la preuve attendue (cluster, oid et nom de la base, oid du rôle, verdict tout à 0) : base non vérifiée, preuve
+-- d'une autre base / d'un autre cluster / d'un rôle antérieur, ou base inconnue ⇒ activation refusée (STOP).
 \set ON_ERROR_STOP on
 \set QUIET on
 \ir ro_00_require_identity.sql
-\if :{?other_dbs_reviewed}
+\if :{?other_dbs_proofs}
 \else
-  DO $e$ BEGIN RAISE EXCEPTION 'RO_ACTIVATE : -v other_dbs_reviewed=<nombre de bases 4.12 examinées> obligatoire.'; END $e$;
+  DO $e$ BEGIN RAISE EXCEPTION 'RO_ACTIVATE : -v other_dbs_proofs="base=preuve,…" obligatoire (vide si aucune autre base accessible).'; END $e$;
 \endif
 SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'somafrik_audit_ro') AS role_exists \gset
 \if :role_exists
@@ -69,11 +71,33 @@ SELECT
     WHERE s.refclassid = 'pg_authid'::regclass AND s.refobjid = 'somafrik_audit_ro'::regrole
       AND ((s.dbid NOT IN (0, (SELECT oid FROM pg_database WHERE datname = current_database())))
            OR (s.dbid = 0 AND s.classid = 'pg_database'::regclass
-               AND s.objid <> (SELECT oid FROM pg_database WHERE datname = current_database())))) AS g412b
+               AND s.objid <> (SELECT oid FROM pg_database WHERE datname = current_database())))) AS g412b,
+  (WITH provided AS (
+     SELECT split_part(item, '=', 1) AS datname, split_part(item, '=', 2) AS proof
+       FROM unnest(string_to_array(NULLIF(btrim(:'other_dbs_proofs'), ''), ',')) AS item),
+   expected AS (
+     SELECT d.datname::text AS datname,
+            md5(concat_ws('|', 'ro35-v1', (SELECT system_identifier FROM pg_control_system()), d.oid, d.datname,
+                          'somafrik_audit_ro'::regrole::oid, 'verdict=0')) AS proof
+       FROM pg_database d
+      WHERE d.datname <> current_database() AND d.datallowconn
+        AND has_database_privilege('somafrik_audit_ro', d.oid, 'CONNECT'))
+   SELECT count(*) FROM expected e WHERE NOT EXISTS (SELECT 1 FROM provided p WHERE p.datname = e.datname AND p.proof = e.proof)) AS g412_missing,
+  (WITH provided AS (
+     SELECT split_part(item, '=', 1) AS datname, split_part(item, '=', 2) AS proof
+       FROM unnest(string_to_array(NULLIF(btrim(:'other_dbs_proofs'), ''), ',')) AS item),
+   expected AS (
+     SELECT d.datname::text AS datname,
+            md5(concat_ws('|', 'ro35-v1', (SELECT system_identifier FROM pg_control_system()), d.oid, d.datname,
+                          'somafrik_audit_ro'::regrole::oid, 'verdict=0')) AS proof
+       FROM pg_database d
+      WHERE d.datname <> current_database() AND d.datallowconn
+        AND has_database_privilege('somafrik_audit_ro', d.oid, 'CONNECT'))
+   SELECT count(*) FROM provided p WHERE NOT EXISTS (SELECT 1 FROM expected e WHERE e.datname = p.datname AND e.proof = p.proof)) AS g412_unknown
 \gset
-\echo 'PORTE : 4.1=' :g41 ' 4.2=' :g42 ' 4.3=' :g43 ' 4.3bis=' :g43b ' 4.4(écarts)=' :g44 ' 4.5=' :g45 ' 4.6=' :g46 ' 4.7=' :g47 ' 4.8=' :g48 ' 4.9(écarts)=' :g49 ' timeouts=' :g49_timeouts ' 4.11=' :g411 ' 4.12=' :g412 ' (examinées : ' :other_dbs_reviewed ') 4.12bis=' :g412b
+\echo 'PORTE : 4.1=' :g41 ' 4.2=' :g42 ' 4.3=' :g43 ' 4.3bis=' :g43b ' 4.4(écarts)=' :g44 ' 4.5=' :g45 ' 4.6=' :g46 ' 4.7=' :g47 ' 4.8=' :g48 ' 4.9(écarts)=' :g49 ' timeouts=' :g49_timeouts ' 4.11=' :g411 ' 4.12=' :g412 ' (non prouvées : ' :g412_missing ', preuves inconnues : ' :g412_unknown ') 4.12bis=' :g412b
 SELECT (:g41 = 0 AND :g42 = 0 AND :g43 = 0 AND :g43b = 0 AND :g44 = 0 AND :g45 = 0 AND :g46 = 0 AND :g47 = 0 AND :g48 = 0
-        AND :g49 = 0 AND :g49_timeouts = 3 AND :g411 = 0 AND :g412 = :'other_dbs_reviewed'::int AND :g412b = 0) AS gate_ok \gset
+        AND :g49 = 0 AND :g49_timeouts = 3 AND :g411 = 0 AND :g412_missing = 0 AND :g412_unknown = 0 AND :g412b = 0) AS gate_ok \gset
 \if :gate_ok
   ALTER ROLE somafrik_audit_ro LOGIN;
   \echo 'RO_ACTIVATED : LOGIN accordé, aucun mot de passe encore posé. Étape suivante : \\password somafrik_audit_ro (interactif), puis contrôle TLS à la première connexion.'

@@ -7,11 +7,35 @@
 --      rôle : il se les accorde (ADMIN OPTION du créateur, PostgreSQL 16) via GRANT … WITH INHERIT TRUE, SET FALSE ;
 --   3. retrait des droits de cette base, puis DROP ROLE. Si DROP ROLE échoue (droits dans une autre base),
 --      le rôle reste NOLOGIN et sans session : exécuter ce fichier dans la base indiquée par l'erreur, puis le relancer ici.
--- Usage : psql -X -v ON_ERROR_STOP=1 -f ro_90_revoke.sql   (aucune identité requise : révoquer est toujours permis)
+-- Garde d'identité et de provenance (avant toute écriture, y compris à la reprise dans une autre base) :
+--   - -v expected_cluster=<cluster_id affiché par ro_10_identify.sql> obligatoire ; le cluster connecté doit être
+--     celui-là (pg_control_system().system_identifier) ;
+--   - le rôle somafrik_audit_ro doit porter le marqueur de provenance posé par ro_20_create.sql pour CE cluster ;
+--     un rôle homonyme sans ce marqueur (autre procédure, autre cluster) n'est jamais touché : STOP.
+-- Usage : psql -X -v ON_ERROR_STOP=1 -v expected_cluster="$EXPECTED_CLUSTER" -f ro_90_revoke.sql
+--   (dans la base d'origine, puis, en cas d'échec partiel, dans la base indiquée par l'erreur : même commande).
 \set ON_ERROR_STOP on
 \set QUIET on
+\if :{?expected_cluster}
+\else
+  DO $e$ BEGIN RAISE EXCEPTION 'RO_REVOKE : -v expected_cluster=<cluster_id de ro_10_identify.sql> obligatoire. Rien modifié. STOP.'; END $e$;
+\endif
+SELECT (SELECT system_identifier::text FROM pg_control_system()) AS cluster_now \gset
+SELECT (:'cluster_now' = :'expected_cluster') AS cluster_ok \gset
+\if :cluster_ok
+\else
+  DO $e$ BEGIN RAISE EXCEPTION 'RO_REVOKE : cluster connecté différent de expected_cluster (mauvais serveur). Rien modifié. STOP.'; END $e$;
+\endif
 SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'somafrik_audit_ro') AS role_exists,
        current_database() AS db, current_user AS me \gset
+\if :role_exists
+  SELECT coalesce(shobj_description('somafrik_audit_ro'::regrole::oid, 'pg_authid'), '') LIKE
+           'somafrik:security-tenant-01:ro-audit:v1:cluster=' || :'expected_cluster' || ':db=%' AS provenance_ok \gset
+  \if :provenance_ok
+  \else
+    DO $e$ BEGIN RAISE EXCEPTION 'RO_REVOKE_PROVENANCE : le rôle somafrik_audit_ro de ce cluster ne porte pas le marqueur de cette procédure (rôle homonyme). Rien modifié. STOP, retour CTO.'; END $e$;
+  \endif
+\endif
 \if :role_exists
   ALTER ROLE somafrik_audit_ro NOLOGIN;
   SELECT pg_has_role(current_user, 'somafrik_audit_ro', 'USAGE') AS has_role_privs \gset

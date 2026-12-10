@@ -62,7 +62,7 @@ SELECT pg_get_userbyid(d.defaclrole) AS owner, CASE WHEN d.defaclnamespace = 0 T
        d.defaclobjtype AS objtype, CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END AS grantee, a.privilege_type
   FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) a
  WHERE a.grantee = 0 OR pg_has_role('somafrik_audit_ro', a.grantee, 'MEMBER');
-\echo '-- 4.12 Autres bases du cluster où le rôle peut se connecter (CONNECT est accordé à PUBLIC par défaut) : à examiner avec ro_35_other_databases.sql'
+\echo '-- 4.12 Autres bases du cluster où le rôle peut se connecter (CONNECT est accordé à PUBLIC par défaut) : ro_35_other_databases.sql dans CHACUNE, une preuve RO35_PREUVE par base exigée par ro_40'
 SELECT datname FROM pg_database
  WHERE datname <> current_database() AND datallowconn AND has_database_privilege('somafrik_audit_ro', oid, 'CONNECT') ORDER BY 1;
 \echo '-- 4.12 bis Droits accordés AU RÔLE dans d''autres bases (pg_shdepend couvre tout le cluster) : aucune ligne attendue'

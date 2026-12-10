@@ -1,6 +1,7 @@
 == 1. Identification formelle
 identify sans variables                                                  exit=3 [attendu 3] RO_IDENTIFY : -v expected_db=<nom de base> obligatoire
 identify (étape 1)                                                      exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY : étape 1 terminée, rien créé
+    cluster_id lu par le propriétaire non superuser : OUI
 mauvais hôte                                                            exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY : hôte connecté différent de expected_host (mauvais endpoint ou URL interne/externe)
 mauvaise base                                                            exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY : base connectée différente de expected_db
 mauvaise empreinte                                                       exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY : empreinte différente de expected_fingerprint (mauvaise base, ou données modifiées depuis l'étape 1)
@@ -10,19 +11,33 @@ création sans identité dans la session                                 exit=3 
 création avec échec en cours de transaction (table absente)            exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
     rôle après échec partiel : 0 (0 attendu : transaction annulée)
 création nominale                                                       exit=0 [attendu 0] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
-    rolcanlogin=false (f attendu)
+    rolcanlogin=false (f attendu) ; marqueur de provenance du cluster : t
 création répétée (rôle existant)                                    exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
 connexion du rôle avant activation (NOLOGIN, aucun secret)              exit=2 [attendu 2] 
 == 3. Contrôles et autres bases
     ro_30_checks.sql : exit=0 ; lignes 4.4 (écarts)=0
     4.12 : 3 base(s) accessibles par CONNECT (PUBLIC) : postgres, somafrik_ro_probe_other, template1
-    ro_35 sur somafrik_ro_probe_other, table lisible par PUBLIC : somafrik_ro_probe_other 1 2 0 0 0 0
-    ro_35 sur postgres : postgres 0 0 0 0 0 0
-    ro_35 sur somafrik_ro_probe_other : somafrik_ro_probe_other 0 0 0 0 0 0
-    ro_35 sur template1 : template1 0 0 0 0 0 0
+ro_35 somafrik_ro_probe_other : table lisible par PUBLIC                 exit=3 [attendu 3] RO35_STOP 
+ro_35 somafrik_ro_probe_other : séquence USAGE à PUBLIC                exit=3 [attendu 3] RO35_STOP 
+ro_35 somafrik_ro_probe_other : séquence UPDATE à PUBLIC (nextval/setval) exit=3 [attendu 3] RO35_STOP 
+ro_35 somafrik_ro_probe_other : privilège futur : séquences à PUBLIC  exit=3 [attendu 3] RO35_STOP 
+ro_35 somafrik_ro_probe_other : privilège futur : tables à PUBLIC      exit=3 [attendu 3] RO35_STOP 
+ro_35 somafrik_ro_probe_other : privilège futur : fonctions au rôle    exit=3 [attendu 3] RO35_STOP 
+    privilèges futurs résiduels sur somafrik_ro_probe_other : 0 (0 attendu)
+    ro_35 sur postgres : exit=0 preuve=obtenue
+    ro_35 sur somafrik_ro_probe_other : exit=0 preuve=obtenue
+    ro_35 sur template1 : exit=0 preuve=obtenue
+    preuves : 3 pour 3 base(s) accessibles
 == 4. Porte d'activation
-activation sans other_dbs_reviewed                                       exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
-activation avec other_dbs_reviewed faux                                  exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+activation sans other_dbs_proofs                                         exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+activation avec un simple nombre de bases (ancien format)                exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+activation sans aucune preuve (bases non vérifiées)                    exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+activation, une base accessible sans preuve                              exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+activation, preuve forgée (verdict non vérifié)                       exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+activation, preuve d'une base attribuée à une autre                    exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+activation, base inconnue ajoutée                                       exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+ro_35 somafrik_ro_probe_closed : base accessible au rôle mais pas à l'opérateur exit=2 [attendu 2]  
+activation, base accessible non vérifiable                              exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
 écart injecté : appartenance pg_write_all_data                         exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
     rolcanlogin=false
 écart injecté : SELECT students à PUBLIC                              exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
@@ -33,9 +48,11 @@ activation avec other_dbs_reviewed faux                                  exit=3 
     rolcanlogin=false
 écart injecté : réglage default_transaction_read_only                 exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
     rolcanlogin=false
+écart injecté : séquence USAGE à PUBLIC (base principale)            exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+    rolcanlogin=false
 écart injecté : fonction SECURITY DEFINER                              exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
     rolcanlogin=false
-activation conforme                                                      exit=0 [attendu 0] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
+activation conforme (une preuve par base accessible)                     exit=0 [attendu 0] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
     rolcanlogin=true (t attendu)
 == 5. Usage par le rôle RO
 connexion RO + TLS (pg_stat_ssl)                                         exit=0 [attendu 0] 
@@ -46,6 +63,9 @@ SET ROLE vers le propriétaire                                           exit=1 
     empreinte gate LOT 0 (rôle RO) = empreinte propriétaire : OUI
 == 6. Révocation
     session RO ouverte : 1
+révocation sans expected_cluster                                        exit=3 [attendu 3] RO_REVOKE : -v expected_cluster=<cluster_id de ro_10_identify
+révocation, expected_cluster faux (mauvais cluster)                     exit=3 [attendu 3] RO_REVOKE : cluster connecté différent de expected_cluster (mauvais serveur)
+    rôle=1 rolcanlogin=true (inchangés attendus : 1, t)
 révocation, session active, propriétaire non superuser                 exit=0 [attendu 0] RO_REVOKE : sessions coupées = 1 RO_REVOKED : rôle supprimé
     rôle=0 ; sessions orphelines (pg_sleep(60))=0
 révocation répétée (rôle absent)                                    exit=0 [attendu 0] RO_ABSENT : aucun rôle somafrik_audit_ro, rien à révoquer
@@ -54,6 +74,15 @@ re-création nominale                                                    exit=0 
 activation (refusée : droit résiduel dans une autre base, 4.12 bis)    exit=3 [attendu 3] IDENTITÉ : fingerprint= <empreinte de la base jetable> RO_IDENTIFY_OK
 révocation dans la base principale (DROP bloqué attendu)               exit=3 [attendu 3] RO_REVOKE : droits de base retirés sur somafrik_ro_probe_other RO_REVOKE : sessions coupées = 0
     DETAIL:  1 object in database somafrik_ro_probe_other ; rolcanlogin=false
-révocation dans l'autre base                                            exit=0 [attendu 0] RO_REVOKE : sessions coupées = 0 RO_REVOKED : rôle supprimé
+reprise dans l'autre base, expected_cluster faux                         exit=3 [attendu 3] RO_REVOKE : cluster connecté différent de expected_cluster (mauvais serveur)
+reprise dans l'autre base (même cluster, marqueur vérifié)            exit=0 [attendu 0] RO_REVOKE : sessions coupées = 0 RO_REVOKED : rôle supprimé
     rôle=0 (0 attendu)
+-- rôle homonyme (sans marqueur, ou marqueur d'un autre cluster) : jamais touché
+révocation d'un rôle homonyme sans marqueur                            exit=3 [attendu 3] RO_REVOKE_PROVENANCE : le rôle somafrik_audit_ro de ce cluster ne porte pas le marqueur de cette procédure (rôle homonyme)
+    rôle=1 rolcanlogin=true connlimit=5 (inchangés attendus : 1, t, 5)
+révocation, marqueur d'un autre cluster                                 exit=3 [attendu 3] RO_REVOKE_PROVENANCE : le rôle somafrik_audit_ro de ce cluster ne porte pas le marqueur de cette procédure (rôle homonyme)
+    rôle=1 rolcanlogin=true (inchangés attendus : 1, t)
+-- second cluster local (port distinct) portant un rôle homonyme au marqueur recopié du premier cluster
+révocation sur le mauvais cluster (expected_cluster du bon)             exit=3 [attendu 3] RO_REVOKE : cluster connecté différent de expected_cluster (mauvais serveur)
+    rôle sur le second cluster=1 login=true (1 login=t attendu)
 résidus : bases=0 rôles=0
