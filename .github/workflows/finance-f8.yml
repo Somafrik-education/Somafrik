@@ -81,5 +81,7 @@ jobs:
           npm ci
           npm ci --prefix backend
           npm ci --prefix web
+      - name: Approve disposable test cluster for Demo bootstrap (read-only, #1219)
+        run: node backend/scripts/approve-disposable-test-cluster.js >> "$GITHUB_ENV"
       - name: Verify Finance F8 readiness
         run: npm run verify:finance-readiness

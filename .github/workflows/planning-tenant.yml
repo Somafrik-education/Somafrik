@@ -64,5 +64,7 @@ jobs:
         run: |
           npm ci
           npm ci --prefix backend
+      - name: Approve disposable test cluster for Demo bootstrap (read-only, #1219)
+        run: node backend/scripts/approve-disposable-test-cluster.js >> "$GITHUB_ENV"
       - name: Verify Planning tenant GP-014
         run: npm run verify:planning-tenant

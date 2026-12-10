@@ -64,6 +64,8 @@ jobs:
         run: |
           npm ci
           npm ci --prefix backend
+      - name: Approve disposable test cluster for Demo bootstrap (read-only, #1219)
+        run: node backend/scripts/approve-disposable-test-cluster.js >> "$GITHUB_ENV"
       - name: Start test API (demo seed, disposable PostgreSQL)
         run: |
           node backend/server.js > "$RUNNER_TEMP/api.log" 2>&1 &

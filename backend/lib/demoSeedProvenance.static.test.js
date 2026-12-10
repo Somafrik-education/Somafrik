@@ -58,12 +58,17 @@ test("#1219 openDemoSeedScope appelé seulement par le boot de seed et les CLI d
   const repo = read("backend/db/postgresRepository.js");
   assert.equal((repo.match(/openDemoSeedScope\(/g) || []).length, 1, "un seul appel dans le dépôt PostgreSQL");
   const body = repo.slice(repo.indexOf("async runDemoSeedTransaction()"));
-  assert.ok(body.slice(0, 600).includes("openDemoSeedScope("), "l'appel est dans runDemoSeedTransaction");
+  assert.ok(body.slice(0, 1200).includes("openDemoSeedScope("), "l'appel est dans runDemoSeedTransaction");
   assert.equal((repo.match(/this\.runDemoSeedTransaction\(\)/g) || []).length, 1, "un seul point d'entrée");
   assert.match(repo, /if \(shouldWriteDemoSeedToPostgres\(\)\) \{\s*await this\.runDemoSeedTransaction\(\);/);
-  // Le mode « boot » (bootstrap vierge sans identité approuvée, exception soumise à arbitrage
-  // CTO) n'est utilisé que par runDemoSeedTransaction.
-  assert.deepEqual(filesMatching(/mode:\s*"boot"/), ["backend/db/postgresRepository.js"]);
+  // Arbitrage CTO option 2 : plus aucun mode « boot » (bootstrap sans approbation) ; le
+  // démarrage passe par le mode "seed" avec l'approbation résolue par demoBootApproval.
+  assert.deepEqual(filesMatching(/mode:\s*"boot"/), []);
+  const seedTx = body.slice(0, body.indexOf("\n  }\n"));
+  assert.match(seedTx, /resolveBootBootstrapApproval\(client, \{ poolConfig: this\.poolConfig \}\)/);
+  assert.match(seedTx, /openDemoSeedScope\(client, \{ mode: "seed", approval: boot\.approval, source: "boot" \}\)/);
+  const provenance = read(PROVENANCE_MODULE);
+  assert.match(provenance, /if \(!\["seed", "existing", "reset"\]\.includes\(mode\)\)/);
 });
 
 test("#1219 LOT B : le reset Démo est une transaction unique, sans sous-processus ni crochet hors tests", () => {

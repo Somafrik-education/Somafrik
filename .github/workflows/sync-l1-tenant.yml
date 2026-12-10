@@ -67,5 +67,7 @@ jobs:
         run: |
           npm ci
           npm ci --prefix backend
+      - name: Approve disposable test cluster for Demo bootstrap (read-only, #1219)
+        run: node backend/scripts/approve-disposable-test-cluster.js >> "$GITHUB_ENV"
       - name: Verify Sync L1 tenant GP-020
         run: npm run verify:sync-l1-tenant

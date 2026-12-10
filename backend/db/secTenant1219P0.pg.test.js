@@ -30,6 +30,7 @@ const path = require("node:path");
 const { spawnSync, spawn } = require("node:child_process");
 const { Pool } = require("pg");
 const { createPostgresRepository } = require("./repositoryFactory");
+const { DISPOSABLE_TEST_CLUSTER_ENV } = require("./demoBootApproval");
 const {
   DEMO_BOOTSTRAP_NOT_APPROVED,
   DEMO_DATABASE_IDENTITY_MISMATCH,
@@ -1019,6 +1020,123 @@ function md5(text) {
   return require("node:crypto").createHash("md5").update(text).digest("hex");
 }
 
+/** Exécute fn avec des variables d'environnement temporaires (undefined = supprimée). */
+async function withProcessEnv(overrides, fn) {
+  const saved = Object.fromEntries(Object.keys(overrides).map((key) => [key, process.env[key]]));
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  try {
+    return await fn();
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
+const NO_BOOT_APPROVAL = {
+  [DISPOSABLE_TEST_CLUSTER_ENV]: undefined,
+  SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_TARGET: undefined,
+  SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_SYSTEM_IDENTIFIER: undefined,
+  SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_DATABASE_OID: undefined,
+};
+
+test("#1219 option 2 (CTO) : le démarrage ne qualifie jamais une base vierge sans approbation indépendante (cluster, nom, OID, endpoint vérifiés avant DDL)", { skip }, async () => {
+  assert.match(
+    String(process.env[DISPOSABLE_TEST_CLUSTER_ENV] ?? ""),
+    /^[0-9]{6,20}$/,
+    `${DISPOSABLE_TEST_CLUSTER_ENV} doit être fourni par l'outillage de test (runner de baseline ou étape CI)`,
+  );
+  const virgin = await createDatabase("boot_option2", schemaTemplate);
+  const sysid = await systemIdentifier(virgin);
+  const oid = await databaseOid(virgin);
+  const virginBefore = await fullState(virgin);
+  await releasePool(virgin);
+
+  const operatorOk = {
+    SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_TARGET: endpointOf(virgin),
+    SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_SYSTEM_IDENTIFIER: sysid,
+    SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_DATABASE_OID: oid,
+  };
+  // Refus silencieux (le démarrage continue, aucun DDL) ou levé (approbation opérateur incohérente).
+  const refusals = [
+    ["aucune approbation", {}, null],
+    ["cluster de test inconnu", { [DISPOSABLE_TEST_CLUSTER_ENV]: "1000000000000000001" }, null],
+    ["identifiant de cluster invalide", { [DISPOSABLE_TEST_CLUSTER_ENV]: "abc" }, null],
+    ["cluster approuvé hors NODE_ENV=test", { [DISPOSABLE_TEST_CLUSTER_ENV]: sysid, NODE_ENV: "development" }, null],
+    ["cluster approuvé en production", { [DISPOSABLE_TEST_CLUSTER_ENV]: sysid, NODE_ENV: "production" }, null],
+    ["cluster approuvé avec APP_ENV=demo", { [DISPOSABLE_TEST_CLUSTER_ENV]: sysid, APP_ENV: "demo" }, null],
+    ["cluster approuvé sur service Render", { [DISPOSABLE_TEST_CLUSTER_ENV]: sysid, RENDER: "true" }, null],
+    ["opérateur : autre OID", { ...operatorOk, SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_DATABASE_OID: "1" }, null],
+    ["opérateur : autre cluster", { ...operatorOk, SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_SYSTEM_IDENTIFIER: "1000000000000000001" }, null],
+    ["opérateur : approbation partielle", { SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_TARGET: endpointOf(virgin) }, DEMO_BOOTSTRAP_NOT_APPROVED],
+    ["opérateur : autre endpoint", { ...operatorOk, SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_TARGET: "127.0.0.1:1/autre" }, DEMO_BOOTSTRAP_NOT_APPROVED],
+  ];
+  for (const [label, env, code] of refusals) {
+    const error = await withProcessEnv({ ...NO_BOOT_APPROVAL, NODE_ENV: "test", APP_ENV: undefined, RENDER: undefined, ...env }, () =>
+      runSeed(virgin),
+    );
+    if (code) assert.equal(error?.code, code, `${label} : ${error?.message}`);
+    else assert.equal(error, null, `${label} : ${error?.message}`);
+    assert.deepEqual(await provenanceTables(virgin), NO_PROVENANCE_OBJECTS, `${label} : aucun DDL`);
+    assert.deepEqual(await fullState(virgin), virginBefore, `${label} : état complet inchangé`);
+    await releasePool(virgin);
+  }
+  // Démarrage réel (init) autorisé mais sans approbation : base vierge jamais qualifiée.
+  assert.equal(
+    await withProcessEnv(NO_BOOT_APPROVAL, () => boot(virgin, AUTHORIZED)),
+    null,
+  );
+  assert.deepEqual(await provenanceTables(virgin), NO_PROVENANCE_OBJECTS, "init sans approbation : aucun DDL de provenance");
+  assert.equal((await one(virgin, "SELECT count(*)::int AS n FROM users")).n, 0, "init sans approbation : aucun compte");
+  await releasePool(virgin);
+
+  // Approbation opérateur exacte (endpoint, cluster, OID) : bootstrap, marqueur = identité.
+  const operator = await createDatabase("boot_option2_operator", schemaTemplate);
+  const operatorEnv = {
+    ...NO_BOOT_APPROVAL,
+    NODE_ENV: "test",
+    SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_TARGET: endpointOf(operator),
+    SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_SYSTEM_IDENTIFIER: await systemIdentifier(operator),
+    SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_DATABASE_OID: await databaseOid(operator),
+  };
+  await releasePool(operator);
+  assert.equal(await withProcessEnv(operatorEnv, () => runSeed(operator)), null);
+  const operatorMarker = await one(
+    operator,
+    "SELECT system_identifier, database_name, database_oid::text AS database_oid, source FROM demo_seed_database",
+  );
+  assert.deepEqual(operatorMarker, {
+    system_identifier: await systemIdentifier(operator),
+    database_name: operator,
+    database_oid: await databaseOid(operator),
+    source: "bootstrap:boot",
+  });
+  await releasePool(operator);
+
+  // Helper commun des bases jetables : cluster approuvé hors bande, NODE_ENV=test, loopback.
+  const disposable = await createDatabase("boot_option2_cluster", schemaTemplate);
+  await releasePool(disposable);
+  assert.equal(
+    await withProcessEnv({ ...NO_BOOT_APPROVAL, NODE_ENV: "test", [DISPOSABLE_TEST_CLUSTER_ENV]: sysid }, () => runSeed(disposable)),
+    null,
+  );
+  const marker = await one(disposable, "SELECT system_identifier, database_name, database_oid::text AS database_oid FROM demo_seed_database");
+  assert.deepEqual(marker, { system_identifier: sysid, database_name: disposable, database_oid: await databaseOid(disposable) });
+  assert.ok((await one(disposable, "SELECT count(*)::int AS n FROM users")).n > 0, "jeu démo écrit");
+  await releasePool(disposable);
+
+  // Base vierge copiée APRÈS approbation vers un autre nom : nouvel OID, jamais l'ancienne approbation.
+  const copied = await createDatabase("boot_option2_copy", schemaTemplate);
+  await releasePool(copied);
+  assert.equal(await withProcessEnv({ ...operatorEnv, SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_TARGET: endpointOf(copied) }, () => runSeed(copied)), null);
+  assert.deepEqual(await provenanceTables(copied), NO_PROVENANCE_OBJECTS, "approbation d'une autre base (OID) : aucun DDL");
+  await releasePool(copied);
+});
+
 test("#1219 bootstrap Démo : identité approuvée exigée avant DDL, base vierge seulement (résidus métier refusés), idempotent", { skip }, async () => {
   // Identité non approuvée (absente, partielle, autre cluster, autre oid, autre endpoint) : refus, aucun DDL.
   const pending = await createDatabase("boot_marker_pending", schemaTemplate);
@@ -1084,7 +1202,7 @@ test("#1219 identité du marqueur : copie, restauration, homonyme recréé → r
     const before = await fullState(name);
     // Boot : seed ignoré, aucune écriture.
     assert.equal(await runSeed(name), null, `${label} : boot`);
-    for (const mode of ["seed", "boot", "existing", "reset"]) {
+    for (const mode of ["seed", "existing", "reset"]) {
       const client = await pool(name).connect();
       try {
         await client.query("BEGIN");

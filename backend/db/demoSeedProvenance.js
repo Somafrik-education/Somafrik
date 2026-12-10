@@ -386,15 +386,15 @@ async function inspectDatabaseVirginity(client) {
  *
  * mode "seed"     : bootstrap d'une base vierge UNIQUEMENT si `approval` (identité approuvée :
  *                   { systemIdentifier, database, databaseOid }) = identité courante ;
- * mode "boot"     : seed au démarrage (runDemoSeedTransaction seul) ; bootstrap vierge sans
- *                   identité approuvée — exception documentée soumise à arbitrage CTO
- *                   (P0-FIX.md § 3.2) ; tout le reste identique ;
+ *                   y compris au démarrage du backend (runDemoSeedTransaction), dont
+ *                   l'approbation est résolue par db/demoBootApproval.js — arbitrage CTO
+ *                   option 2 : plus aucune exception « boot » ;
  * mode "existing" : base démo exigée telle quelle (scripts de maintenance) ;
  * mode "reset"    : base démo exigée ET identité du marqueur = identité courante = identité
  *                   approuvée (oid compris) ; sinon DEMO_RESET_TARGET_REFUSED.
  */
 async function openDemoSeedScope(client, { mode = "seed", approval = null, source = "seed" } = {}) {
-  if (!["seed", "boot", "existing", "reset"].includes(mode)) throw new Error(`openDemoSeedScope: mode ${mode}`);
+  if (!["seed", "existing", "reset"].includes(mode)) throw new Error(`openDemoSeedScope: mode ${mode}`);
   await client.query("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 0))", [DEMO_SEED_LOCK_KEY]);
   const replicationRole = (await client.query("SELECT pg_catalog.current_setting('session_replication_role') AS role"))
     .rows[0].role;

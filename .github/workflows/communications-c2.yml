@@ -99,5 +99,7 @@ jobs:
           npm ci
           npm ci --prefix backend
           npm ci --prefix web
+      - name: Approve disposable test cluster for Demo bootstrap (read-only, #1219)
+        run: node backend/scripts/approve-disposable-test-cluster.js >> "$GITHUB_ENV"
       - name: Verify Communications C2 E2E
         run: npm run verify:communications-c2

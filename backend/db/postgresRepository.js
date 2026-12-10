@@ -16,6 +16,7 @@ const {
   seedProvenanceScopeSql,
   upsertSeedUser,
 } = require("./demoSeedProvenance");
+const { resolveBootBootstrapApproval } = require("./demoBootApproval");
 const { hashSeedUserSecrets } = require("../lib/superadminSeedSecret");
 const { isPlatformScopePrincipal } = require("../lib/platformScopePrincipal");
 const seedData = require("../data");
@@ -128,6 +129,7 @@ class PostgresRepository {
   constructor(databaseConfig) {
     const poolConfig =
       typeof databaseConfig === "string" ? { connectionString: databaseConfig } : databaseConfig;
+    this.poolConfig = poolConfig;
     this.pool = new Pool(poolConfig);
     this.ready = false;
     this.cachedDataset = null;
@@ -735,7 +737,13 @@ class PostgresRepository {
       await client.query("BEGIN");
       let scope;
       try {
-        scope = await openDemoSeedScope(client, { mode: "boot", source: "boot" });
+        // #1219 (arbitrage CTO, option 2) : aucune qualification automatique d'une base non
+        // marquée. Approbation indépendante résolue en lecture seule, avant tout DDL.
+        const boot = await resolveBootBootstrapApproval(client, { poolConfig: this.poolConfig });
+        scope = await openDemoSeedScope(client, { mode: "seed", approval: boot.approval, source: "boot" });
+        if (scope.status === "unqualified" && scope.reason === "bootstrap_not_approved" && boot.reason) {
+          scope = { ...scope, reason: boot.reason };
+        }
       } catch (error) {
         if (error?.code !== DEMO_DATABASE_IDENTITY_MISMATCH) throw error;
         // #1219 : marqueur d'une autre base (copie, restauration, base homonyme recréée) :
@@ -745,11 +753,12 @@ class PostgresRepository {
         return;
       }
       if (scope.status === "unqualified") {
-        // #1219 : base non vierge sans marqueur de propriété démo (préprod, prod, base réelle
-        // ou base de dev antérieure) : aucun DDL, aucune écriture ; le démarrage continue.
+        // #1219 : base sans marqueur de propriété démo — non vierge (préprod, prod, base réelle
+        // ou base de dev antérieure) ou vierge sans approbation indépendante du bootstrap :
+        // aucun DDL, aucune écriture ; le démarrage continue.
         await client.query("ROLLBACK");
         console.warn(
-          `[demo-seed] #1219 : seed démo ignoré — base non vierge sans marqueur de propriété démo (${scope.reason}, aucune écriture).`,
+          `[demo-seed] #1219 : seed démo ignoré — base sans marqueur de propriété démo (${scope.reason}, aucune écriture).`,
         );
         return;
       }
