@@ -17,6 +17,7 @@ const { buildDatabaseUrl } = require("../db/connectionConfig");
 const { buildEmptyBackOfficeState } = require("../lib/emptyBackOfficeState");
 const { buildBulkPlatformSeed } = require("../lib/bulkPlatformSeed");
 const { hashSecret } = require("../services/credentialService");
+const { requireSameTenantRow } = require("../db/tenantSeedGuard");
 const { hashSeedUserSecrets, assertAcceptableSuperadminPassword } = require("../lib/superadminSeedSecret");
 
 const ROLE_TO_DB = {
@@ -267,9 +268,10 @@ async function insertSchoolBundle(client, bundle, schoolId) {
       `INSERT INTO classes (school_id, academic_year_id, class_code, name, level, section, status)
        VALUES ($1, $2, $3, $4, $5, $6, 'active')
        ON CONFLICT (class_code) DO UPDATE SET name = EXCLUDED.name
+         WHERE classes.school_id = EXCLUDED.school_id
        RETURNING id`,
       [schoolId, academicYear.id, schoolClass.publicId, schoolClass.name, schoolClass.level, schoolClass.track],
-    );
+    ).then((r) => requireSameTenantRow(r, { table: "classes", codeColumn: "class_code", code: schoolClass.publicId, schoolId }));
     classIds.set(schoolClass.id, row.id);
     classIds.set(schoolClass.name, row.id);
   }
@@ -312,9 +314,10 @@ async function insertSchoolBundle(client, bundle, schoolId) {
       `INSERT INTO teachers (school_id, user_id, teacher_code, speciality, hire_date, status)
        VALUES ($1, $2, $3, $4, '2025-09-01', 'active')
        ON CONFLICT (teacher_code) DO UPDATE SET speciality = EXCLUDED.speciality, user_id = EXCLUDED.user_id
+         WHERE teachers.school_id = EXCLUDED.school_id
        RETURNING id`,
       [schoolId, user.id, teacher.publicId, teacher.mainSubject],
-    );
+    ).then((r) => requireSameTenantRow(r, { table: "teachers", codeColumn: "teacher_code", code: teacher.publicId, schoolId }));
     teacherIds.set(teacher.id, row.id);
   }
 
@@ -656,7 +659,11 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}
+
+module.exports = { insertSchoolBundle };

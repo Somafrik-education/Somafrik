@@ -1,0 +1,295 @@
+"use strict";
+
+/**
+ * SECURITY-TENANT-01 / H2 (#1213) — les seeds ne renomment ni ne réutilisent plus une classe,
+ * un enseignant ou un élève d'un AUTRE établissement (PostgreSQL réel, bases jetables, AUCUN mock).
+ *
+ * Les trois sites réels sont exécutés tels quels :
+ *   - PostgresRepository#seedAcademicData (seed démo) ;
+ *   - backend/scripts/seed-platform-bulk.js insertSchoolBundle ;
+ *   - backend/scripts/migrate-test-data.js migrateSchool.
+ *
+ * Pour chaque collision de code (class_code, teacher_code, student_code unique globalement) :
+ *   - erreur explicite TENANT_SEED_CODE_COLLISION ;
+ *   - la ligne de l'autre établissement est strictement inchangée (octet pour octet) ;
+ *   - la transaction du seed est annulée : aucune ligne créée pour l'établissement courant
+ *     (atomicité), aucune inscription ni affectation ne référence la ligne étrangère.
+ * Témoin : sans collision, le seed démo réussit ; un code déjà présent dans le MÊME établissement est
+ * mis à jour et sa ligne réutilisée (comportement inchangé).
+ *
+ * Bases créées : somafrik_tenant_h2_it_* (supprimées à la fin ; seules celles créées ici).
+ */
+
+const { test, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+const { Pool } = require("pg");
+const { createPostgresRepository } = require("./repositoryFactory");
+const { TENANT_SEED_CODE_COLLISION } = require("./tenantSeedGuard");
+const seedData = require("../data");
+
+const DATABASE_URL = String(process.env.DATABASE_URL ?? "").trim();
+const skip = DATABASE_URL ? false : "DATABASE_URL absent (exécuter via npm run test:backend-baseline:pg)";
+const DB_PREFIX = "somafrik_tenant_h2_it";
+
+const created = [];
+const pools = new Map();
+
+function withDatabase(url, name) {
+  const parsed = new URL(url);
+  parsed.pathname = `/${name}`;
+  return parsed.toString();
+}
+
+function pool(name) {
+  if (!pools.has(name)) pools.set(name, new Pool({ connectionString: withDatabase(DATABASE_URL, name), max: 3 }));
+  return pools.get(name);
+}
+
+async function one(name, sql, params) {
+  return (await pool(name).query(sql, params)).rows[0];
+}
+
+async function createDatabase(suffix) {
+  const name = `${DB_PREFIX}_${suffix}`;
+  assert.match(name, /^somafrik_tenant_h2_it_[a-z0-9_]+$/);
+  const admin = new Pool({ connectionString: withDatabase(DATABASE_URL, "postgres"), max: 1 });
+  try {
+    const existing = await admin.query("SELECT 1 FROM pg_database WHERE datname = $1", [name]);
+    // Jamais de suppression préalable : une base homonyme est un résidu à examiner, pas à écraser.
+    assert.equal(existing.rowCount, 0, `base ${name} déjà présente : résidu d'une exécution précédente`);
+    await admin.query(`CREATE DATABASE ${name}`);
+    created.push(name);
+  } finally {
+    await admin.end();
+  }
+  return name;
+}
+
+/** Démarrage réel (schema.sql + ensure*), sans seed démo automatique. */
+async function bootedDatabase(suffix) {
+  const name = await createDatabase(suffix);
+  process.env.SOMAFRIK_SKIP_DEMO_SEED = "true";
+  const repo = createPostgresRepository(withDatabase(DATABASE_URL, name));
+  try {
+    await repo.init();
+  } finally {
+    await repo.pool.end().catch(() => {});
+  }
+  return name;
+}
+
+const SCHOOL_CODES = { A: "CD-2026-0931", B: "CD-2026-0932" };
+
+async function insertSchool(name, short) {
+  const p = pool(name);
+  const countryId = (await one(name,
+    `INSERT INTO countries (name, iso_code, phone_code, currency) VALUES ('RDC','CD','+243','CDF')
+     ON CONFLICT (iso_code) DO UPDATE SET name = EXCLUDED.name RETURNING id`)).id;
+  await p.query("ALTER TABLE schools DISABLE TRIGGER USER");
+  try {
+    return await one(name,
+      `INSERT INTO schools (country_id, school_code, login_code, short_code, name, status)
+       VALUES ($1,$2,$3,$4,$5,'active') RETURNING *`,
+      [countryId, SCHOOL_CODES[short], `CD-H2${short}-26-001`, `H2${short}`, `École H2 ${short}`]);
+  } finally {
+    await p.query("ALTER TABLE schools ENABLE TRIGGER USER");
+  }
+}
+
+/** Établissement B « étranger » possédant une ligne au code donné. Renvoie l'instantané de la ligne. */
+async function foreignRow(name, schoolB, table, code) {
+  const yearId = (await one(name,
+    `INSERT INTO academic_years (school_id, name) VALUES ($1,'2024-2025')
+     ON CONFLICT (school_id, name) DO UPDATE SET name = EXCLUDED.name RETURNING id`, [schoolB.id])).id;
+  if (table === "classes") {
+    await one(name, "INSERT INTO classes (school_id, academic_year_id, class_code, name) VALUES ($1,$2,$3,'Classe B intacte') RETURNING id",
+      [schoolB.id, yearId, code]);
+  } else if (table === "teachers") {
+    await one(name, "INSERT INTO teachers (school_id, teacher_code, speciality) VALUES ($1,$2,'Spécialité B intacte') RETURNING id",
+      [schoolB.id, code]);
+  } else {
+    await one(name, "INSERT INTO students (school_id, student_code, first_name, last_name) VALUES ($1,$2,'PrénomB','NomB') RETURNING id",
+      [schoolB.id, code]);
+  }
+  return snapshot(name, table, code);
+}
+
+const CODE_COLUMN = { classes: "class_code", teachers: "teacher_code", students: "student_code" };
+
+async function snapshot(name, table, code) {
+  return one(name, `SELECT to_jsonb(t) AS row FROM ${table} t WHERE ${CODE_COLUMN[table]} = $1`, [code]);
+}
+
+/** Exécute fn(client) dans une transaction comme les seeds ; renvoie l'erreur levée (ou null). */
+async function inSeedTransaction(name, fn) {
+  const client = await pool(name).connect();
+  try {
+    await client.query("BEGIN");
+    try {
+      await fn(client);
+      await client.query("COMMIT");
+      return null;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      return error;
+    }
+  } finally {
+    client.release();
+  }
+}
+
+async function counts(name, schoolId) {
+  return one(name,
+    `SELECT (SELECT count(*) FROM classes WHERE school_id = $1)::int AS classes,
+            (SELECT count(*) FROM teachers WHERE school_id = $1)::int AS teachers,
+            (SELECT count(*) FROM students WHERE school_id = $1)::int AS students,
+            (SELECT count(*) FROM enrollments WHERE school_id = $1)::int AS enrollments,
+            (SELECT count(*) FROM teacher_assignments WHERE school_id = $1)::int AS teacher_assignments,
+            (SELECT count(*) FROM academic_years WHERE school_id = $1)::int AS academic_years`, [schoolId]);
+}
+
+/** Aucune ligne enfant ne référence une ligne parente d'un autre établissement (toute la base). */
+async function crossTenantChildren(name) {
+  return (await one(name,
+    `SELECT ((SELECT count(*) FROM enrollments e JOIN classes c ON c.id = e.class_id WHERE c.school_id <> e.school_id)
+          + (SELECT count(*) FROM enrollments e JOIN students s ON s.id = e.student_id WHERE s.school_id <> e.school_id)
+          + (SELECT count(*) FROM teacher_assignments ta JOIN classes c ON c.id = ta.class_id WHERE c.school_id <> ta.school_id)
+          + (SELECT count(*) FROM teacher_assignments ta JOIN teachers t ON t.id = ta.teacher_id WHERE t.school_id <> ta.school_id)
+          )::int AS n`)).n;
+}
+
+function repoFor(name) {
+  return createPostgresRepository(withDatabase(DATABASE_URL, name));
+}
+
+/** Appelle le vrai seed démo pour l'établissement A. */
+async function runDemoSeed(name, schoolA) {
+  const repo = repoFor(name);
+  try {
+    return await inSeedTransaction(name, (client) =>
+      repo.seedAcademicData(client, { schoolIds: new Map([[seedData.school.code, schoolA.id]]), userIds: new Map() }));
+  } finally {
+    await repo.pool.end().catch(() => {});
+  }
+}
+
+function assertCollision(error, table) {
+  assert.ok(error, "le seed doit échouer");
+  assert.equal(error.code, TENANT_SEED_CODE_COLLISION, String(error && error.stack));
+  assert.equal(error.table, table);
+}
+
+before(() => {
+  if (skip) return;
+  const host = new URL(DATABASE_URL).hostname;
+  // Garde : bases jetables uniquement sur une instance locale de test.
+  assert.ok(["localhost", "127.0.0.1", "::1", "[::1]"].includes(host), `DATABASE_URL doit viser localhost (reçu ${host})`);
+});
+
+after(async () => {
+  for (const p of pools.values()) await p.end().catch(() => {});
+  if (!created.length) return;
+  const admin = new Pool({ connectionString: withDatabase(DATABASE_URL, "postgres"), max: 1 });
+  try {
+    for (const name of created) {
+      assert.match(name, /^somafrik_tenant_h2_it_[a-z0-9_]+$/);
+      await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    }
+  } finally {
+    await admin.end();
+  }
+});
+
+for (const table of ["classes", "teachers", "students"]) {
+  test(`H2 seed démo : collision ${table} inter-établissements refusée, ligne étrangère intacte, transaction annulée`, { skip }, async () => {
+    const name = await bootedDatabase(`demo_${table}`);
+    const schoolA = await insertSchool(name, "A");
+    const schoolB = await insertSchool(name, "B");
+    const code = { classes: seedData.classes[0].publicId, teachers: seedData.teachers[0].publicId, students: seedData.students[0].matricule }[table];
+    const before = await foreignRow(name, schoolB, table, code);
+    const beforeB = await counts(name, schoolB.id);
+
+    const error = await runDemoSeed(name, schoolA);
+
+    assertCollision(error, table);
+    assert.deepEqual(await snapshot(name, table, code), before, "ligne de l'autre établissement inchangée");
+    assert.deepEqual(await counts(name, schoolB.id), beforeB, "établissement B inchangé");
+    assert.deepEqual(await counts(name, schoolA.id),
+      { classes: 0, teachers: 0, students: 0, enrollments: 0, teacher_assignments: 0, academic_years: 0 },
+      "atomicité : rien n'est créé pour A");
+    assert.equal(await crossTenantChildren(name), 0);
+  });
+}
+
+test("H2 seed démo témoin : sans collision, succès ; code déjà présent dans le MÊME établissement mis à jour et réutilisé", { skip }, async () => {
+  const name = await bootedDatabase("demo_control");
+  const schoolA = await insertSchool(name, "A");
+  await insertSchool(name, "B");
+  // Classe préexistante de A portant le code du seed : le chemin de mise à jour même établissement est conservé.
+  const yearA = (await one(name, "INSERT INTO academic_years (school_id, name) VALUES ($1,'2024-2025') RETURNING id", [schoolA.id])).id;
+  const existing = (await one(name,
+    "INSERT INTO classes (school_id, academic_year_id, class_code, name) VALUES ($1,$2,$3,'Ancien nom A') RETURNING id",
+    [schoolA.id, yearA, seedData.classes[0].publicId])).id;
+
+  assert.equal(await runDemoSeed(name, schoolA), null);
+
+  const c = await counts(name, schoolA.id);
+  assert.ok(c.classes > 0 && c.teachers > 0 && c.students > 0 && c.enrollments > 0 && c.teacher_assignments > 0, JSON.stringify(c));
+  const row = await one(name, "SELECT id, school_id, name FROM classes WHERE class_code = $1", [seedData.classes[0].publicId]);
+  assert.equal(row.id, existing, "même ligne réutilisée");
+  assert.equal(row.school_id, schoolA.id);
+  assert.equal(row.name, seedData.classes[0].name, "mise à jour même établissement conservée");
+  assert.equal(await crossTenantChildren(name), 0);
+});
+
+test("H2 seed-platform-bulk : collision classes puis teachers refusée, aucune modification de B, rien créé pour A", { skip }, async () => {
+  const { insertSchoolBundle } = require("../scripts/seed-platform-bulk");
+  const { buildBulkPlatformSeed } = require("../lib/bulkPlatformSeed");
+  const bundle = buildBulkPlatformSeed().schoolBundles[0];
+  const name = await bootedDatabase("bulk");
+  const schoolA = await insertSchool(name, "A");
+  const schoolB = await insertSchool(name, "B");
+
+  for (const [table, code] of [["classes", bundle.classes[0].publicId], ["teachers", bundle.teachers[0].publicId]]) {
+    const before = await foreignRow(name, schoolB, table, code);
+    const beforeB = await counts(name, schoolB.id);
+    const error = await inSeedTransaction(name, (client) => insertSchoolBundle(client, bundle, schoolA.id));
+    assertCollision(error, table);
+    assert.deepEqual(await snapshot(name, table, code), before);
+    assert.deepEqual(await counts(name, schoolB.id), beforeB);
+    assert.deepEqual(await counts(name, schoolA.id),
+      { classes: 0, teachers: 0, students: 0, enrollments: 0, teacher_assignments: 0, academic_years: 0 });
+    // Retire la collision de classe (ligne créée par CE test) pour exercer ensuite celle des enseignants.
+    if (table === "classes") await pool(name).query("DELETE FROM classes WHERE class_code = $1 AND school_id = $2", [code, schoolB.id]);
+  }
+  assert.equal(await crossTenantChildren(name), 0);
+});
+
+// students.student_code n'est pas exercé ici : le trigger d'identifiant canonique (20260823) réécrit le code
+// des élèves insérés par ce script, si bien qu'aucune collision de student_code n'y est atteignable ; la garde
+// reste en place et la collision élève est couverte par le seed démo ci-dessus.
+test("H2 migrate-test-data : collisions classes puis teachers refusées sans modification ni réutilisation", { skip }, async () => {
+  const { migrateSchool } = require("../scripts/migrate-test-data");
+  const name = await bootedDatabase("migrate");
+  const schoolA = await insertSchool(name, "A");
+  const schoolB = await insertSchool(name, "B");
+  const scoped = (value) => `${schoolA.school_code}-${value}`.replace(/[^A-Za-z0-9-]/g, "-").replace(/-+/g, "-").slice(0, 64);
+  const cases = [
+    ["classes", scoped(seedData.classes[0].publicId)],
+    ["teachers", scoped(seedData.teachers[0].publicId)],
+  ];
+
+  for (const [table, code] of cases) {
+    const before = await foreignRow(name, schoolB, table, code);
+    const beforeB = await counts(name, schoolB.id);
+    const error = await inSeedTransaction(name, (client) => migrateSchool(client, schoolA));
+    assertCollision(error, table);
+    assert.deepEqual(await snapshot(name, table, code), before);
+    assert.deepEqual(await counts(name, schoolB.id), beforeB);
+    assert.deepEqual(await counts(name, schoolA.id),
+      { classes: 0, teachers: 0, students: 0, enrollments: 0, teacher_assignments: 0, academic_years: 0 });
+    // Retire la ligne de collision créée par CE test avant le cas suivant.
+    await pool(name).query(`DELETE FROM ${table} WHERE ${CODE_COLUMN[table]} = $1 AND school_id = $2`, [code, schoolB.id]);
+  }
+  assert.equal(await crossTenantChildren(name), 0);
+});
