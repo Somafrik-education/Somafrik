@@ -1,0 +1,124 @@
+# Reproduction sur develop (sans contrainte) — attendu : baseline (row_count > 0 pour chaque cas accepté)
+# PostgreSQL : 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
+# Backend : inchangé depuis develop@1d3429d93b5fd3245e33c3e02628b14d50e37c26 ; scripts d'audit : docs/audit/security-tenant-01 (arbre de travail)
+# Bases jetables locales, suffixe 65899a65 (supprimées en fin d'exécution)
+
+Pager usage is off.
+BEGIN
+SET
+SET
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+CREATE TABLE
+CREATE FUNCTION
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ t01_try 
+---------
+ 
+(1 row)
+
+ case_id | accepted | n | sqlstate | constraint_name |                                      message                                      |                                            description                                             
+---------+----------+---+----------+-----------------+-----------------------------------------------------------------------------------+----------------------------------------------------------------------------------------------------
+ TA-OK   | t        | 1 | 00000    |                 |                                                                                   | affectation cohérente A/A/A/A
+ EN-OK   | t        | 1 | 00000    |                 |                                                                                   | inscription cohérente A/A/A
+ C03a    | t        | 1 | 00000    |                 |                                                                                   | INSERT teacher_assignments.class_id = classe de B
+ C03b    | t        | 1 | 00000    |                 |                                                                                   | INSERT teacher_assignments.subject_id = matière de B
+ C03c    | t        | 1 | 00000    |                 |                                                                                   | INSERT teacher_assignments.teacher_id = enseignant de B
+ C03d    | t        | 1 | 00000    |                 |                                                                                   | INSERT teacher_assignments.academic_year_id = année de B
+ C03e    | t        | 1 | 00000    |                 |                                                                                   | INFO H3 : teacher_assignments.academic_year_id <> année de la classe (même établissement)
+ C03u    | t        | 1 | 00000    |                 |                                                                                   | UPDATE teacher_assignments SET class_id = classe de B
+ C03x    | f        | 0 | 42P10    |                 | there is no unique or exclusion constraint matching the ON CONFLICT specification | INFO H1 : UPSERT de materializeBackOfficeAssignment (code mort)
+ C06     | t        | 1 | 00000    |                 |                                                                                   | INSERT enrollments.class_id = classe de B
+ C06b    | t        | 1 | 00000    |                 |                                                                                   | INSERT enrollments.student_id = élève de A sous school_id = B
+ C06c    | t        | 1 | 00000    |                 |                                                                                   | INSERT enrollments.academic_year_id = année de B (classe NULL)
+ C06n    | t        | 1 | 00000    |                 |                                                                                   | INSERT enrollments cohérente sans classe (class_id NULL) — doit rester acceptée
+ C06u    | t        | 1 | 00000    |                 |                                                                                   | UPDATE enrollments SET class_id = classe de B
+ C06x    | t        | 1 | 00000    |                 |                                                                                   | UPSERT enrollments ON CONFLICT (student_id, academic_year_id) DO UPDATE SET class_id = classe de B
+ C07     | t        | 1 | 00000    |                 |                                                                                   | INFO H4 : classes.academic_year_id = année de B
+(16 rows)
+
+CREATE TABLE
+INSERT 0 16
+expect= baseline  mismatches= 0
+ROLLBACK

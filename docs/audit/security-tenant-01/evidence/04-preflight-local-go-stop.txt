@@ -1,0 +1,245 @@
+# Précontrôle lecture seule (gate)
+# PostgreSQL : 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
+# Backend : inchangé depuis develop@1d3429d93b5fd3245e33c3e02628b14d50e37c26 ; scripts d'audit : docs/audit/security-tenant-01 (arbre de travail)
+# Bases jetables locales, suffixe 65899a65 (supprimées en fin d'exécution)
+
+## 1. Compte superuser local → refus attendu
+role_read_only = f
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:97: ERROR:  T01_PREFLIGHT : le compte n'est pas en lecture seule (superuser, bypassrls ou droit d'écriture). STOP.
+exit=3
+## 2. expected_db erroné → refus attendu
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:79: ERROR:  T01_PREFLIGHT : base courante différente de expected_db. STOP.
+exit=3
+## 3. expected_schema erroné → refus attendu
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:83: ERROR:  T01_PREFLIGHT : les 8 tables attendues ne sont pas toutes dans expected_schema. STOP.
+exit=3
+## 4. Étape 1 identify → signaux d'identité puis arrêt sans comptage
+role_read_only = t
+IDENTITÉ : database= somafrik_tenant01_seed_65899a65  server_major= 16  in_recovery= f  tx_read_only= on  row_security= off
+IDENTITÉ : schools_count= 50  first_school_created_on= 2026-12-08  snapshot_at= 2026-12-08 20:10:07.042217+00
+IDENTITÉ : fingerprint= fccefcbae55dcfbea48b7e0a5e67ae67
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:121: ERROR:  T01_PREFLIGHT : étape 1 (identify) terminée — confirmer les signaux d'identité par un canal indépendant, puis relancer avec -v expected_fingerprint=<empreinte>. Aucun comptage exécuté.
+exit=3
+## 5. Empreinte d'une autre base (clone STOP) → refus attendu
+role_read_only = t
+IDENTITÉ : database= somafrik_tenant01_stop_65899a65  server_major= 16  in_recovery= f  tx_read_only= on  row_security= off
+IDENTITÉ : schools_count= 50  first_school_created_on= 2026-12-08  snapshot_at= 2026-12-08 20:10:07.155808+00
+IDENTITÉ : fingerprint= 07793b4a6b9b55bdcfb72a38d378a190
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:125: ERROR:  T01_PREFLIGHT : empreinte différente de expected_fingerprint (mauvaise base ou données modifiées depuis l'étape 1). STOP.
+exit=3
+## 6. Politique RLS filtrante → échec attendu (pas de visibilité partielle)
+role_read_only = t
+IDENTITÉ : database= somafrik_tenant01_rls_65899a65  server_major= 16  in_recovery= f  tx_read_only= on  row_security= off
+IDENTITÉ : schools_count= 50  first_school_created_on= 2026-12-08  snapshot_at= 2026-12-08 20:10:07.267844+00
+IDENTITÉ : fingerprint= e4ab57416b95213edc488a1326546e40
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:209: ERROR:  query would be affected by row-level security policy for table "enrollments"
+exit=3
+## 7. Anomalie injectée (1 inscription → classe d'un autre établissement) → STOP attendu
+role_read_only = t
+IDENTITÉ : database= somafrik_tenant01_stop_65899a65  server_major= 16  in_recovery= f  tx_read_only= on  row_security= off
+IDENTITÉ : schools_count= 50  first_school_created_on= 2026-12-08  snapshot_at= 2026-12-08 20:10:07.402426+00
+IDENTITÉ : fingerprint= 07793b4a6b9b55bdcfb72a38d378a190
+ BLOQUANT | EN_class_other_school                   |    1
+SECURITY-TENANT-01 PREFLIGHT VERDICT = STOP  (blocking_rows = 1 , info_anomaly_rows = 1 )
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:347: ERROR:  T01_PREFLIGHT : VERDICT STOP — écart bloquant non nul. Aucune réparation automatique.
+exit=3
+## 8. Base saine → GO attendu (sortie complète)
+Pager usage is off.
+role_read_only = t
+IDENTITÉ : database= somafrik_tenant01_seed_65899a65  server_major= 16  in_recovery= f  tx_read_only= on  row_security= off
+IDENTITÉ : schools_count= 50  first_school_created_on= 2026-12-08  snapshot_at= 2026-12-08 20:10:07.491131+00
+IDENTITÉ : fingerprint= fccefcbae55dcfbea48b7e0a5e67ae67
+     table_name      | rls_enabled | rls_forced | policies 
+---------------------+-------------+------------+----------
+ academic_years      | f           | f          |        0
+ classes             | f           | f          |        0
+ enrollments         | f           | f          |        0
+ schools             | f           | f          |        0
+ students            | f           | f          |        0
+ subjects            | f           | f          |        0
+ teacher_assignments | f           | f          |        0
+ teachers            | f           | f          |        0
+(8 rows)
+
+   kind   |                check_id                 | rows 
+----------+-----------------------------------------+------
+ BLOQUANT | ENV_session_replication_role_not_origin |    0
+ BLOQUANT | EN_class_other_school                   |    0
+ BLOQUANT | EN_null_school_id                       |    0
+ BLOQUANT | EN_null_student_id                      |    0
+ BLOQUANT | EN_null_year_id                         |    0
+ BLOQUANT | EN_orphan_class                         |    0
+ BLOQUANT | EN_orphan_school                        |    0
+ BLOQUANT | EN_orphan_student                       |    0
+ BLOQUANT | EN_orphan_year                          |    0
+ BLOQUANT | EN_student_other_school                 |    0
+ BLOQUANT | EN_year_other_school                    |    0
+ BLOQUANT | FK_existing_not_validated               |    0
+ BLOQUANT | FK_ri_triggers_count_mismatch           |    0
+ BLOQUANT | FK_ri_triggers_not_origin               |    0
+ BLOQUANT | PARENT_null_school_academic_years       |    0
+ BLOQUANT | PARENT_null_school_classes              |    0
+ BLOQUANT | PARENT_null_school_students             |    0
+ BLOQUANT | PARENT_null_school_subjects             |    0
+ BLOQUANT | PARENT_null_school_teachers             |    0
+ BLOQUANT | TA_class_other_school                   |    0
+ BLOQUANT | TA_null_class_id                        |    0
+ BLOQUANT | TA_null_school_id                       |    0
+ BLOQUANT | TA_null_subject_id                      |    0
+ BLOQUANT | TA_null_teacher_id                      |    0
+ BLOQUANT | TA_null_year_id                         |    0
+ BLOQUANT | TA_orphan_class                         |    0
+ BLOQUANT | TA_orphan_school                        |    0
+ BLOQUANT | TA_orphan_subject                       |    0
+ BLOQUANT | TA_orphan_teacher                       |    0
+ BLOQUANT | TA_orphan_year                          |    0
+ BLOQUANT | TA_subject_other_school                 |    0
+ BLOQUANT | TA_teacher_other_school                 |    0
+ BLOQUANT | TA_year_other_school                    |    0
+ INFO     | CLS_info_orphan_year_H4                 |    0
+ INFO     | CLS_info_year_other_school_H4           |    0
+ INFO     | EN_info_null_class_id                   |    0
+ INFO     | EN_info_total                           |   50
+ INFO     | EN_info_year_differs_from_class_year_H3 |    0
+ INFO     | TA_info_active                          |   57
+ INFO     | TA_info_total                           |   57
+ INFO     | TA_info_year_differs_from_class_year_H3 |    0
+(41 rows)
+
+     table_name      |                   conname                   | contype | convalidated | condeferrable | condeferred | confmatchtype | confupdtype | confdeltype | has_comment | t01_marker |                                            definition                                            
+---------------------+---------------------------------------------+---------+--------------+---------------+-------------+---------------+-------------+-------------+-------------+------------+--------------------------------------------------------------------------------------------------
+ academic_years      | academic_years_pkey                         | p       | t            | f             | f           |               |             |             | f           | f          | PRIMARY KEY (id)
+ academic_years      | academic_years_school_id_fkey               | f       | t            | f             | f           | s             | a           | a           | f           | f          | FOREIGN KEY (school_id) REFERENCES schools(id)
+ academic_years      | academic_years_school_id_name_key           | u       | t            | f             | f           |               |             |             | f           | f          | UNIQUE (school_id, name)
+ classes             | classes_academic_year_id_fkey               | f       | t            | f             | f           | s             | a           | a           | f           | f          | FOREIGN KEY (academic_year_id) REFERENCES academic_years(id)
+ classes             | classes_class_code_key                      | u       | t            | f             | f           |               |             |             | f           | f          | UNIQUE (class_code)
+ classes             | classes_group_id_fkey                       | f       | t            | f             | f           | s             | a           | a           | f           | f          | FOREIGN KEY (group_id) REFERENCES education_class_groups(id)
+ classes             | classes_level_id_fkey                       | f       | t            | f             | f           | s             | a           | a           | f           | f          | FOREIGN KEY (level_id) REFERENCES education_levels(id)
+ classes             | classes_pkey                                | p       | t            | f             | f           |               |             |             | f           | f          | PRIMARY KEY (id)
+ classes             | classes_school_id_fkey                      | f       | t            | f             | f           | s             | a           | a           | f           | f          | FOREIGN KEY (school_id) REFERENCES schools(id)
+ classes             | classes_stream_id_fkey                      | f       | t            | f             | f           | s             | a           | a           | f           | f          | FOREIGN KEY (stream_id) REFERENCES education_streams(id)
+ enrollments         | enrollments_academic_year_id_fkey           | f       | t            | f             | f           | s             | a           | a           | f           | f          | FOREIGN KEY (academic_year_id) REFERENCES academic_years(id)
+ enrollments         | enrollments_class_id_fkey                   | f       | t            | f             | f           | s             | a           | a           | f           | f          | FOREIGN KEY (class_id) REFERENCES classes(id)
+ enrollments         | enrollments_pkey                            | p       | t            | f             | f           |               |             |             | f           | f          | PRIMARY KEY (id)
+ enrollments         | enrollments_school_id_fkey                  | f       | t            | f             | f           | s             | a           | a           | f           | f          | FOREIGN KEY (school_id) REFERENCES schools(id)
+ enrollments         | enrollments_student_id_academic_year_id_key | u       | t            | f             | f           |               |             |             | f           | f          | UNIQUE (student_id, academic_year_id)
+ enrollments         | enrollments_student_id_fkey                 | f       | t            | f             | f           | s             | a           | a           | f           | f          | FOREIGN KEY (student_id) REFERENCES students(id)
+ students            | students_pkey                               | p       | t            | f             | f           |               |             |             | f           | f          | PRIMARY KEY (id)
+ students            | students_school_id_fkey                     | f       | t            | f             | f           | s             | a           | a           | f           | f          | FOREIGN KEY (school_id) REFERENCES schools(id)
+ students            | students_student_code_key                   | u       | t            | f             | f           |               |             |             | f           | f          | UNIQUE (student_code)
+ students            | students_user_id_fkey                       | f       | t            | f             | f           | s             | a           | a           | f           | f          | FOREIGN KEY (user_id) REFERENCES users(id)
+ subjects            | subjects_parent_same_school_fk              | f       | t            | f             | f           | s             | a           | r           | f           | f          | FOREIGN KEY (school_id, parent_subject_id) REFERENCES subjects(school_id, id) ON DELETE RESTRICT
+ subjects            | subjects_pkey                               | p       | t            | f             | f           |               |             |             | f           | f          | PRIMARY KEY (id)
+ subjects            | subjects_school_id_fkey                     | f       | t            | f             | f           | s             | a           | a           | f           | f          | FOREIGN KEY (school_id) REFERENCES schools(id)
+ teacher_assignments | teacher_assignments_academic_year_id_fkey   | f       | t            | f             | f           | s             | a           | a           | f           | f          | FOREIGN KEY (academic_year_id) REFERENCES academic_years(id)
+ teacher_assignments | teacher_assignments_class_id_fkey           | f       | t            | f             | f           | s             | a           | a           | f           | f          | FOREIGN KEY (class_id) REFERENCES classes(id)
+ teacher_assignments | teacher_assignments_pkey                    | p       | t            | f             | f           |               |             |             | f           | f          | PRIMARY KEY (id)
+ teacher_assignments | teacher_assignments_school_id_fkey          | f       | t            | f             | f           | s             | a           | a           | f           | f          | FOREIGN KEY (school_id) REFERENCES schools(id)
+ teacher_assignments | teacher_assignments_subject_id_fkey         | f       | t            | f             | f           | s             | a           | a           | f           | f          | FOREIGN KEY (subject_id) REFERENCES subjects(id)
+ teacher_assignments | teacher_assignments_teacher_id_fkey         | f       | t            | f             | f           | s             | a           | a           | f           | f          | FOREIGN KEY (teacher_id) REFERENCES teachers(id)
+ teachers            | teachers_pkey                               | p       | t            | f             | f           |               |             |             | f           | f          | PRIMARY KEY (id)
+ teachers            | teachers_school_id_fkey                     | f       | t            | f             | f           | s             | a           | a           | f           | f          | FOREIGN KEY (school_id) REFERENCES schools(id)
+ teachers            | teachers_teacher_code_key                   | u       | t            | f             | f           |               |             |             | f           | f          | UNIQUE (teacher_code)
+ teachers            | teachers_user_id_fkey                       | f       | t            | f             | f           | s             | a           | a           | f           | f          | FOREIGN KEY (user_id) REFERENCES users(id)
+(33 rows)
+
+     table_name      |                      index_name                      | indisunique | indisprimary | indisvalid | indisready | indislive | has_comment | t01_marker |                                                                                                            definition                                                                                                             
+---------------------+------------------------------------------------------+-------------+--------------+------------+------------+-----------+-------------+------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ academic_years      | academic_years_pkey                                  | t           | t            | t          | t          | t         | f           | f          | CREATE UNIQUE INDEX academic_years_pkey ON public.academic_years USING btree (id)
+ academic_years      | academic_years_school_id_name_key                    | t           | f            | t          | t          | t         | f           | f          | CREATE UNIQUE INDEX academic_years_school_id_name_key ON public.academic_years USING btree (school_id, name)
+ classes             | classes_class_code_key                               | t           | f            | t          | t          | t         | f           | f          | CREATE UNIQUE INDEX classes_class_code_key ON public.classes USING btree (class_code)
+ classes             | classes_pkey                                         | t           | t            | t          | t          | t         | f           | f          | CREATE UNIQUE INDEX classes_pkey ON public.classes USING btree (id)
+ classes             | idx_classes_school_updated_at_id                     | f           | f            | t          | t          | t         | f           | f          | CREATE INDEX idx_classes_school_updated_at_id ON public.classes USING btree (school_id, updated_at, id)
+ classes             | uq_classes_structural_offering                       | t           | f            | t          | t          | t         | f           | f          | CREATE UNIQUE INDEX uq_classes_structural_offering ON public.classes USING btree (school_id, academic_year_id, level_id, stream_id, group_id) NULLS NOT DISTINCT WHERE (level_id IS NOT NULL)
+ enrollments         | enrollments_pkey                                     | t           | t            | t          | t          | t         | f           | f          | CREATE UNIQUE INDEX enrollments_pkey ON public.enrollments USING btree (id)
+ enrollments         | enrollments_student_id_academic_year_id_key          | t           | f            | t          | t          | t         | f           | f          | CREATE UNIQUE INDEX enrollments_student_id_academic_year_id_key ON public.enrollments USING btree (student_id, academic_year_id)
+ enrollments         | idx_enrollments_school_class_status_student          | f           | f            | t          | t          | t         | f           | f          | CREATE INDEX idx_enrollments_school_class_status_student ON public.enrollments USING btree (school_id, class_id, status, student_id)
+ enrollments         | idx_enrollments_school_student_updated_at            | f           | f            | t          | t          | t         | f           | f          | CREATE INDEX idx_enrollments_school_student_updated_at ON public.enrollments USING btree (school_id, student_id, updated_at)
+ students            | idx_students_school_id                               | f           | f            | t          | t          | t         | f           | f          | CREATE INDEX idx_students_school_id ON public.students USING btree (school_id)
+ students            | idx_students_school_search                           | f           | f            | t          | t          | t         | f           | f          | CREATE INDEX idx_students_school_search ON public.students USING btree (school_id, student_code, first_name, last_name)
+ students            | students_identity_code_unique                        | t           | f            | t          | t          | t         | f           | f          | CREATE UNIQUE INDEX students_identity_code_unique ON public.students USING btree (identity_code) WHERE (identity_code IS NOT NULL)
+ students            | students_pkey                                        | t           | t            | t          | t          | t         | f           | f          | CREATE UNIQUE INDEX students_pkey ON public.students USING btree (id)
+ students            | students_school_id_id_uidx                           | t           | f            | t          | t          | t         | f           | f          | CREATE UNIQUE INDEX students_school_id_id_uidx ON public.students USING btree (school_id, id)
+ students            | students_school_login_code_unique                    | t           | f            | t          | t          | t         | f           | f          | CREATE UNIQUE INDEX students_school_login_code_unique ON public.students USING btree (school_id, login_code) WHERE (login_code IS NOT NULL)
+ students            | students_student_code_key                            | t           | f            | t          | t          | t         | f           | f          | CREATE UNIQUE INDEX students_student_code_key ON public.students USING btree (student_code)
+ students            | students_user_id_unique                              | t           | f            | t          | t          | t         | f           | f          | CREATE UNIQUE INDEX students_user_id_unique ON public.students USING btree (user_id) WHERE (user_id IS NOT NULL)
+ subjects            | idx_subjects_parent_subject_id                       | f           | f            | t          | t          | t         | f           | f          | CREATE INDEX idx_subjects_parent_subject_id ON public.subjects USING btree (parent_subject_id) WHERE (parent_subject_id IS NOT NULL)
+ subjects            | subjects_pkey                                        | t           | t            | t          | t          | t         | f           | f          | CREATE UNIQUE INDEX subjects_pkey ON public.subjects USING btree (id)
+ subjects            | uq_subjects_parent_child_name                        | t           | f            | t          | t          | t         | f           | f          | CREATE UNIQUE INDEX uq_subjects_parent_child_name ON public.subjects USING btree (school_id, parent_subject_id, lower(btrim(name))) WHERE (parent_subject_id IS NOT NULL)
+ subjects            | uq_subjects_school_id_id                             | t           | f            | t          | t          | t         | f           | f          | CREATE UNIQUE INDEX uq_subjects_school_id_id ON public.subjects USING btree (school_id, id)
+ subjects            | uq_subjects_school_subject_code                      | t           | f            | t          | t          | t         | f           | f          | CREATE UNIQUE INDEX uq_subjects_school_subject_code ON public.subjects USING btree (school_id, subject_code)
+ teacher_assignments | idx_teacher_assignments_school_teacher_updated_at_id | f           | f            | t          | t          | t         | f           | f          | CREATE INDEX idx_teacher_assignments_school_teacher_updated_at_id ON public.teacher_assignments USING btree (school_id, teacher_id, updated_at, id)
+ teacher_assignments | idx_teacher_assignments_school_updated_at_id         | f           | f            | t          | t          | t         | f           | f          | CREATE INDEX idx_teacher_assignments_school_updated_at_id ON public.teacher_assignments USING btree (school_id, updated_at, id)
+ teacher_assignments | teacher_assignments_pkey                             | t           | t            | t          | t          | t         | f           | f          | CREATE UNIQUE INDEX teacher_assignments_pkey ON public.teacher_assignments USING btree (id)
+ teacher_assignments | uq_teacher_assignments_active_tuple                  | t           | f            | t          | t          | t         | f           | f          | CREATE UNIQUE INDEX uq_teacher_assignments_active_tuple ON public.teacher_assignments USING btree (teacher_id, class_id, subject_id, academic_year_id, assignment_role) WHERE (COALESCE(status, 'active'::text) = 'active'::text)
+ teachers            | idx_teachers_school_legacy_code                      | f           | f            | t          | t          | t         | f           | f          | CREATE INDEX idx_teachers_school_legacy_code ON public.teachers USING btree (school_id, legacy_teacher_code) WHERE (legacy_teacher_code IS NOT NULL)
+ teachers            | teachers_pkey                                        | t           | t            | t          | t          | t         | f           | f          | CREATE UNIQUE INDEX teachers_pkey ON public.teachers USING btree (id)
+ teachers            | teachers_school_user_unique                          | t           | f            | t          | t          | t         | f           | f          | CREATE UNIQUE INDEX teachers_school_user_unique ON public.teachers USING btree (school_id, user_id) WHERE (user_id IS NOT NULL)
+ teachers            | teachers_teacher_code_key                            | t           | f            | t          | t          | t         | f           | f          | CREATE UNIQUE INDEX teachers_teacher_code_key ON public.teachers USING btree (teacher_code)
+(31 rows)
+
+ table_name |                tgname                 | tgenabled |                                                                                                                  definition                                                                                                                   
+------------+---------------------------------------+-----------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ students   | students_permanent_identity_immutable | O         | CREATE TRIGGER students_permanent_identity_immutable BEFORE UPDATE OF student_code, identity_code, login_code, identity_initials, identity_year ON public.students FOR EACH ROW EXECUTE FUNCTION somafrik_assign_permanent_student_identity()
+ students   | students_permanent_identity_insert    | O         | CREATE TRIGGER students_permanent_identity_insert BEFORE INSERT ON public.students FOR EACH ROW EXECUTE FUNCTION somafrik_assign_permanent_student_identity()
+ subjects   | trg_subjects_hierarchy                | O         | CREATE TRIGGER trg_subjects_hierarchy BEFORE INSERT OR UPDATE OF parent_subject_id ON public.subjects FOR EACH ROW EXECUTE FUNCTION somafrik_assert_subject_hierarchy()
+ teachers   | teachers_business_profile_exclusivity | O         | CREATE TRIGGER teachers_business_profile_exclusivity BEFORE INSERT OR UPDATE OF user_id, school_id, status ON public.teachers FOR EACH ROW EXECUTE FUNCTION somafrik_assert_business_profile_exclusivity()
+(4 rows)
+
+                reserved_name                |    existing_relation     | existing_constraint 
+---------------------------------------------+--------------------------+---------------------
+ enrollments_academic_year_tenant_fk         |                          | 
+ enrollments_class_tenant_fk                 |                          | 
+ enrollments_student_tenant_fk               |                          | 
+ students_school_id_id_uidx                  | relkind=i, même schéma=t | 
+ teacher_assignments_academic_year_tenant_fk |                          | 
+ teacher_assignments_class_tenant_fk         |                          | 
+ teacher_assignments_subject_tenant_fk       |                          | 
+ teacher_assignments_teacher_tenant_fk       |                          | 
+ uq_academic_years_school_id_id              |                          | 
+ uq_classes_school_id_id                     |                          | 
+ uq_subjects_school_id_id                    | relkind=i, même schéma=t | 
+ uq_teachers_school_id_id                    |                          | 
+(12 rows)
+
+     table_name      | estimated_rows | total_size 
+---------------------+----------------+------------
+ academic_years      |             -1 | 48 kB
+ classes             |             -1 | 72 kB
+ enrollments         |             -1 | 112 kB
+ students            |             -1 | 168 kB
+ subjects            |             -1 | 80 kB
+ teacher_assignments |             -1 | 112 kB
+ teachers            |             -1 | 104 kB
+(7 rows)
+
+SECURITY-TENANT-01 PREFLIGHT VERDICT = GO  (blocking_rows = 0 , info_anomaly_rows = 0 )
+ROLLBACK
+## 9. Fixture H3/H4 (INFO, non bloquant) → GO, info_anomaly_rows = somme EXPLICITE des 4 compteurs H3/H4
+ INFO     | CLS_info_orphan_year_H4                 |    0
+ INFO     | CLS_info_year_other_school_H4           |    1
+ INFO     | EN_info_year_differs_from_class_year_H3 |    1
+ INFO     | TA_info_year_differs_from_class_year_H3 |    1
+SECURITY-TENANT-01 PREFLIGHT VERDICT = GO  (blocking_rows = 0 , info_anomaly_rows = 3 )
+somme explicite H3/H4 = 3 ; CLS_info_year_other_school_H4 = 1
+## 10. Trigger RI d'une FK existante en mode REPLICA (R) → STOP attendu (R seul ≠ actif en origin)
+role_read_only = t
+IDENTITÉ : database= somafrik_tenant01_ri_65899a65  server_major= 16  in_recovery= f  tx_read_only= on  row_security= off
+IDENTITÉ : schools_count= 50  first_school_created_on= 2026-12-08  snapshot_at= 2026-12-08 20:10:07.946732+00
+IDENTITÉ : fingerprint= 0aa5f6be9db76e813cf4e71fae87cca6
+ BLOQUANT | EN_class_other_school                   |    0
+SECURITY-TENANT-01 PREFLIGHT VERDICT = STOP  (blocking_rows = 1 , info_anomaly_rows = 3 )
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:347: ERROR:  T01_PREFLIGHT : VERDICT STOP — écart bloquant non nul. Aucune réparation automatique.
+exit=3
+ BLOQUANT | FK_ri_triggers_not_origin               |    1
+## 11. session_replication_role = replica forcé sur la base → STOP attendu
+role_read_only = t
+IDENTITÉ : database= somafrik_tenant01_ri_65899a65  server_major= 16  in_recovery= f  tx_read_only= on  row_security= off
+IDENTITÉ : schools_count= 50  first_school_created_on= 2026-12-08  snapshot_at= 2026-12-08 20:10:08.24168+00
+IDENTITÉ : fingerprint= 0aa5f6be9db76e813cf4e71fae87cca6
+ BLOQUANT | EN_class_other_school                   |    0
+SECURITY-TENANT-01 PREFLIGHT VERDICT = STOP  (blocking_rows = 2 , info_anomaly_rows = 3 )
+psql:/home/user/Somafrik/docs/audit/security-tenant-01/preflight_cross_tenant_readonly.sql:347: ERROR:  T01_PREFLIGHT : VERDICT STOP — écart bloquant non nul. Aucune réparation automatique.
+exit=3
+ BLOQUANT | ENV_session_replication_role_not_origin |    2
+restauration : GO
