@@ -343,3 +343,20 @@ test("H2 couverture statique : tout upsert sur code unique global des trois fich
     "scripts/seed-platform-bulk.js:teacher_code:seed",
   ]);
 });
+
+test("H2 non-régression : seed-demo-public exécute toujours le writer bulk ; un simple require n'exécute rien", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  // Le writer n'exécute main() qu'en CLI ; l'adaptateur Démo publique (demo:reset) doit l'appeler explicitement.
+  const bulk = require("../scripts/seed-platform-bulk");
+  assert.equal(typeof bulk.runCli, "function");
+  assert.equal(typeof bulk.insertSchoolBundle, "function");
+  const adapter = fs.readFileSync(path.resolve(__dirname, "../scripts/seed-demo-public.js"), "utf8");
+  assert.match(adapter, /require\("\.\/seed-platform-bulk"\)\.runCli\(\);/);
+  // Aucun autre module ne dépend d'un effet de bord au require de ces deux scripts.
+  const { execFileSync } = require("node:child_process");
+  const refs = execFileSync("git", ["grep", "-n", "-E", "require\\([\"'][./]*(scripts/)?(seed-platform-bulk|migrate-test-data)[\"']\\)", "--", "backend", "scripts"],
+    { cwd: path.resolve(__dirname, "../.."), encoding: "utf8" }).trim().split("\n").filter(Boolean)
+    .filter((l) => !l.startsWith("backend/db/secTenantSeedH2.pg.test.js"));
+  assert.deepEqual(refs.map((l) => l.split(":")[0]), ["backend/scripts/seed-demo-public.js"]);
+});

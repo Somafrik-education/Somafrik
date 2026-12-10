@@ -659,11 +659,18 @@ async function main() {
   }
 }
 
-if (require.main === module) {
-  main().catch((error) => {
+// Exécution CLI : directe (`node seed-platform-bulk.js`) ou via l'adaptateur Démo publique
+// (seed-demo-public.js appelle runCli() après avoir injecté son builder). Un simple require
+// (tests H2) n'exécute rien.
+function runCli() {
+  return main().catch((error) => {
     console.error(error);
     process.exit(1);
   });
 }
 
-module.exports = { insertSchoolBundle };
+if (require.main === module) {
+  runCli();
+}
+
+module.exports = { insertSchoolBundle, runCli };
