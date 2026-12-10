@@ -3,6 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const { Pool } = require("pg");
 const { hashSecret } = require("../services/credentialService");
+const { requireSameTenantRow } = require("./tenantSeedGuard");
 const {
   shouldSeedDemoData,
   isStudentDemoAccount,
@@ -5703,9 +5704,10 @@ class PostgresRepository {
         `INSERT INTO classes (school_id, academic_year_id, class_code, name, level, section, status)
          VALUES ($1, $2, $3, $4, $5, $6, 'active')
          ON CONFLICT (class_code) DO UPDATE SET name = EXCLUDED.name
+           WHERE classes.school_id = EXCLUDED.school_id
          RETURNING id`,
         [schoolId, academicYear.id, schoolClass.publicId, schoolClass.name, schoolClass.level, schoolClass.track]
-      );
+      ).then((r) => requireSameTenantRow(r, { table: "classes", codeColumn: "class_code", code: schoolClass.publicId, schoolId }));
       classIds.set(schoolClass.name, row.id);
       classIds.set(schoolClass.id, row.id);
     }
@@ -5732,9 +5734,10 @@ class PostgresRepository {
         `INSERT INTO teachers (school_id, user_id, teacher_code, speciality, hire_date, status)
          VALUES ($1, $2, $3, $4, $5, 'active')
          ON CONFLICT (teacher_code) DO UPDATE SET speciality = EXCLUDED.speciality
+           WHERE teachers.school_id = EXCLUDED.school_id
          RETURNING id`,
         [schoolId, userId, teacher.publicId, teacher.mainSubject, "2025-09-01"]
-      );
+      ).then((r) => requireSameTenantRow(r, { table: "teachers", codeColumn: "teacher_code", code: teacher.publicId, schoolId }));
       teacherIds.set(teacher.id, row.id);
       teacherIds.set(teacher.publicId, row.id);
 
@@ -5758,6 +5761,7 @@ class PostgresRepository {
         `INSERT INTO students (school_id, student_code, first_name, last_name, gender, birth_date, birth_place, photo_url, parent_phone, parent_email, status)
          VALUES ($1, $2, $3, $4, $5, $6, '', '', $7, $8, $9)
          ON CONFLICT (student_code) DO UPDATE SET first_name = EXCLUDED.first_name
+           WHERE students.school_id = EXCLUDED.school_id
          RETURNING id, student_code`,
         [
           schoolId,
@@ -5770,7 +5774,7 @@ class PostgresRepository {
           student.parentEmail,
           student.archived ? "archived" : "active",
         ]
-      );
+      ).then((r) => requireSameTenantRow(r, { table: "students", codeColumn: "student_code", code: student.matricule, schoolId }));
       studentIds.set(student.id, row.id);
       studentIds.set(student.matricule, row.id);
       studentIds.set(row.student_code, row.id);
