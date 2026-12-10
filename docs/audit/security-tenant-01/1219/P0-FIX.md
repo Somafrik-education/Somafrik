@@ -139,6 +139,28 @@ Deux sources d'approbation, et seulement deux :
    dans `pg_database`, `system_identifier` = identifiant approuvé. L'approbation produite est ensuite
    recomparée à l'identité réelle par la portée de seed, puis inscrite dans le marqueur.
 
+**Modèle de confiance (revue CTO 7586401733).** L'approbation « cluster de test jetable » couvre le
+**cluster entier** : toute base vierge créée sur ce cluster peut être bootstrapée au démarrage (l'OID
+d'une base de banc n'existe qu'après sa création). Cette approbation repose sur :
+- runner de baseline : le cluster désigné par `SOMAFRIK_TEST_PG_URL` (loopback, base sentinelle
+  `somafrik_disposable_test_cluster` portant le commentaire `somafrik:disposable-test-cluster`,
+  toutes les bases du cluster reconnues comme bases de test) — vérifications existantes de
+  `backend-test-baseline-guards.js`, faites avant toute connexion des tests ;
+- CI hors runner : le service `postgres:16` propre au job (`services:` du workflow), joint en
+  loopback ; `approve-disposable-test-cluster.js` refuse avant toute connexion hors GitHub Actions,
+  hors `NODE_ENV=test`, toute URL non loopback ou de fournisseur, tout paramètre `host`/`hostaddr`
+  non local, `APP_ENV` production / préproduction / démo et Render
+  (`backend/scripts/approveDisposableTestCluster.test.js`), puis lit l'identifiant en transaction
+  `READ ONLY` et refuse une adresse serveur non locale. Les URL lues sont celles du job
+  (`localhost:5432`, identifiants de test), jamais une URL réelle : aucun secret n'est référencé.
+
+Un cluster non dédié est refusé de deux façons : l'outillage refuse de l'approuver (sentinelle
+absente, URL non locale), et le démarrage refuse toute base dont le `system_identifier` diffère de
+l'identifiant approuvé (`cluster_mismatch`, tests unitaire et PostgreSQL). Endpoint ambigu
+(`?host=`, `?hostaddr=`, `?port=`, `?dbname=`, `?service=`, configuration sans chaîne de connexion) :
+refusé (`endpoint_not_approvable`). La vérification de l'identité serveur (adresse, port, nom, OID,
+cluster) est conservée au démarrage, indépendamment de l'étape CI.
+
 Les ≈ 170 harnais ne sont pas modifiés : toutes leurs bases sont créées sur le cluster jetable
 approuvé. Une base d'un autre cluster (préproduction, production, copie restaurée ailleurs) a un
 `system_identifier` différent et reste refusée ; une base non vierge reste refusée quelle que soit
