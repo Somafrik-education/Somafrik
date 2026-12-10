@@ -11,7 +11,7 @@ const assert = require("node:assert/strict");
 const { DISPOSABLE_TEST_CLUSTER_ENV, poolEndpoint, resolveBootBootstrapApproval } = require("./demoBootApproval");
 
 const SYSID = "7441234567890123456";
-const URL_OK = "postgres://u:p@127.0.0.1:5442/somafrik_x_it";
+const URL_OK = "postgres://127.0.0.1:5442/somafrik_x_it";
 
 function fakeClient(server = {}) {
   const queries = [];
@@ -73,8 +73,8 @@ test("refus du cluster de test : environnement, endpoint et identité serveur", 
     ["node_env_not_test", URL_OK, clusterEnv({ NODE_ENV: "production" }), {}],
     ["endpoint_not_disposable", URL_OK, clusterEnv({ APP_ENV: "demo" }), {}],
     ["endpoint_not_disposable", URL_OK, clusterEnv({ RENDER: "true" }), {}],
-    ["endpoint_not_disposable", "postgres://u:p@db.internal:5432/somafrik_x_it", clusterEnv(), {}],
-    ["endpoint_not_disposable", "postgres://u:p@x.render.com:5432/somafrik_x_it", clusterEnv(), {}],
+    ["endpoint_not_disposable", "postgres://db.internal:5432/somafrik_x_it", clusterEnv(), {}],
+    ["endpoint_not_disposable", "postgres://x.render.com:5432/somafrik_x_it", clusterEnv(), {}],
     ["endpoint_not_approvable", `${URL_OK}?host=127.0.0.1`, clusterEnv(), {}],
     ["endpoint_not_approvable", { host: "127.0.0.1", database: "somafrik_x_it" }, clusterEnv(), {}],
     ["server_address_not_local", URL_OK, clusterEnv(), { addr: "203.0.113.7" }],

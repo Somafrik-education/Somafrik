@@ -128,7 +128,7 @@ Deux sources d'approbation, et seulement deux :
    fourni **hors bande** par l'outillage de test — jamais déduit par le backend :
    - `scripts/backend-test-baseline.js` (shards PostgreSQL de `pr-gates`, baseline) : identifiant du
      cluster vérifié par la base sentinelle et son commentaire, transmis aux tests ;
-   - 19 workflows à service PostgreSQL éphémère : étape « Approve disposable test cluster for Demo
+   - 18 workflows à service PostgreSQL éphémère : étape « Approve disposable test cluster for Demo
      bootstrap (read-only, #1219) » (`backend/scripts/approve-disposable-test-cluster.js` : GitHub
      Actions, `NODE_ENV=test`, URL loopback jetable, adresse serveur locale, transaction
      `READ ONLY`).
@@ -222,7 +222,7 @@ PostgreSQL, non modifié).
   explicite. `docker-compose.yml` : valeur par défaut `false`. Les modèles préproduction, démo et
   production ne sont pas modifiés.
 - `backend/package.json` : script `demo:bootstrap` (`-- --print-identity` en lecture seule).
-- Révision 4 : 19 workflows reçoivent l'étape d'approbation en lecture seule du cluster éphémère du
+- Révision 4 : 18 workflows reçoivent l'étape d'approbation en lecture seule du cluster éphémère du
   job (§3.2), après l'installation des dépendances ; `scripts/backend-test-baseline.js` transmet
   l'identifiant du cluster vérifié. Aucune étape ni test retiré.
 - `demo-entry-api.yml` (révision 3) : étape « Read disposable Demo database identity (read-only) »
@@ -233,6 +233,9 @@ PostgreSQL, non modifié).
   bord au require » inclut désormais `reset-demo-environment.js`, qui appelle explicitement
   `writePlatformSeed`), `demoSeedUserLoginIdentity.pg.test.js` (consentement explicite limité à
   sa base jetable : job Risk-targeted), `verify-demo-entry-api.js` (nouvelles gardes du reset).
+- Révision 4 : `postgresSeedUserRoles.pg.test.js`, seul banc de la baseline qui démarre le serveur en
+  `NODE_ENV=development`, reçoit l'approbation opérateur explicite de sa base jetable (endpoint,
+  cluster, OID lus avant le démarrage) ; assertions inchangées.
 
 ## 7. Preuves
 
