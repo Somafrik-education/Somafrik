@@ -1137,8 +1137,12 @@ test("#1219 identité du marqueur : copie, restauration, homonyme recréé → r
       return;
     }
     const restored = await createDatabase("ident_restored");
+    // pg_dump client plus récent que le serveur (runner CI : pg_dump 17 → PostgreSQL 16) : seule la
+    // ligne de session « SET transaction_timeout » (paramètre ≥ 17) est retirée ; le contenu restauré
+    // est inchangé.
+    const script = dump.stdout.replace(/^SET transaction_timeout = .*;$/m, "");
     const load = spawnSync("psql", ["-q", "-v", "ON_ERROR_STOP=1", "--dbname", withDatabase(DATABASE_URL, restored)], {
-      input: dump.stdout,
+      input: script,
       encoding: "utf8",
       maxBuffer: 1024 * 1024 * 64,
     });

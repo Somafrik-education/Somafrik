@@ -17,7 +17,7 @@
     user_roles actifs dans cet établissement : 6
     comptes plateforme (school_id NULL) créés : 5
     pays ajoutés : 50
-############ ARBRE APRES : 53057f4a4ce9ce72735a0a912a5c68e2524c7805
+############ ARBRE APRES : 13dc5506b4b71c2a7a565ed9ae98d93fa56be805
 == T0 témoins : défaut (aucune variable), SOMAFRIK_SKIP_DEMO_SEED=true, NODE_ENV=production
     démarrage [] exit=0
     démarrage [SOMAFRIK_SKIP_DEMO_SEED=true] exit=0
