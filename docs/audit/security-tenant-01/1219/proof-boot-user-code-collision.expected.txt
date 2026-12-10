@@ -1,0 +1,23 @@
+HEAD=1d3429d93b5fd3245e33c3e02628b14d50e37c26
+== T0 témoins fail-closed : SOMAFRIK_SKIP_DEMO_SEED=true, puis NODE_ENV=production
+    démarrage SOMAFRIK_SKIP_DEMO_SEED=true exit=0
+    démarrage NODE_ENV=production exit=0
+    users inchangés : OUI
+== T1 collision user_code avec un compte d'un autre établissement (seed démo actif, NODE_ENV non défini)
+  avant :
+    USR-2026-000001    role=TEACHER      ecole=SCH-FICTIFB0001  pin=intact pwd=intact tel=intact user_roles_actifs=[]
+    USR-2026-000002    role=TEACHER      ecole=SCH-FICTIFB0001  pin=intact pwd=intact tel=intact user_roles_actifs=[]
+    USR-2026-000004    role=TEACHER      ecole=SCH-FICTIFB0001  pin=intact pwd=intact tel=intact user_roles_actifs=[]
+    USR-FICTIF-TEMOIN  role=TEACHER      ecole=SCH-FICTIFB0001  pin=intact pwd=intact tel=intact user_roles_actifs=[]
+    démarrage  exit=0
+  après un démarrage :
+    USR-2026-000001    role=SCHOOL_ADMIN ecole=NULL             pin=ECRASE pwd=ECRASE tel=ECRASE user_roles_actifs=[SCHOOL_ADMIN@NULL,TEACHER@SCH-FICTIFB0001]
+    USR-2026-000002    role=SUPER_ADMIN  ecole=NULL             pin=ECRASE pwd=ECRASE tel=ECRASE user_roles_actifs=[SUPER_ADMIN@NULL,TEACHER@SCH-FICTIFB0001]
+    USR-2026-000004    role=TEACHER      ecole=SCH-FICTIFB0001  pin=intact pwd=intact tel=intact user_roles_actifs=[TEACHER@SCH-FICTIFB0001]
+    USR-FICTIF-TEMOIN  role=TEACHER      ecole=SCH-FICTIFB0001  pin=intact pwd=intact tel=intact user_roles_actifs=[TEACHER@SCH-FICTIFB0001]
+    seedIfEmpty exécuté : non
+== T2 établissement fictif portant le school_code de l'école de démo (CD-2026-0001, format hérité)
+    démarrage  exit=0
+    comptes créés dans l'établissement fictif : 6 ; rôles : PARENT,PREFET_ETUDES,PROVISEUR,SCHOOL_ADMIN,SECRETARY,TEACHER
+    dont user_roles actifs dans cet établissement : 6
+résidu : 0
