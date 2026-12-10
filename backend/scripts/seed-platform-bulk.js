@@ -26,6 +26,7 @@ const {
   upsertSeedUser,
 } = require("../db/demoSeedProvenance");
 const { assertDemoSeedCliAllowed } = require("../lib/demoSeedPolicy");
+const { resolveDemoBootstrapApproval } = require("../lib/demoResetSafety");
 const { hashSeedUserSecrets, assertAcceptableSuperadminPassword } = require("../lib/superadminSeedSecret");
 
 const ROLE_TO_DB = {
@@ -592,13 +593,87 @@ async function bootstrapSuperAdminOnly(client) {
   return { identifier, password };
 }
 
+/**
+ * #1219 / LOT B — écritures du seed (purge comprise si `fresh`) sur le client d'une transaction
+ * DÉJÀ ouverte et dont la portée de seed est déjà ouverte (openDemoSeedScope). N'émet ni BEGIN
+ * ni COMMIT : l'appelant (main ci-dessous ou le reset Démo, transaction unique) décide.
+ */
+async function writePlatformSeed(
+  client,
+  seed,
+  { fresh = false, bootstrapOnly = false, log = console.log, afterPurge = async () => {} } = {},
+) {
+  if (fresh) {
+    log("Suppression des données existantes…");
+    await wipeDatabase(client);
+    await afterPurge();
+  } else {
+    // #1219 : --force n'opère que sur une base dont tous les établissements sont des
+    // établissements de démonstration (backoffice_state est global).
+    const foreign = await one(
+      client,
+      `SELECT COUNT(*)::int AS count FROM schools s
+       WHERE NOT EXISTS (SELECT 1 FROM demo_seed_schools dss WHERE dss.school_id = s.id)`,
+    );
+    if (foreign.count > 0) {
+      const error = new Error(
+        `SECURITY-TENANT-01/#1219 : --force refusé, la base contient ${foreign.count} établissement(s) non démo. Aucune écriture.`,
+      );
+      error.code = TENANT_SEED_SCHOOL_NOT_DEMO;
+      throw error;
+    }
+  }
+
+  let bootstrapCredentials = null;
+  if (bootstrapOnly && fresh) {
+    bootstrapCredentials = await bootstrapSuperAdminOnly(client);
+  }
+
+  log("Insertion des pays et établissements…");
+  const countryIds = await insertCountries(client, seed.countries);
+  const schoolIds = await insertSchools(client, seed.platformSchools, countryIds);
+  await insertSubscriptions(client, seed.subscriptions, schoolIds);
+  await insertUsers(client, seed.userAccounts, schoolIds);
+
+  log(`Alimentation académique de ${seed.schoolBundles.length} établissements…`);
+  for (const [index, bundle] of seed.schoolBundles.entries()) {
+    const schoolId = schoolIds.get(bundle.school.code);
+    await insertSchoolBundle(client, bundle, schoolId);
+    if ((index + 1) % 5 === 0 || index + 1 === seed.schoolBundles.length) {
+      log(`  ${index + 1}/${seed.schoolBundles.length} établissements traités`);
+    }
+  }
+
+  const payload = buildBackOfficePayload(seed);
+  await client.query(
+    `INSERT INTO backoffice_state (state_key, state_payload, updated_at)
+     VALUES ('default', $1::jsonb, NOW())
+     ON CONFLICT (state_key) DO UPDATE SET state_payload = EXCLUDED.state_payload, updated_at = NOW()`,
+    [JSON.stringify(payload)],
+  );
+  return { bootstrapCredentials };
+}
+
 async function main() {
   const fresh = process.argv.includes("--fresh");
   const bootstrapOnly = process.argv.includes("--bootstrap") && !process.argv.includes("--no-seed");
+  if (fresh && process.env.SOMAFRIK_PUBLIC_DEMO_SEED_ADAPTER === "1") {
+    // #1219 / LOT B : la purge du dataset public Démo n'existe que dans demo:reset, qui couvre
+    // purge, seed, abonnement, planning, showcase, durcissement et validation finale dans UNE
+    // transaction. Un --fresh isolé laisserait des identifiants non durcis : refus.
+    const error = new Error(
+      "SECURITY-TENANT-01/#1219 : seed-demo-public --fresh refusé. Utiliser « npm --prefix backend run demo:reset » " +
+        "(transaction unique). Aucune purge, aucune écriture.",
+    );
+    error.code = "DEMO_RESET_NOT_ATOMIC";
+    throw error;
+  }
   // #1219 : la purge (--fresh) n'existe QUE dans le canal reset Démo (autorisation distincte,
-  // endpoint et cluster approuvés, marqueur persistant vérifié avant purge). Sans --fresh :
-  // canal général non destructif (bootstrap d'une base vierge ou complément d'une base démo).
+  // endpoint, cluster et oid approuvés, marqueur persistant vérifié avant purge). Sans --fresh :
+  // canal général non destructif (bootstrap d'une base vierge à l'identité approuvée, ou
+  // complément d'une base démo dont le marqueur correspond à la base courante).
   const authorization = assertDemoSeedCliAllowed(process.env, { demoReset: fresh, script: "seed-platform-bulk" });
+  const bootstrapApproval = fresh ? null : resolveDemoBootstrapApproval(process.env, { required: false });
   const seed = buildBulkPlatformSeed();
   const pool = new Pool({ connectionString: resolveDatabaseUrl() });
 
@@ -625,58 +700,24 @@ async function main() {
       const scope = fresh
         ? await openDemoSeedScope(client, { mode: "reset", approval: authorization.approval })
         : assertDemoScopeQualified(
-            await openDemoSeedScope(client, { mode: "seed", source: "cli:seed-platform-bulk" }),
+            await openDemoSeedScope(client, {
+              mode: "seed",
+              approval: bootstrapApproval,
+              source: "cli:seed-platform-bulk",
+            }),
             "seed-platform-bulk",
           );
       console.log(`Base cible : statut ${scope.status}.`);
 
-      if (fresh) {
-        console.log("Suppression des données existantes…");
-        await wipeDatabase(client);
-      } else {
-        // #1219 : --force n'opère que sur une base dont tous les établissements sont des
-        // établissements de démonstration (backoffice_state est global).
-        const foreign = await one(
-          client,
-          `SELECT COUNT(*)::int AS count FROM schools s
-           WHERE NOT EXISTS (SELECT 1 FROM demo_seed_schools dss WHERE dss.school_id = s.id)`,
+      const written = await writePlatformSeed(client, seed, {
+        fresh,
+        bootstrapOnly: bootstrapOnly && process.argv.includes("--bootstrap"),
+      });
+      if (written.bootstrapCredentials) {
+        console.log(
+          `Super admin bootstrap : ${written.bootstrapCredentials.identifier} / ${written.bootstrapCredentials.password}`,
         );
-        if (foreign.count > 0) {
-          const error = new Error(
-            `SECURITY-TENANT-01/#1219 : --force refusé, la base contient ${foreign.count} établissement(s) non démo. Aucune écriture.`,
-          );
-          error.code = TENANT_SEED_SCHOOL_NOT_DEMO;
-          throw error;
-        }
       }
-
-      if (bootstrapOnly && fresh && process.argv.includes("--bootstrap")) {
-        const creds = await bootstrapSuperAdminOnly(client);
-        console.log(`Super admin bootstrap : ${creds.identifier} / ${creds.password}`);
-      }
-
-      console.log("Insertion des pays et établissements…");
-      const countryIds = await insertCountries(client, seed.countries);
-      const schoolIds = await insertSchools(client, seed.platformSchools, countryIds);
-      await insertSubscriptions(client, seed.subscriptions, schoolIds);
-      await insertUsers(client, seed.userAccounts, schoolIds);
-
-      console.log(`Alimentation académique de ${seed.schoolBundles.length} établissements…`);
-      for (const [index, bundle] of seed.schoolBundles.entries()) {
-        const schoolId = schoolIds.get(bundle.school.code);
-        await insertSchoolBundle(client, bundle, schoolId);
-        if ((index + 1) % 5 === 0 || index + 1 === seed.schoolBundles.length) {
-          console.log(`  ${index + 1}/${seed.schoolBundles.length} établissements traités`);
-        }
-      }
-
-      const payload = buildBackOfficePayload(seed);
-      await client.query(
-        `INSERT INTO backoffice_state (state_key, state_payload, updated_at)
-         VALUES ('default', $1::jsonb, NOW())
-         ON CONFLICT (state_key) DO UPDATE SET state_payload = EXCLUDED.state_payload, updated_at = NOW()`,
-        [JSON.stringify(payload)],
-      );
 
       await client.query("COMMIT");
     } catch (error) {
@@ -727,4 +768,4 @@ if (require.main === module) {
   runCli();
 }
 
-module.exports = { insertSchoolBundle, runCli };
+module.exports = { insertSchoolBundle, runCli, writePlatformSeed };

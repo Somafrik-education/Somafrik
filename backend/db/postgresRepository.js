@@ -10,6 +10,7 @@ const {
   resolveStudentDemoLoginIdentity,
 } = require("../lib/demoSeedPolicy");
 const {
+  DEMO_DATABASE_IDENTITY_MISMATCH,
   insertOrReuseDemoSchool,
   openDemoSeedScope,
   seedProvenanceScopeSql,
@@ -732,13 +733,23 @@ class PostgresRepository {
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
-      const scope = await openDemoSeedScope(client, { mode: "seed", source: "boot" });
+      let scope;
+      try {
+        scope = await openDemoSeedScope(client, { mode: "boot", source: "boot" });
+      } catch (error) {
+        if (error?.code !== DEMO_DATABASE_IDENTITY_MISMATCH) throw error;
+        // #1219 : marqueur d'une autre base (copie, restauration, base homonyme recréée) :
+        // refus, aucune écriture, aucune GUC ; le démarrage continue sans seed.
+        await client.query("ROLLBACK");
+        console.warn(`[demo-seed] #1219 : seed démo refusé — ${DEMO_DATABASE_IDENTITY_MISMATCH} (aucune écriture).`);
+        return;
+      }
       if (scope.status === "unqualified") {
         // #1219 : base non vierge sans marqueur de propriété démo (préprod, prod, base réelle
         // ou base de dev antérieure) : aucun DDL, aucune écriture ; le démarrage continue.
         await client.query("ROLLBACK");
         console.warn(
-          "[demo-seed] #1219 : seed démo ignoré — base non vierge sans marqueur de propriété démo (aucune écriture).",
+          `[demo-seed] #1219 : seed démo ignoré — base non vierge sans marqueur de propriété démo (${scope.reason}, aucune écriture).`,
         );
         return;
       }

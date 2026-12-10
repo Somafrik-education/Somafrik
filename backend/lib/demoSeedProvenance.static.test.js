@@ -61,6 +61,31 @@ test("#1219 openDemoSeedScope appelé seulement par le boot de seed et les CLI d
   assert.ok(body.slice(0, 600).includes("openDemoSeedScope("), "l'appel est dans runDemoSeedTransaction");
   assert.equal((repo.match(/this\.runDemoSeedTransaction\(\)/g) || []).length, 1, "un seul point d'entrée");
   assert.match(repo, /if \(shouldWriteDemoSeedToPostgres\(\)\) \{\s*await this\.runDemoSeedTransaction\(\);/);
+  // Le mode « boot » (bootstrap vierge sans identité approuvée, exception soumise à arbitrage
+  // CTO) n'est utilisé que par runDemoSeedTransaction.
+  assert.deepEqual(filesMatching(/mode:\s*"boot"/), ["backend/db/postgresRepository.js"]);
+});
+
+test("#1219 LOT B : le reset Démo est une transaction unique, sans sous-processus ni crochet hors tests", () => {
+  const reset = read("backend/scripts/reset-demo-environment.js");
+  assert.doesNotMatch(reset, /child_process|spawnSync|execFile/, "aucun sous-processus");
+  assert.equal((reset.match(/client\.query\("BEGIN"\)/g) || []).length, 2, "verifyResetTarget (lecture) + transaction unique");
+  assert.equal((reset.match(/client\.query\("COMMIT"\)/g) || []).length, 1, "un seul COMMIT");
+  const main = reset.slice(reset.indexOf("async function main()"));
+  assert.doesNotMatch(main.slice(0, main.indexOf("\n}\n")), /hooks|afterStep/, "main ne passe aucun crochet");
+  assert.doesNotMatch(reset, /process\.env\.[A-Z_]*HOOK|process\.env\.[A-Z_]*FAIL/, "aucun crochet piloté par l'environnement");
+  for (const file of ["backend/lib/demoCanonicalPlanningSeed.js", "backend/lib/demoShowcaseDataSeed.js"]) {
+    const source = read(file);
+    for (const writer of ["writeDemoCanonicalPlanning", "writeDemoShowcaseData"]) {
+      if (!source.includes(`async function ${writer}(`)) continue;
+      const body = source.slice(source.indexOf(`async function ${writer}(`));
+      const end = body.indexOf("\n}\n");
+      assert.doesNotMatch(body.slice(0, end), /BEGIN|COMMIT|ROLLBACK|new Pool/, `${writer} n'ouvre ni ne valide de transaction`);
+    }
+  }
+  const bulk = read("backend/scripts/seed-platform-bulk.js");
+  const writer = bulk.slice(bulk.indexOf("async function writePlatformSeed("));
+  assert.doesNotMatch(writer.slice(0, writer.indexOf("\n}\n")), /BEGIN|COMMIT|ROLLBACK/, "writePlatformSeed sans transaction propre");
 });
 
 test("#1219 écritures des tables de provenance et du marqueur : module de provenance et seed du dépôt seulement", () => {
