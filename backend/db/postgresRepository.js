@@ -179,6 +179,8 @@ class PostgresRepository {
     await this.runSchoolSettingsCanonicalBoot();
     await this.ensureSchoolSetupGuidedSchema();
     await this.runDocumentsExamsCanonicalBoot();
+    // PEDAGO-PROGRESSION-01 : après school_settings, school_courses et subjects ; aucune classe activée.
+    await this.ensurePedagogicalProgressSchema();
     if (shouldSeedDemoData()) {
       await this.seedIfEmpty();
       await this.ensurePlatformReferenceData();
@@ -483,6 +485,12 @@ class PostgresRepository {
     );
     error.code = "LEGACY_BACKOFFICE_RUNTIME_MIGRATION_REMOVED";
     throw error;
+  }
+
+  // PEDAGO-PROGRESSION-01 / PR 1 : schéma additif du module de progression pédagogique.
+  async ensurePedagogicalProgressSchema() {
+    const { PEDAGOGICAL_PROGRESS_SCHEMA_SQL } = require("./pedagogicalProgressSchema");
+    await this.query(PEDAGOGICAL_PROGRESS_SCHEMA_SQL);
   }
 
   // CARTE-PR3-B : journal des appels validés (après attendance, classes et teachers).

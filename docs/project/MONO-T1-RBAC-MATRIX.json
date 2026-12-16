@@ -46,6 +46,190 @@
       "cdTeacher": "refusé",
       "cdParent": "accès"
     },
+    "PATCH /api/v2/pedagogical-progress/chapters/:chapterId": {
+      "cdAdmin": "refusé",
+      "cdProviseur": "refusé",
+      "cdPrefet": "refusé",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
+    "POST /api/v2/pedagogical-progress/chapters/:chapterId/archive": {
+      "cdAdmin": "refusé",
+      "cdProviseur": "refusé",
+      "cdPrefet": "refusé",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
+    "POST /api/v2/pedagogical-progress/chapters/:chapterId/complete": {
+      "cdAdmin": "refusé",
+      "cdProviseur": "refusé",
+      "cdPrefet": "refusé",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
+    "GET /api/v2/pedagogical-progress/chapters/:chapterId/history": {
+      "cdAdmin": "refusé",
+      "cdProviseur": "refusé",
+      "cdPrefet": "refusé",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
+    "POST /api/v2/pedagogical-progress/chapters/:chapterId/progress": {
+      "cdAdmin": "refusé",
+      "cdProviseur": "refusé",
+      "cdPrefet": "refusé",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
+    "POST /api/v2/pedagogical-progress/chapters/:chapterId/reopen": {
+      "cdAdmin": "refusé",
+      "cdProviseur": "refusé",
+      "cdPrefet": "refusé",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
+    "POST /api/v2/pedagogical-progress/chapters/:chapterId/request-correction": {
+      "cdAdmin": "refusé",
+      "cdProviseur": "refusé",
+      "cdPrefet": "refusé",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
+    "POST /api/v2/pedagogical-progress/chapters/:chapterId/start": {
+      "cdAdmin": "refusé",
+      "cdProviseur": "refusé",
+      "cdPrefet": "refusé",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
+    "POST /api/v2/pedagogical-progress/chapters/:chapterId/submit": {
+      "cdAdmin": "refusé",
+      "cdProviseur": "refusé",
+      "cdPrefet": "refusé",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
+    "POST /api/v2/pedagogical-progress/chapters/:chapterId/validate": {
+      "cdAdmin": "refusé",
+      "cdProviseur": "refusé",
+      "cdPrefet": "refusé",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
+    "GET /api/v2/pedagogical-progress/courses": {
+      "cdAdmin": "refusé",
+      "cdProviseur": "refusé",
+      "cdPrefet": "refusé",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
+    "GET /api/v2/pedagogical-progress/courses/:schoolCourseId/program": {
+      "cdAdmin": "refusé",
+      "cdProviseur": "refusé",
+      "cdPrefet": "refusé",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
+    "POST /api/v2/pedagogical-progress/courses/:schoolCourseId/program": {
+      "cdAdmin": "refusé",
+      "cdProviseur": "refusé",
+      "cdPrefet": "refusé",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
+    "GET /api/v2/pedagogical-progress/journal": {
+      "cdAdmin": "refusé",
+      "cdProviseur": "refusé",
+      "cdPrefet": "refusé",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
+    "PATCH /api/v2/pedagogical-progress/programs/:programId": {
+      "cdAdmin": "refusé",
+      "cdProviseur": "refusé",
+      "cdPrefet": "refusé",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
+    "POST /api/v2/pedagogical-progress/programs/:programId/chapters": {
+      "cdAdmin": "refusé",
+      "cdProviseur": "refusé",
+      "cdPrefet": "refusé",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
+    "POST /api/v2/pedagogical-progress/programs/:programId/reorder": {
+      "cdAdmin": "refusé",
+      "cdProviseur": "refusé",
+      "cdPrefet": "refusé",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
+    "GET /api/v2/pedagogical-progress/settings": {
+      "cdAdmin": "accès",
+      "cdProviseur": "accès",
+      "cdPrefet": "accès",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
+    "PUT /api/v2/pedagogical-progress/settings/classes/:classId": {
+      "cdAdmin": "écriture autorisée (non envoyée)",
+      "cdProviseur": "refusé",
+      "cdPrefet": "refusé",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
+    "PUT /api/v2/pedagogical-progress/settings/school": {
+      "cdAdmin": "écriture autorisée (non envoyée)",
+      "cdProviseur": "refusé",
+      "cdPrefet": "refusé",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
+    "GET /api/v2/pedagogical-progress/students/:studentId/journal": {
+      "cdAdmin": "refusé",
+      "cdProviseur": "refusé",
+      "cdPrefet": "refusé",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
+    "GET /api/v2/pedagogical-progress/students/:studentId/overview": {
+      "cdAdmin": "refusé",
+      "cdProviseur": "refusé",
+      "cdPrefet": "refusé",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
+    "GET /api/v2/pedagogical-progress/validations": {
+      "cdAdmin": "refusé",
+      "cdProviseur": "refusé",
+      "cdPrefet": "refusé",
+      "cdSecretary": "refusé",
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
+    },
     "GET /api/v2/presences": {
       "cdAdmin": "accès",
       "cdProviseur": "accès",

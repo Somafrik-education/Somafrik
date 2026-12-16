@@ -8238,6 +8238,15 @@ function asyncHandler(handler) {
   };
 }
 
+// PEDAGO-PROGRESSION-01 / PR 1 — socle backend : branchement seul (logique dans lib/pedagogicalProgress*).
+require("./lib/pedagogicalProgressRoutes").registerPedagogicalProgressRoutes(app, {
+  requireAuth,
+  requirePermission,
+  asyncHandler,
+  withIdempotency,
+  getRepository: () => repository,
+});
+
 function appSecurityHeaders(req, res, next) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
