@@ -60,6 +60,14 @@ const TARGET_RESOURCES = Object.freeze({
     { key: "weeklySlotId", table: "course_schedule_weekly_slots" },
     { key: "classId", table: "classes" },
   ],
+  // PEDAGO-PROGRESSION-01 / PR 3 — un pointeur, jamais un droit : l'API de progression
+  // pédagogique réautorise à l'ouverture (rôle, cours affecté, lien parent canonique).
+  pedagogical_progress: [
+    { key: "chapterId", table: "pedago_chapters" },
+    { key: "programId", table: "pedago_programs" },
+    { key: "schoolCourseId", table: "school_courses" },
+    { key: "classId", table: "classes" },
+  ],
 });
 
 const ALLOWED_TABLES = new Set(

@@ -23,6 +23,7 @@ const {
 const { enabledChannelsForUser } = require("./communicationsPreferences");
 const { isPaymentDueEligible } = require("./communicationsPaymentDueEligibility");
 const { sanitizeNavigationTargets } = require("./communicationsNavigationTargets");
+const { isPedagoOutboxEventType, pedagoNotificationSpec } = require("./pedagogicalProgressNotifications");
 const {
   resolveAllowedChannels,
   getSchoolPolicyEventsBySchoolId,
@@ -186,7 +187,28 @@ function mapNotification(row, extras = {}) {
     attachments: extras.attachments ?? [],
     navigationTarget: typeof row.navigation_target === "string" ? JSON.parse(row.navigation_target || "{}") : (row.navigation_target ?? {}),
     metadataSafe: typeof row.metadata === "string" ? JSON.parse(row.metadata || "{}") : (row.metadata ?? {}),
+    ...concernedStudentsOf(row),
   };
+}
+
+/**
+ * PEDAGO-PROGRESSION-01 / PR 3 — enfants concernés, tirés du contexte du destinataire courant
+ * uniquement (jamais celui d'un autre destinataire). Champ additif, absent hors pédagogie.
+ */
+function concernedStudentsOf(row) {
+  if (!isPedagoOutboxEventType(row?.event_type)) return {};
+  let context = row?.recipient_context ?? {};
+  if (typeof context === "string") {
+    try {
+      context = JSON.parse(context || "{}");
+    } catch {
+      context = {};
+    }
+  }
+  const ids = Array.isArray(context?.studentIds)
+    ? context.studentIds.filter((id) => /^[0-9a-f-]{36}$/i.test(String(id)))
+    : [];
+  return ids.length ? { concernedStudentIds: ids } : {};
 }
 
 async function loadVisible(tx, notificationId, schoolId, userId) {
@@ -879,6 +901,10 @@ async function eventSpec(tx, event) {
       endTime: payload.endTime ?? null,
       status: payload.status ?? null,
     };
+  } else if (isPedagoOutboxEventType(eventType)) {
+    // PEDAGO-PROGRESSION-01 / PR 3 : destinataires relus et réautorisés au moment du traitement.
+    const spec = await pedagoNotificationSpec(tx, event);
+    return { title: spec.title, body: spec.body, navigationTarget: spec.navigationTarget, metadata: spec.metadata, recipients: spec.recipients };
   } else {
     throw new Error(`Type d'événement C4 non supporté: ${eventType}`);
   }

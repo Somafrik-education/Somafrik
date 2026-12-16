@@ -92,6 +92,17 @@ async function resolveActor(repo, principal) {
   }
   if (!userId) throw forbidden("Accès refusé : compte non rattaché à cet établissement.");
 
+  return buildActor(repo, { userId, schoolId, schoolCode: principal.schoolCode ?? scope.loginCode, principal });
+}
+
+/**
+ * Acteur d'un compte déjà rattaché à l'établissement (rôles vivants, droits par rôle).
+ * Partagé par la résolution HTTP (resolveActor) et la distribution des notifications (PR 3),
+ * pour que les deux appliquent exactement les mêmes droits. `principal` sert uniquement au
+ * repli des comptes historiques sans rôles vivants ; absent → aucun rôle (fail-closed).
+ * `permissionCache` (facultatif) mutualise la lecture des droits par rôle.
+ */
+async function buildActor(repo, { userId, schoolId, schoolCode, principal = null, permissionCache = null }) {
   const roleKeys = (await readLiveRoleKeys(repo, userId, schoolId, principal)).sort();
   if (roleKeys.some((key) => PLATFORM_ROLE_KEYS.has(key))) {
     throw forbidden(
@@ -99,10 +110,14 @@ async function resolveActor(repo, principal) {
       PEDAGO_ERROR.PLATFORM_DENIED,
     );
   }
-  const schoolCode = principal.schoolCode ?? scope.loginCode;
   const roles = [];
   for (const key of roleKeys) {
-    roles.push({ key, category: roleCategory(key), permissions: await permissionsOfRole(repo, key, schoolCode, schoolId) });
+    let permissions = permissionCache?.get(key);
+    if (!permissions) {
+      permissions = await permissionsOfRole(repo, key, schoolCode, schoolId);
+      permissionCache?.set(key, permissions);
+    }
+    roles.push({ key, category: roleCategory(key), permissions });
   }
   const user = await repo.one(
     "SELECT first_name, last_name FROM users WHERE id = $1::uuid LIMIT 1",
@@ -190,6 +205,26 @@ function studentNotFound() {
 }
 
 /**
+ * Autorité familiale sur un élève : « parent », « student » ou null.
+ * Autorité canonique existante (classStudentsRepository) : mêmes règles que la synchronisation
+ * Parent / Élève — contacts.user_id → contact_relations active du même établissement ; identité
+ * élève = students.user_id (repli code seulement si user_id NULL), compte du même établissement.
+ * Partagée par authorizeStudent (HTTP) et la distribution des notifications (PR 3).
+ */
+async function familyAuthority(db, actor, studentId, holders) {
+  const id = String(studentId ?? "").trim().toLowerCase();
+  if (holders.family.includes("PARENT") && typeof db.listLiveParentLinkedStudentIdsForSync === "function") {
+    const linked = await db.listLiveParentLinkedStudentIdsForSync(actor.userId, actor.schoolId);
+    if ((linked ?? []).some((row) => String(row?.studentId ?? "").toLowerCase() === id)) return "parent";
+  }
+  if (holders.family.includes("STUDENT") && typeof db.listLiveSelfStudentIdForSync === "function") {
+    const self = await db.listLiveSelfStudentIdForSync(actor.userId, actor.schoolId);
+    if (String(self?.studentId ?? "").toLowerCase() === id) return "student";
+  }
+  return null;
+}
+
+/**
  * Accès familial (ou personnel) à un élève. Renvoie { authority, studentId, viaRoleKey }.
  * Élève non lié : 404 (aucune fuite d'existence). `db` = dépôt PostgreSQL (méthodes canoniques
  * requises ; absentes → aucun accès familial, fail-closed).
@@ -205,21 +240,8 @@ async function authorizeStudent(db, actor, studentId, token) {
 
   const holders = actor.holders(token);
   if (holders.staff.length) return { authority: "staff", studentId: id, viaRoleKey: holders.staff[0] };
-  // Autorité canonique existante (classStudentsRepository) : mêmes règles que la synchronisation
-  // Parent / Élève — contacts.user_id → contact_relations active du même établissement ; identité
-  // élève = students.user_id (repli code seulement si user_id NULL), compte du même établissement.
-  if (holders.family.includes("PARENT") && typeof db.listLiveParentLinkedStudentIdsForSync === "function") {
-    const linked = await db.listLiveParentLinkedStudentIdsForSync(actor.userId, actor.schoolId);
-    if ((linked ?? []).some((row) => String(row?.studentId ?? "").toLowerCase() === id)) {
-      return { authority: "parent", studentId: id, viaRoleKey: "PARENT" };
-    }
-  }
-  if (holders.family.includes("STUDENT") && typeof db.listLiveSelfStudentIdForSync === "function") {
-    const self = await db.listLiveSelfStudentIdForSync(actor.userId, actor.schoolId);
-    if (String(self?.studentId ?? "").toLowerCase() === id) {
-      return { authority: "student", studentId: id, viaRoleKey: "STUDENT" };
-    }
-  }
+  const family = await familyAuthority(db, actor, id, holders);
+  if (family) return { authority: family, studentId: id, viaRoleKey: family === "parent" ? "PARENT" : "STUDENT" };
   if (!holders.family.length) throw forbidden("Accès refusé : droit insuffisant pour vos rôles.");
   throw studentNotFound();
 }
@@ -282,6 +304,8 @@ async function resolveStudentClassWindow(db, schoolId, studentId, academicYearId
 }
 
 module.exports = {
+  buildActor,
+  familyAuthority,
   PLATFORM_ROLE_KEYS,
   FAMILY_ROLE_KEYS,
   TEACHER_ROLE_KEY,

@@ -43,6 +43,14 @@ const NOTIFICATION_CONTRACT = Object.freeze({
   "finance.payment.due": { openable: true, targetType: "finance_obligation", requiredKeys: ["studentId", "obligationId"] },
   "planning.timetable.changed": { openable: true, targetType: "timetable", requiredKeys: ["weeklySlotId", "classId"] },
   "planning.teacher.replacement": { openable: true, targetType: "teacher_replacement", requiredKeys: ["replacementId", "classId", "occurrenceDate"] },
+  // PEDAGO-PROGRESSION-01 / PR 3 : cible produite par pedagoNotificationSpec() (vérifiée par
+  // pedagogicalProgressNotifications.test.js), branche eventSpec() par isPedagoOutboxEventType().
+  "pedagogy.chapter.started": { openable: true, targetType: "pedagogical_progress", requiredKeys: ["chapterId", "programId", "schoolCourseId", "classId"] },
+  "pedagogy.chapter.completed": { openable: true, targetType: "pedagogical_progress", requiredKeys: ["chapterId", "programId", "schoolCourseId", "classId"] },
+  "pedagogy.progress.submitted": { openable: true, targetType: "pedagogical_progress", requiredKeys: ["chapterId", "programId", "schoolCourseId", "classId"] },
+  "pedagogy.progress.validated": { openable: true, targetType: "pedagogical_progress", requiredKeys: ["chapterId", "programId", "schoolCourseId", "classId"] },
+  "pedagogy.progress.correction_requested": { openable: true, targetType: "pedagogical_progress", requiredKeys: ["chapterId", "programId", "schoolCourseId", "classId"] },
+  "pedagogy.chapter.reopened": { openable: true, targetType: "pedagogical_progress", requiredKeys: ["chapterId", "programId", "schoolCourseId", "classId"] },
 });
 
 function serviceSource() {
@@ -92,8 +100,25 @@ test("RED-N7-01 — tout évènement ouvrable affecte une cible de navigation no
   );
 });
 
+/**
+ * PEDAGO-PROGRESSION-01 / PR 3 — les évènements pédagogiques sont délégués par eventSpec()
+ * à pedagoNotificationSpec() : la cible est lue dans ce module (une seule affectation pour les six).
+ */
+const PEDAGO_MODULE = path.join(ROOT, "backend/lib/pedagogicalProgressNotifications.js");
+function pedagoNavigationAssignments() {
+  const source = fs.readFileSync(PEDAGO_MODULE, "utf8");
+  const navigationType = /const NAVIGATION_TYPE = "([^"]+)"/.exec(source)?.[1];
+  const block = /navigationTarget: (\{[\s\S]*?\}),\n/.exec(source.slice(source.indexOf("async function pedagoNotificationSpec(")))?.[1] ?? null;
+  const assigned = block && navigationType ? block.replace("type: NAVIGATION_TYPE", `type: "${navigationType}"`) : null;
+  const types = [...source.matchAll(/: "(pedagogy\.(?:chapter|progress)\.[a-z_]+)"/g)].map((m) => m[1]);
+  return new Map(types.map((type) => [type, assigned]));
+}
+
 test("RED-N7-02 — la cible d'un évènement ouvrable porte son discriminant et ses identifiants", () => {
-  const assignments = navigationAssignmentsByEventType(eventSpecBody(serviceSource()));
+  const assignments = new Map([
+    ...navigationAssignmentsByEventType(eventSpecBody(serviceSource())),
+    ...pedagoNavigationAssignments(),
+  ]);
   const offenders = [];
   for (const [eventType, contract] of Object.entries(NOTIFICATION_CONTRACT)) {
     if (!contract.openable) continue;
@@ -122,7 +147,7 @@ test("RED-N7-03 — aucun producteur ne peut être livré hors de la matrice gel
   );
 });
 
-test("RED-N7-04 — la matrice couvre les 9 évènements Lot I", () => {
+test("RED-N7-04 — la matrice couvre les 15 évènements Lot I", () => {
   const mapped = Object.keys(NOTIFICATION_CONTRACT)
     .map((eventType) => mapDispatcherEventToLotI(eventType))
     .filter(Boolean);
@@ -139,7 +164,10 @@ test("RED-N7-05 — les discriminants de cible restent uniques et stables", () =
     byType.set(contract.targetType, bucket);
   }
   // `attendance` est volontairement partagé par absence et retard : même écran cible.
-  const shared = [...byType.entries()].filter(([type, events]) => events.length > 1 && type !== "attendance");
+  // `pedagogical_progress` est partagé par les six évènements de progression : même module,
+  // l'écran est choisi par le rôle du destinataire (contrat PR 2 / PR 3).
+  const SHARED = new Set(["attendance", "pedagogical_progress"]);
+  const shared = [...byType.entries()].filter(([type, events]) => events.length > 1 && !SHARED.has(type));
   assert.deepEqual(
     shared.map(([type]) => type),
     [],
