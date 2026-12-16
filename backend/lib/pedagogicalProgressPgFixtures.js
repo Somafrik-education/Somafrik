@@ -6,6 +6,10 @@
  */
 
 const { Pool } = require("pg");
+const {
+  assertConnectedToDisposableDatabase,
+  assertDisposableLocalDatabaseUrl,
+} = require("./disposableTestDatabaseGuard");
 
 const LOGIN_A = "CD-PPA-26-001";
 const LOGIN_B = "CD-PPB-26-002";
@@ -40,9 +44,16 @@ function withDatabaseName(databaseUrl, databaseName) {
 }
 
 /** Base isolée recréée (schéma public vidé). Nom contraint : ^[a-z0-9_]+_it$. */
-async function resetIsolatedDatabase(databaseUrl, databaseName) {
-  if (!/^[a-z0-9_]+_it$/.test(databaseName)) throw new Error(`Nom de base de test refusé : ${databaseName}`);
-  const admin = new Pool({ connectionString: withDatabaseName(databaseUrl, "postgres") });
+/**
+ * Réinitialisation destructive d'une base de banc (CREATE DATABASE, DROP SCHEMA).
+ * Garde SEC-AUTH-03 réutilisée : nom dédié `*_it`, URL locale jetable et environnement non
+ * protégé vérifiés AVANT toute connexion ; base courante et serveur local revérifiés sur la
+ * connexion même qui exécute le DROP.
+ */
+async function resetIsolatedDatabase(databaseUrl, databaseName, { env = process.env } = {}) {
+  if (!/^[a-z0-9_]+_it$/.test(String(databaseName ?? ""))) throw new Error(`Nom de base de test refusé : ${databaseName}`);
+  assertDisposableLocalDatabaseUrl(databaseUrl, env);
+  const admin = new Pool({ connectionString: withDatabaseName(databaseUrl, "postgres"), max: 1 });
   try {
     const existing = await admin.query("SELECT 1 FROM pg_database WHERE datname = $1", [databaseName]);
     if (!existing.rowCount) await admin.query(`CREATE DATABASE ${databaseName}`);
@@ -50,8 +61,9 @@ async function resetIsolatedDatabase(databaseUrl, databaseName) {
     await admin.end();
   }
   const url = withDatabaseName(databaseUrl, databaseName);
-  const reset = new Pool({ connectionString: url });
+  const reset = new Pool({ connectionString: url, max: 1 });
   try {
+    await assertConnectedToDisposableDatabase(reset, databaseName);
     await reset.query("DROP SCHEMA public CASCADE");
     await reset.query("CREATE SCHEMA public");
   } finally {
