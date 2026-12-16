@@ -103,14 +103,39 @@ async function one(client, sql, params) {
 }
 
 async function wipeDatabase(pool) {
-  await pool.query(`TRUNCATE TABLE ${TABLES.join(", ")} RESTART IDENTITY CASCADE`);
-  const payload = buildEmptyBackOfficeState();
-  await pool.query(
-    `INSERT INTO backoffice_state (state_key, state_payload, updated_at)
-     VALUES ('default', $1::jsonb, NOW())
-     ON CONFLICT (state_key) DO UPDATE SET state_payload = EXCLUDED.state_payload, updated_at = NOW()`,
-    [JSON.stringify(payload)],
-  );
+  // PEDAGO-DEMO-RESET-01 : TRUNCATE … CASCADE atteint pedago_progress_events /
+  // pedago_validation_decisions (FK vers schools/classes/…). Ces tables refusent
+  // TRUNCATE hors reset Démo autorisé. On exige donc les gardes Démo, puis on pose
+  // un jeton transactionnel lu par pedago_reject_history_mutation — sans désactiver
+  // les triggers ni contourner la réplication de session.
+  const { assertDemoResetSafety } = require("../lib/demoResetSafety");
+  assertDemoResetSafety(process.env);
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      "SELECT set_config('somafrik.demo_destructive_reset', 'RESET_DEMO_DATA', true)",
+    );
+    await client.query(`TRUNCATE TABLE ${TABLES.join(", ")} RESTART IDENTITY CASCADE`);
+    const payload = buildEmptyBackOfficeState();
+    await client.query(
+      `INSERT INTO backoffice_state (state_key, state_payload, updated_at)
+       VALUES ('default', $1::jsonb, NOW())
+       ON CONFLICT (state_key) DO UPDATE SET state_payload = EXCLUDED.state_payload, updated_at = NOW()`,
+      [JSON.stringify(payload)],
+    );
+    await client.query("COMMIT");
+  } catch (error) {
+    try {
+      await client.query("ROLLBACK");
+    } catch {
+      // ignore rollback errors after a failed wipe
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function insertCountries(client, countries) {

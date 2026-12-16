@@ -13,6 +13,11 @@
 --   une modification qui invaliderait une relation du module est refusée ;
 -- - historique immuable : journal et décisions en ajout seul (UPDATE / DELETE / TRUNCATE refusés),
 --   aucune suppression physique de paramétrage, programme ou chapitre (archivage logique).
+-- - PEDAGO-DEMO-RESET-01 : exception étroite — TRUNCATE seul autorisé si
+--   current_setting('somafrik.demo_destructive_reset') = 'RESET_DEMO_DATA'
+--   (posé en transaction par wipeDatabase après assertDemoResetSafety).
+--   UPDATE / DELETE restent toujours refusés ; les triggers restent actifs
+--   (pas de contournement de réplication de session).
 --
 -- Notifications : aucune émission ici (PR 3). Les identifiants stables sont préparés dans
 -- pedago_progress_events.notification_key (unique par établissement).
@@ -542,6 +547,13 @@ LANGUAGE plpgsql
 SET search_path TO pg_catalog, public, pg_temp
 AS $$
 BEGIN
+  -- PEDAGO-DEMO-RESET-01 : le reset Démo autorisé doit pouvoir TRUNCATE … CASCADE
+  -- les tables parentes sans désactiver les triggers. Seul TRUNCATE est toléré,
+  -- et uniquement avec le jeton transactionnel posé après assertDemoResetSafety.
+  IF TG_OP = 'TRUNCATE'
+     AND current_setting('somafrik.demo_destructive_reset', true) = 'RESET_DEMO_DATA' THEN
+    RETURN NULL;
+  END IF;
   PERFORM pedago_raise('PEDAGO_HISTORY_IMMUTABLE', TG_TABLE_NAME || ' : ' || TG_OP || ' interdit (historique immuable)');
   RETURN NULL;
 END;

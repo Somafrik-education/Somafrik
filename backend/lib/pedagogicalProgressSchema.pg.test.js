@@ -185,6 +185,33 @@ test("journal et décisions : rattachement cohérent, note interne jamais publiq
   await expectPgError(pool.query("DELETE FROM pedago_progress_events WHERE id = $1", [eventId]), /PEDAGO_HISTORY_IMMUTABLE/);
   await expectPgError(pool.query("TRUNCATE pedago_progress_events CASCADE"), /PEDAGO_HISTORY_IMMUTABLE/);
 
+  // PEDAGO-DEMO-RESET-01 : UPDATE/DELETE restent refusés même avec le jeton Démo ;
+  // seul TRUNCATE est toléré sous jeton transactionnel (jeton posé après BEGIN propre).
+  await pool.query("BEGIN");
+  try {
+    await pool.query("SELECT set_config('somafrik.demo_destructive_reset', 'RESET_DEMO_DATA', true)");
+    await expectPgError(pool.query("UPDATE pedago_progress_events SET chapter_title = 'x' WHERE id = $1", [eventId]), /PEDAGO_HISTORY_IMMUTABLE/);
+  } finally {
+    await pool.query("ROLLBACK");
+  }
+  await pool.query("BEGIN");
+  try {
+    await pool.query("SELECT set_config('somafrik.demo_destructive_reset', 'RESET_DEMO_DATA', true)");
+    await expectPgError(pool.query("DELETE FROM pedago_progress_events WHERE id = $1", [eventId]), /PEDAGO_HISTORY_IMMUTABLE/);
+  } finally {
+    await pool.query("ROLLBACK");
+  }
+  await pool.query("BEGIN");
+  try {
+    await pool.query("SELECT set_config('somafrik.demo_destructive_reset', 'RESET_DEMO_DATA', true)");
+    await pool.query("TRUNCATE pedago_validation_decisions, pedago_progress_events RESTART IDENTITY");
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM pedago_progress_events")).rows[0].n, 0);
+  } finally {
+    await pool.query("ROLLBACK");
+  }
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM pedago_progress_events WHERE id = $1", [eventId])).rows[0].n, 1,
+    "ROLLBACK restaure l'événement après TRUNCATE autorisé de test");
+
   const otherChapter = await newChapter(programId, { title: "Autre" });
   const insertDecision = (chapter, decision = "validated", reason = null) => pool.query(
     `INSERT INTO pedago_validation_decisions (school_id, chapter_id, program_id, event_id, decision, validated_percent,
