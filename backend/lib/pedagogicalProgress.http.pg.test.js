@@ -58,6 +58,11 @@ let child = null;
 const tokens = {};
 const state = {};
 
+const REPLAY = Object.freeze({
+  mathProgram: "aaaaaaaa-aaaa-4aaa-8aaa-000000000001",
+  frProgram: "aaaaaaaa-aaaa-4aaa-8aaa-000000000002",
+});
+
 async function waitForHealth(processRef, stderr) {
   for (let attempt = 0; attempt < 120; attempt += 1) {
     if (processRef.exitCode != null) throw new Error(`Backend arrêté (${processRef.exitCode})\n${stderr.value}`);
@@ -263,14 +268,14 @@ test("activation établissement + classes ; autre établissement hors périmètr
 });
 
 test("programmes : enseignant affecté (titulaire ou affectation) autorisé, non affecté refusé, autre établissement introuvable", { skip }, async () => {
-  const created = await call("teacher1", "POST", `/courses/${fx.courseMathA1}/program`, {});
+  const created = await call("teacher1", "POST", `/courses/${fx.courseMathA1}/program`, { clientMutationId: REPLAY.mathProgram });
   expectStatus(created, 201, "programme MATH 6A");
   state.programMath = created.data.program.id;
   assert.equal(created.data.progress.status, "not_provided");
   assert.equal(created.data.progress.statusLabel, "Non renseigné");
   expectStatus(await call("teacher1", "POST", `/courses/${fx.courseMathA1}/program`, {}), 409, "doublon", "PEDAGO_PROGRAM_EXISTS");
   expectStatus(await call("teacher1", "POST", `/courses/${fx.courseFrA1}/program`, {}), 403, "enseignant 1 sur FR", "PEDAGO_FORBIDDEN");
-  const fr = await call("teacher2", "POST", `/courses/${fx.courseFrA1}/program`, { weightingMethod: "weight" });
+  const fr = await call("teacher2", "POST", `/courses/${fx.courseFrA1}/program`, { weightingMethod: "weight", clientMutationId: REPLAY.frProgram });
   expectStatus(fr, 201, "enseignant 2 par affectation");
   state.programFr = fr.data.program.id;
   expectStatus(await call("teacher2", "GET", `/courses/${fx.courseMathA1}/program`), 403, "lecture cours non affecté", "PEDAGO_FORBIDDEN");
@@ -282,6 +287,45 @@ test("programmes : enseignant affecté (titulaire ou affectation) autorisé, non
   assert.ok(listB.data.courses.every((course) => course.schoolCourseId === fx.courseMathB1), "aucun cours de A visible depuis B");
   const listT1 = await call("teacher1", "GET", "/courses");
   assert.deepEqual(listT1.data.courses.map((course) => course.schoolCourseId), [fx.courseMathA1], "enseignant : cours affectés seulement (année courante)");
+});
+
+test("rejeu createProgram : clientMutationId rattaché au cours exact, à l'acteur et à la charge utile", { skip }, async () => {
+  const programCount = async () => (await pool.query("SELECT count(*)::int AS n FROM pedago_programs")).rows[0].n;
+  const eventCount = async () => (await pool.query("SELECT count(*)::int AS n FROM pedago_progress_events")).rows[0].n;
+  const programsBefore = await programCount();
+  const eventsBefore = await eventCount();
+  const assertNoLeak = (response, label, ...secrets) => {
+    for (const secret of secrets) assert.ok(!response.text.includes(secret), `${label} : aucune donnée de l'autre cours (${secret})`);
+  };
+
+  // Rejeu légitime : même enseignant, même cours, même charge utile → même programme.
+  const legit = await call("teacher1", "POST", `/courses/${fx.courseMathA1}/program`, { clientMutationId: REPLAY.mathProgram });
+  expectStatus(legit, 200, "rejeu légitime enseignant 1");
+  assert.equal(legit.data.replayed, true);
+  assert.equal(legit.data.program.id, state.programMath);
+  const legitFr = await call("teacher2", "POST", `/courses/${fx.courseFrA1}/program`, { weightingMethod: "weight", clientMutationId: REPLAY.frProgram });
+  expectStatus(legitFr, 200, "rejeu légitime enseignant 2");
+  assert.equal(legitFr.data.program.id, state.programFr);
+
+  // Collision entre deux cours distincts du même établissement, chacun par son enseignant affecté.
+  const crossT2 = await call("teacher2", "POST", `/courses/${fx.courseFrA1}/program`, { weightingMethod: "weight", clientMutationId: REPLAY.mathProgram });
+  expectStatus(crossT2, 409, "enseignant 2 rejoue l'identifiant du cours MATH", "PEDAGO_MUTATION_REPLAY_MISMATCH");
+  assertNoLeak(crossT2, "collision T2", state.programMath, fx.courseMathA1);
+  const crossT1 = await call("teacher1", "POST", `/courses/${fx.courseMathA1}/program`, { clientMutationId: REPLAY.frProgram });
+  expectStatus(crossT1, 409, "enseignant 1 rejoue l'identifiant du cours FR", "PEDAGO_MUTATION_REPLAY_MISMATCH");
+  assertNoLeak(crossT1, "collision T1", state.programFr, fx.courseFrA1);
+
+  // Même cours, autre acteur autorisé (direction) : refus, pas de rejeu au nom d'un autre.
+  const otherActor = await call("adminA", "POST", `/courses/${fx.courseMathA1}/program`, { clientMutationId: REPLAY.mathProgram });
+  expectStatus(otherActor, 409, "autre acteur, même cours", "PEDAGO_MUTATION_REPLAY_MISMATCH");
+  // Même acteur, même cours, charge utile différente : refus.
+  const otherPayload = await call("teacher1", "POST", `/courses/${fx.courseMathA1}/program`, { weightingMethod: "hours", clientMutationId: REPLAY.mathProgram });
+  expectStatus(otherPayload, 409, "charge utile différente", "PEDAGO_MUTATION_REPLAY_MISMATCH");
+  // Cours non affecté : l'autorisation du cours reste évaluée avant tout rejeu.
+  expectStatus(await call("teacher2", "POST", `/courses/${fx.courseMathA1}/program`, { clientMutationId: REPLAY.mathProgram }), 403, "cours non affecté", "PEDAGO_FORBIDDEN");
+
+  assert.equal(await programCount(), programsBefore, "aucun programme créé");
+  assert.equal(await eventCount(), eventsBefore, "aucun événement créé");
 });
 
 test("table des matières : chapitres, sous-chapitres (un niveau), réordonnancement", { skip }, async () => {

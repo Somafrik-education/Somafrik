@@ -383,17 +383,49 @@ function createPedagogicalProgressService({ repository }) {
     };
   }
 
+  /**
+   * Empreinte d'une opération rejouable : opération, cible exacte (cours / programme / chapitre)
+   * et charge utile normalisée (clés triées, clientMutationId exclu).
+   */
+  function mutationFingerprint(operation, target, body) {
+    const canonical = (value) => {
+      if (Array.isArray(value)) return value.map(canonical);
+      if (value && typeof value === "object") {
+        return Object.fromEntries(Object.keys(value).sort()
+          .filter((key) => key !== "clientMutationId" && value[key] !== undefined)
+          .map((key) => [key, canonical(value[key])]));
+      }
+      return value;
+    };
+    const payload = JSON.stringify({ operation, target, body: canonical(body ?? {}) });
+    return crypto.createHash("sha256").update(payload).digest("hex");
+  }
+
+  /**
+   * Rejeu par clientMutationId : l'événement connu doit correspondre exactement à l'opération,
+   * au cours autorisé, à la cible, à l'acteur et à la charge utile. Toute divergence → 409
+   * générique, sans aucune donnée de l'opération d'origine.
+   */
   async function replayIfKnown(tx, actor, clientMutationId, expectation) {
     if (!clientMutationId) return null;
     const known = await store.findEventByMutation(tx, actor.schoolId, clientMutationId);
     if (!known) return null;
+    const same = (a, b) => String(a ?? "").toLowerCase() === String(b ?? "").toLowerCase();
     const matches = known.event_type === expectation.eventType
-      && (expectation.chapterId ? known.chapter_id === expectation.chapterId : true)
-      && (expectation.programId ? known.program_id === expectation.programId : true);
+      && same(known.school_course_id, expectation.schoolCourseId)
+      && same(known.actor_user_id, actor.userId)
+      && (expectation.chapterId ? same(known.chapter_id, expectation.chapterId) : true)
+      && (expectation.programId ? same(known.program_id, expectation.programId) : true)
+      && Boolean(known.client_mutation_fingerprint)
+      && known.client_mutation_fingerprint === expectation.fingerprint;
     if (!matches) {
       throw createHttpError(409, "clientMutationId déjà utilisé pour une autre opération.", PEDAGO_ERROR.MUTATION_REPLAY_MISMATCH);
     }
     return known;
+  }
+
+  function replayMismatch() {
+    return createHttpError(409, "clientMutationId déjà utilisé pour une autre opération.", PEDAGO_ERROR.MUTATION_REPLAY_MISMATCH);
   }
 
   // ---------------------------------------------------------------------------
@@ -704,9 +736,14 @@ function createPedagogicalProgressService({ repository }) {
     if (!store.isUuid(schoolCourseId)) throw notFound("Cours");
     return withTx(async (tx) => {
       const ctx = await lockWriteScope(tx, actor, { schoolCourseId }, PROGRESS.CREATE);
-      const known = await replayIfKnown(tx, actor, clientMutationId, { eventType: "program_created" });
+      const fingerprint = mutationFingerprint("create_program", { schoolCourseId: ctx.course.id }, body);
+      const known = await replayIfKnown(tx, actor, clientMutationId, {
+        eventType: "program_created", schoolCourseId: ctx.course.id, fingerprint,
+      });
       if (known) {
         const program = await store.readProgram(tx, actor.schoolId, known.program_id);
+        // Le programme rejoué doit appartenir au cours autorisé de cette requête.
+        if (!program || String(program.schoolCourseId).toLowerCase() !== String(ctx.course.id).toLowerCase()) throw replayMismatch();
         return { replayed: true, ...(await programState(tx, actor, program)) };
       }
       const existing = await store.readActiveProgramForCourse(tx, actor.schoolId, ctx.course.id, "update");
@@ -729,6 +766,7 @@ function createPedagogicalProgressService({ repository }) {
         occurredOn: todayIso(),
         details: { weightingMethod },
         clientMutationId,
+        clientMutationFingerprint: fingerprint,
       });
       await audit(tx, actor, "PROGRAM_CREATED", "pedago_programs", program.id, { schoolCourseId: ctx.course.id, weightingMethod }, meta);
       return { statusCode: 201, eventId, ...(await programState(tx, actor, program)) };
@@ -774,7 +812,10 @@ function createPedagogicalProgressService({ repository }) {
     if (!store.isUuid(programId)) throw notFound("Programme");
     return withTx(async (tx) => {
       const ctx = await lockWriteScope(tx, actor, { programId }, PROGRESS.CREATE);
-      const known = await replayIfKnown(tx, actor, clientMutationId, { eventType: "chapter_added", programId: ctx.program.id });
+      const fingerprint = mutationFingerprint("add_chapter", { programId: ctx.program.id }, body);
+      const known = await replayIfKnown(tx, actor, clientMutationId, {
+        eventType: "chapter_added", schoolCourseId: ctx.course.id, programId: ctx.program.id, fingerprint,
+      });
       if (known) return { replayed: true, chapterId: known.chapter_id, ...(await programState(tx, actor, ctx.program)) };
       let parentTitle = null;
       if (values.parentChapterId) {
@@ -803,6 +844,7 @@ function createPedagogicalProgressService({ repository }) {
         cycle: chapter.cycle,
         details: { weight: chapter.weight, plannedHours: chapter.plannedHours, parentChapterId: chapter.parentChapterId },
         clientMutationId,
+        clientMutationFingerprint: fingerprint,
       });
       await audit(tx, actor, "CHAPTER_ADDED", "pedago_chapters", chapter.id, { programId: program.id, title: chapter.title }, meta);
       return { statusCode: 201, chapterId: chapter.id, eventId, ...(await programState(tx, actor, program)) };
@@ -981,7 +1023,10 @@ function createPedagogicalProgressService({ repository }) {
     if (!store.isUuid(chapterId)) throw notFound("Chapitre");
     return withTx(async (tx) => {
       const ctx = await lockWriteScope(tx, actor, { chapterId }, spec.token);
-      const known = await replayIfKnown(tx, actor, clientMutationId, { eventType: spec.eventType, chapterId: ctx.chapter.id });
+      const fingerprint = mutationFingerprint(action, { chapterId: ctx.chapter.id }, body);
+      const known = await replayIfKnown(tx, actor, clientMutationId, {
+        eventType: spec.eventType, schoolCourseId: ctx.course.id, programId: ctx.program.id, chapterId: ctx.chapter.id, fingerprint,
+      });
       if (known) {
         const chapter = await store.readChapter(tx, actor.schoolId, ctx.chapter.id);
         return { replayed: true, eventId: known.id, chapter: chapterStaffDto(chapter), ...(await programState(tx, actor, ctx.program)) };
@@ -1035,6 +1080,7 @@ function createPedagogicalProgressService({ repository }) {
           details: planned.details ?? {},
           notificationKey: planned.notificationKey ?? null,
           clientMutationId: index === 0 ? clientMutationId : null,
+          clientMutationFingerprint: index === 0 ? fingerprint : null,
         });
         events.push({ id: row.id, eventType: planned.eventType, visibility: planned.visibility, notificationKey: planned.notificationKey ?? null });
       }

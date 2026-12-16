@@ -233,6 +233,8 @@ CREATE TABLE IF NOT EXISTS pedago_progress_events (
   -- soumissions et décisions = propre à l'événement.
   notification_key TEXT,
   client_mutation_id UUID,
+  -- Empreinte (SHA-256) de l'opération rejouable : opération + cible + charge utile normalisée.
+  client_mutation_fingerprint TEXT,
   CONSTRAINT pedago_progress_events_school_id_key UNIQUE (school_id, id),
   CONSTRAINT pedago_progress_events_chapter_fk
     FOREIGN KEY (school_id, program_id, chapter_id) REFERENCES pedago_chapters (school_id, program_id, id),
@@ -256,6 +258,9 @@ CREATE TABLE IF NOT EXISTS pedago_progress_events (
   CONSTRAINT pedago_progress_events_internal_note_visibility_check
     CHECK (visibility = 'internal' OR internal_note IS NULL)
 );
+
+-- Idempotence : base créée par une version antérieure de cette migration.
+ALTER TABLE pedago_progress_events ADD COLUMN IF NOT EXISTS client_mutation_fingerprint TEXT;
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_pedago_progress_events_notification_key
   ON pedago_progress_events (school_id, notification_key)

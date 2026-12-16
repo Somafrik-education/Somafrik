@@ -243,7 +243,9 @@ async function nextDisplayOrder(db, schoolId, programId, parentChapterId) {
 async function findEventByMutation(db, schoolId, clientMutationId) {
   if (!clientMutationId) return null;
   return db.one(
-    `SELECT id::text AS id, event_type, chapter_id::text AS chapter_id, program_id::text AS program_id
+    `SELECT id::text AS id, event_type, chapter_id::text AS chapter_id, program_id::text AS program_id,
+            school_course_id::text AS school_course_id, actor_user_id::text AS actor_user_id,
+            client_mutation_fingerprint
        FROM pedago_progress_events WHERE school_id = $1::uuid AND client_mutation_id = $2::uuid`,
     [schoolId, clientMutationId],
   );
@@ -353,10 +355,10 @@ async function insertEvent(db, event) {
         previous_declared_percent, validated_percent, teaching_status, validation_status,
         covered_topics, public_note, internal_note, details, chapter_title, parent_chapter_title,
         subject_name, class_name, actor_user_id, actor_role_keys, actor_display_name, occurred_on,
-        notification_key, client_mutation_id)
+        notification_key, client_mutation_id, client_mutation_fingerprint)
      VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7::uuid, $8::uuid,
         $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22::jsonb, $23, $24,
-        $25, $26, $27::uuid, $28::text[], $29, $30::date, $31, $32::uuid)
+        $25, $26, $27::uuid, $28::text[], $29, $30::date, $31, $32::uuid, $33)
      RETURNING id::text AS id, created_at`,
     [
       event.id, event.schoolId, event.chapterId ?? null, event.programId, event.schoolCourseId,
@@ -368,6 +370,7 @@ async function insertEvent(db, event) {
       event.chapterTitle ?? null, event.parentChapterTitle ?? null, event.subjectName, event.className,
       event.actorUserId ?? null, event.actorRoleKeys ?? [], event.actorDisplayName ?? null,
       event.occurredOn, event.notificationKey ?? null, event.clientMutationId ?? null,
+      event.clientMutationId ? (event.clientMutationFingerprint ?? null) : null,
     ],
   );
 }
