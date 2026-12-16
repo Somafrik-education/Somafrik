@@ -8,6 +8,7 @@ import { MIN_TOUCH_TARGET_DP } from "../lib/mobileUsability";
 import { useStackScreenBottomPadding } from "../lib/screenLayout";
 import {
   NOTIFICATION_CHANNELS,
+  notificationChannelAllowed,
   NOTIFICATION_EVENT_LABELS,
   NOTIFICATION_RECIPIENT_LABELS,
   notificationChannelOf,
@@ -97,6 +98,7 @@ export default function SchoolNotificationSettingsScreen() {
     channel: SchoolNotificationChannel,
   ) {
     if (!settings || !canEdit || busy) return;
+    if (!notificationChannelAllowed(settings.events[event], channel)) return;
     const previous = settings;
     setSettings(notificationSettingsWithToggle(settings, event, recipient, channel));
     setSavingKey(`${event}:${recipient}:${channel}`);
@@ -169,7 +171,7 @@ export default function SchoolNotificationSettingsScreen() {
           <View key={row.id} style={styles.card}>
             <Text style={styles.cardTitle}>{NOTIFICATION_EVENT_LABELS[row.event]}</Text>
             <Text style={styles.cardSubtitle}>{NOTIFICATION_RECIPIENT_LABELS[row.recipient]}</Text>
-            {NOTIFICATION_CHANNELS.map((channel) => {
+            {NOTIFICATION_CHANNELS.filter((channel) => notificationChannelAllowed(rule, channel.key)).map((channel) => {
               const label = `${NOTIFICATION_EVENT_LABELS[row.event]} — ${NOTIFICATION_RECIPIENT_LABELS[row.recipient]} — ${channel.label}`;
               return (
                 <View key={channel.key} style={styles.switchRow}>

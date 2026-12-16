@@ -22,6 +22,9 @@ export const ALLOWED_PUSH_DESTINATIONS = [
   "ReportCards",
   "Timetable",
   "InternalNotifications",
+  // PEDAGO-PROGRESSION-01 / PR 3 : écran livré par la PR 2. Tant qu'il n'est pas enregistré dans
+  // le navigateur, `decideNotificationOpen` refuse l'ouverture (`route_unavailable`).
+  "PedagogicalProgress",
 ] as const;
 export type AllowedPushDestination = (typeof ALLOWED_PUSH_DESTINATIONS)[number];
 export type AllowedPushNavigationParams = {
@@ -65,6 +68,8 @@ const TARGET_DESTINATIONS: Readonly<
   report_card: { destination: "ReportCards", param: "studentId" },
   timetable: { destination: "Timetable" },
   teacher_replacement: { destination: "Timetable" },
+  // Sans paramètre : l'écran (PR 2) choisit la vue par rôle et revérifie les droits par l'API.
+  pedagogical_progress: { destination: "PedagogicalProgress" },
 });
 
 /** Anciennes clés Push (avant #1090), toujours émises par le backend. */
@@ -181,6 +186,7 @@ export function resolveNotificationPushData(data: unknown): ResolvedNotification
       attendance: "attendanceId", grade: "gradeId", report_card: "reportCardId",
       payment: "paymentId", finance_obligation: "obligationId",
       timetable: "weeklySlotId", teacher_replacement: "replacementId",
+      pedagogical_progress: "chapterId",
     };
     if (primaryId && readResourceUuid(record[primaryByType[type]]) !== primaryId) return fallback(meta);
     target = resolved;

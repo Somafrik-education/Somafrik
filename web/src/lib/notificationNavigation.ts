@@ -106,3 +106,48 @@ export function notificationDestinationContract(): NotificationDestinationContra
     contextKeys: spec.contextKeys ?? [],
   }));
 }
+
+/**
+ * PEDAGO-PROGRESSION-01 / PR 3 — cibles produites par le backend dont l'écran d'arrivée est livré
+ * par la PR 2 (écrans de progression pédagogique). Tant que ces écrans ne sont pas intégrés, la
+ * cible n'est PAS ouvrable : `resolveNotificationDestination` renvoie `null` (aucune route, aucun
+ * contournement de l'autorisation par un lien profond) et l'interface l'indique explicitement.
+ *
+ * Contrat partagé avec la PR 2 (branchement final après synchronisation avec develop) :
+ *  - cible `pedagogical_progress` : `chapterId` (obligatoire), `programId`, `schoolCourseId`, `classId` ;
+ *  - l'écran est choisi par rôle : Parent → journal de classe de l'enfant (`studentId` pris dans
+ *    `concernedStudentIds` de la notification) ; Élève → son propre journal ; personnel → programme
+ *    du cours (`schoolCourseId`, `chapterId`) ; valideur → élément soumis dans la file de validation ;
+ *  - l'écran revérifie les droits par l'API `/api/v2/pedagogical-progress` (refus ⇒ ressource
+ *    indisponible), jamais par la seule présence d'un identifiant dans l'URL.
+ */
+type PendingDestinationSpec = {
+  requiredKey: string;
+  contextKeys: readonly string[];
+  /** Lot qui livre l'écran d'arrivée. */
+  deliveredBy: string;
+};
+
+const PENDING_DESTINATIONS: Readonly<Record<string, PendingDestinationSpec>> = {
+  pedagogical_progress: {
+    requiredKey: "chapterId",
+    contextKeys: ["programId", "schoolCourseId", "classId"],
+    deliveredBy: "PEDAGO-PROGRESSION-01 / PR 2",
+  },
+};
+
+export const PENDING_NOTIFICATION_DESTINATION_MESSAGE =
+  "Cette notification sera consultable lorsque l'écran de progression pédagogique sera disponible.";
+
+/** Cible connue dont l'écran d'arrivée n'est pas encore livré (jamais ouvrable). */
+export function isPendingNotificationTarget(target: NotificationNavigationTarget): boolean {
+  if (!target || typeof target !== "object") return false;
+  return Object.prototype.hasOwnProperty.call(
+    PENDING_DESTINATIONS,
+    String((target as Record<string, unknown>).type ?? ""),
+  );
+}
+
+export function pendingNotificationDestinationContract(): Array<{ type: string } & PendingDestinationSpec> {
+  return Object.entries(PENDING_DESTINATIONS).map(([type, spec]) => ({ type, ...spec }));
+}

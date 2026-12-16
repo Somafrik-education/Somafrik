@@ -8,7 +8,11 @@ import {
   type InternalNotificationRecord,
 } from "../../lib/internalNotificationsApi";
 import { notifyInternalNotificationsChanged } from "../../lib/internalNotificationsRead";
-import { resolveNotificationDestination } from "../../lib/notificationNavigation";
+import {
+  isPendingNotificationTarget,
+  PENDING_NOTIFICATION_DESTINATION_MESSAGE,
+  resolveNotificationDestination,
+} from "../../lib/notificationNavigation";
 import { filterCommunicationRows, excerptCommunication } from "../../lib/communicationListFilter";
 import { Card } from "../ui/Card";
 import { Button } from "../ui/Button";
@@ -120,6 +124,7 @@ export function InternalNotificationsCenter() {
       notifyInternalNotificationsChanged();
       const destination = resolveNotificationDestination(updated.navigationTarget);
       if (destination) navigate(destination);
+      else if (isPendingNotificationTarget(updated.navigationTarget)) showToast(PENDING_NOTIFICATION_DESTINATION_MESSAGE, "info");
       else showToast("Cette notification ne renvoie vers aucune ressource consultable.", "info");
       if (!row.readAt) void refreshUnread();
     } catch (err) {
