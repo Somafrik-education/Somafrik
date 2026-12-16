@@ -87,7 +87,7 @@ export function formatPercent(value: number | null | undefined): string {
 
 export function formatDay(iso: string | null | undefined): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso ?? ""));
-  return match ? `${match[3]}/${match[2]}/${match[1]}` : "—";
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : "—";
 }
 
 export function clampPercent(value: number, max = 99): number {

@@ -2,7 +2,6 @@ import { Link } from "react-router-dom";
 import {
   BarChart3,
   BellRing,
-  BookOpenCheck,
   Building2,
   CalendarRange,
   CreditCard,
@@ -113,14 +112,6 @@ const SETTING_CARDS: SettingCard[] = [
     icon: BellRing,
     status: "available",
     view: "configuration",
-  },
-  {
-    to: "/parametres/progression-pedagogique",
-    title: "Progression pédagogique",
-    description: "Activation du module par établissement et par classe, validation et visibilité familles.",
-    icon: BookOpenCheck,
-    status: "available",
-    view: "pedagogicalProgressSettings",
   },
   {
     to: "/parametres/apparence",

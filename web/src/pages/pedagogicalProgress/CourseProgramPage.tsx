@@ -15,6 +15,7 @@ import {
   Select,
   Textarea,
 } from "../../design-system";
+import { DateInput } from "../../components/ui/DateInput";
 import {
   ACTION_LABELS,
   WEIGHTING_LABELS,
@@ -412,10 +413,10 @@ export function CourseProgramPage() {
                 <Input id="chapter-weight" type="number" min={0} step={0.5} value={editor.form.weight} onChange={(event) => setEditor({ ...editor, form: { ...editor.form, weight: event.target.value } })} />
               </FormField>
               <FormField label="Début prévu" htmlFor="chapter-start">
-                <Input id="chapter-start" type="date" value={editor.form.plannedStartDate} onChange={(event) => setEditor({ ...editor, form: { ...editor.form, plannedStartDate: event.target.value } })} />
+                <DateInput id="chapter-start" value={editor.form.plannedStartDate} onChange={(event) => setEditor({ ...editor, form: { ...editor.form, plannedStartDate: event.target.value } })} />
               </FormField>
               <FormField label="Fin prévue" htmlFor="chapter-end">
-                <Input id="chapter-end" type="date" value={editor.form.plannedEndDate} onChange={(event) => setEditor({ ...editor, form: { ...editor.form, plannedEndDate: event.target.value } })} />
+                <DateInput id="chapter-end" value={editor.form.plannedEndDate} onChange={(event) => setEditor({ ...editor, form: { ...editor.form, plannedEndDate: event.target.value } })} />
               </FormField>
             </div>
           ) : null}

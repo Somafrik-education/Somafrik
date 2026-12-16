@@ -157,6 +157,7 @@ const TABS = [
   { to: "/progression-pedagogique/validation", label: "Validation", view: "pedagogicalValidation", end: false },
   { to: "/progression-pedagogique/tableau-de-bord", label: "Tableau de bord", view: "pedagogicalProgress", end: false },
   { to: "/progression-pedagogique/journal", label: "Journal", view: "pedagogicalProgress", end: false },
+  { to: "/parametres/progression-pedagogique", label: "Paramétrage", view: "pedagogicalProgressSettings", end: false },
 ];
 
 export function PedagoTabs() {

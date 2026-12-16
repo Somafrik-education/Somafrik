@@ -14,7 +14,7 @@ secondaire et toujours libellée. Le mode « Familles : progression validée uni
 
 | Fonction | Web | Mobile natif | Contrôle partagé |
 |---|---|---|---|
-| Paramétrage du module par établissement (activation, familles « validée uniquement ») | `/parametres/progression-pedagogique` | `PedagogicalProgressSettings` (tiroir « Progression pédagogique — paramétrage », lien « Paramétrage ») | `activationAllowed=false` verrouille les deux |
+| Paramétrage du module par établissement (activation, familles « validée uniquement ») | `/parametres/progression-pedagogique` (onglet « Paramétrage » du module) | `PedagogicalProgressSettings` (tiroir « Progression pédagogique — paramétrage », lien « Paramétrage ») | `activationAllowed=false` verrouille les deux |
 | Paramétrage par classe (activation, auto-validation) | idem, une ligne par classe | idem | `expectedRowVersion` envoyé |
 | Liste « Mes cours » (filtre classe, couverture validée / déclarée) | `/progression-pedagogique` | `TeacherCoursesProgress` | `progressHeadline` |
 | Table des matières (création du programme, pondération, ajout, modification, archivage motivé) | `/progression-pedagogique/cours/:schoolCourseId` | `CourseProgram` + `ChapterEditSheet` | `orderChapters`, `chapterActions` |
@@ -42,7 +42,8 @@ Mobile. `Mobile/src/lib/pedagogicalProgress.parity.test.ts` le vérifie.
 | Superadmin / Admin Pays / `ALL_PRIVILEGES` | refusé | refusé | refusé | refusé | refusé |
 
 Mobile : aucun nouvel onglet flottant. L'accès se fait par le tiroir et par une carte d'accueil.
-Le hub « Configuration » Mobile reste à 6 cartes (PARITY-019).
+Les hubs Paramètres restent inchangés : Web (matrice SETTINGS-01) et Mobile (6 cartes, PARITY-019). Le paramétrage s'ouvre depuis le module.
+Les dates s'affichent et se saisissent en JJ-MM-AAAA (`DateInput` Web, saisie JJ-MM-AAAA Mobile).
 
 ## 3. Hors ligne (Mobile, LOT 0 §14 cas 14)
 

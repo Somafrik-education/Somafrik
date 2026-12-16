@@ -425,7 +425,7 @@ export function isPedagoRoute(routeName?: string | null): boolean {
 }
 
 export function isPedagoFamilySession(session: any): boolean {
-  return isParentMobileSession(session) || session?.role === "student";
+  return isParentMobileSession(session) || resolveCanonicalRoleIdentity(session).roleKey === "STUDENT";
 }
 
 export function hasPedagoPermission(session: any, feature: string, action: SecurityAction): boolean {
