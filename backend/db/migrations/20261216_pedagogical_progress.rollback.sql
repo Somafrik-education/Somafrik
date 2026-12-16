@@ -59,10 +59,13 @@ DROP TABLE IF EXISTS pedago_class_settings;
 
 DROP FUNCTION IF EXISTS pedago_guard_parent_rebinding();
 DROP FUNCTION IF EXISTS pedago_reject_history_mutation();
+DROP FUNCTION IF EXISTS public.pedago_issue_demo_history_reset_ticket();
+DROP FUNCTION IF EXISTS public.pedago_issue_demo_history_reset_ticket_inner();
 DROP FUNCTION IF EXISTS public.pedago_issue_demo_history_reset_ticket(text, text, oid);
 DROP FUNCTION IF EXISTS public.pedago_issue_demo_history_reset_ticket_inner(text, text, oid);
 DROP FUNCTION IF EXISTS public.pedago_demo_history_reset_ticket_valid();
 DROP TABLE IF EXISTS public.pedago_demo_reset_ticket;
+DROP TABLE IF EXISTS public.pedago_demo_reset_approval;
 DROP FUNCTION IF EXISTS pedago_assert_decision_scope();
 DROP FUNCTION IF EXISTS pedago_assert_event_scope();
 DROP FUNCTION IF EXISTS pedago_assert_chapter_shape();

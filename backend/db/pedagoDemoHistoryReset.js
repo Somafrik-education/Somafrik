@@ -1,23 +1,27 @@
 "use strict";
 
 /**
- * Autorisation indépendante du TRUNCATE pédagogique (PEDAGO-DEMO-RESET-01 / rév. 4).
+ * Autorisation indépendante du TRUNCATE pédagogique (PEDAGO-DEMO-RESET-01 / rév. 5).
  *
- * Réutilise le modèle d'identité #1222 :
- *   live { system_identifier, database name, database oid }
- * confronté à l'approbation process (`assertDemoResetSafety().approval`).
+ * Couches d'autorisation (toutes requises) :
+ *   A. Process (`assertDemoResetSafety().approval`) — garde applicative #1222
+ *   B. Rôle PostgreSQL `somafrik_pedago_demo_reset` (GRANT hors-bande, pas au boot)
+ *   C. Approbation opérateur en base (`pedago_demo_reset_approval`) — identité LIVE
+ *      enregistrée par `provision-pedago-demo-reset-role.js`, indépendante des
+ *      paramètres fournis par l'appelant JS
  *
  * Ensuite (dans une transaction déjà ouverte) :
  *   1. advisory xact lock
  *   2. SET LOCAL ROLE somafrik_pedago_demo_reset
- *      (membership INHERIT FALSE provisionnée hors-bande — pas au boot)
- *   3. ticket SECURITY DEFINER lié à pg_current_xact_id() + identité live
+ *   3. ticket SECURITY DEFINER lié à pg_current_xact_id() (lit l'approbation PG)
  *   4. RESET ROLE (TRUNCATE/INSERT sous le rôle applicatif)
  *
  * Le ticket meurt avec la transaction : inutilisable après COMMIT/ROLLBACK
- * ou sur une connexion recyclée (nouveau xact_id).
+ * ou sur une connexion recyclée (nouveau xact_id). Un boot ultérieur ne
+ * réactive jamais une ligne au tx_id expiré (table ticket idempotente, pas de DROP).
  *
  * Le GUC somafrik.demo_destructive_reset n'est PAS une autorisation.
+ * Le runtime applicatif n'écrit JAMAIS `pedago_demo_reset_approval`.
  *
  * ---------------------------------------------------------------------------
  * Atomicité wipe → seed (P1-01) — fenêtre documentée
@@ -71,6 +75,9 @@ function assertIdentityMatch(approval, live) {
  * Pose le ticket de TRUNCATE pédagogique pour la transaction courante.
  * Prérequis : BEGIN déjà ouvert sur `client`.
  *
+ * L'émission du ticket lit l'approbation opérateur en PostgreSQL — les champs
+ * `approval` ne sont utilisés que pour la garde process (défense en profondeur).
+ *
  * @param {import("pg").PoolClient} client
  * @param {{ systemIdentifier: string, database: string, databaseOid: string }} approval
  */
@@ -94,10 +101,8 @@ async function authorizePedagoHistoryTruncate(client, approval) {
   }
 
   try {
-    await client.query(
-      `SELECT public.pedago_issue_demo_history_reset_ticket($1::text, $2::text, $3::oid)`,
-      [live.systemIdentifier, live.database, live.databaseOid]
-    );
+    // Pas de paramètres d'identité : l'approbation est lue en base (rév. 5).
+    await client.query(`SELECT public.pedago_issue_demo_history_reset_ticket()`);
   } catch (err) {
     const error = new Error(
       `Reset Démo refusé : émission du ticket de purge pédagogique impossible (${err.message}).`
@@ -106,7 +111,13 @@ async function authorizePedagoHistoryTruncate(client, approval) {
     error.cause = err;
     throw error;
   } finally {
-    await client.query("RESET ROLE");
+    // Si la TX est déjà abortée (refus ticket/rôle), RESET ROLE échouerait et
+    // masquerait l'erreur métier — best-effort uniquement.
+    try {
+      await client.query("RESET ROLE");
+    } catch {
+      // ignore
+    }
   }
 
   return live;

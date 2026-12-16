@@ -87,9 +87,10 @@ test("migration additive : 5 tables, colonnes établissement FALSE, aucune class
   const tables = await pool.query(
     "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name LIKE 'pedago\\_%' ORDER BY 1",
   );
-  // pedago_demo_reset_ticket est une table d'autorisation (rév. 2), hors module métier.
+  // Tables d'autorisation reset Démo (rév. 5), hors module métier.
+  const metaTables = new Set(["pedago_demo_reset_ticket", "pedago_demo_reset_approval"]);
   assert.deepEqual(
-    tables.rows.map((row) => row.table_name).filter((name) => name !== "pedago_demo_reset_ticket").sort(),
+    tables.rows.map((row) => row.table_name).filter((name) => !metaTables.has(name)).sort(),
     [...PEDAGOGICAL_PROGRESS_TABLES].sort(),
   );
   const flags = await pool.query("SELECT bool_or(pedagogical_progress_enabled) AS any_on FROM school_settings");
@@ -307,7 +308,8 @@ test("rollback : refusé tant que le module contient des données ; base vide �
     await emptyPool.query(PEDAGOGICAL_PROGRESS_SCHEMA_SQL);
     const back = await emptyPool.query(
       `SELECT count(*)::int AS n FROM information_schema.tables
-        WHERE table_name LIKE 'pedago\\_%' AND table_name <> 'pedago_demo_reset_ticket'`,
+        WHERE table_name LIKE 'pedago\\_%'
+          AND table_name NOT IN ('pedago_demo_reset_ticket', 'pedago_demo_reset_approval')`,
     );
     assert.equal(back.rows[0].n, PEDAGOGICAL_PROGRESS_TABLES.length);
   } finally {

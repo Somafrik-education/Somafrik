@@ -105,8 +105,8 @@ async function one(client, sql, params) {
 /**
  * Purge métier du reset Démo.
  *
- * PEDAGO-DEMO-RESET-01 / rév. 4 — identité (#1222) + rôle provisionné hors-bande
- * + ticket lié à pg_current_xact_id (pas au seul PID).
+ * PEDAGO-DEMO-RESET-01 / rév. 5 — identité (#1222) + rôle + approbation
+ * opérateur en base (hors boot) + ticket lié à pg_current_xact_id.
  *
  * Fenêtre d'atomicité : ce COMMIT vide le métier avant le seed (processus
  * séparés). Échec seed ⇒ base vide. Pour une TX unique wipe+seed (#1222),

@@ -1,11 +1,12 @@
 "use strict";
 
 /**
- * PEDAGO-DEMO-RESET-01 / rév. 4 — contre-épreuves PostgreSQL 16 réel.
+ * PEDAGO-DEMO-RESET-01 / rév. 5 — contre-épreuves PostgreSQL 16 réel.
  *
  * - rév.2 : GUC / non-démo / trompeur / identité / rôle / UPDATE-DELETE ;
  * - rév.4 : pas de GRANT au boot ; ticket lié à la TX ; rôle applicatif non-superuser ;
- * - boot sans CREATEROLE ; permissions table ticket ; connexion recyclée ;
+ * - rév.5 : approbation opérateur en base ; inter-bases même cluster ; ticket idempotent ;
+ * - boot concurrent ; pas de réactivation ticket expiré ; boot sans CREATEROLE ;
  * - atomicité wipe→seed ; aucun DISABLE TRIGGER / session_replication_role.
  */
 
@@ -27,6 +28,7 @@ const {
   parseUnambiguousPostgresUrl,
 } = require("./demoResetSafety");
 const { main: provisionResetRole } = require("../scripts/provision-pedago-demo-reset-role");
+const { PEDAGOGICAL_PROGRESS_SCHEMA_SQL } = require("../db/pedagogicalProgressSchema");
 
 const DATABASE_URL = String(process.env.DATABASE_URL ?? "").trim();
 const skip = DATABASE_URL ? false : "DATABASE_URL absent";
@@ -185,7 +187,7 @@ after(async () => {
   }
 });
 
-test("PEDAGO-DEMO-RESET-01 rév.4 : pas de GUC-auth, pas de GRANT boot, ticket xact", () => {
+test("PEDAGO-DEMO-RESET-01 rév.5 : pas de GUC-auth, pas de GRANT/DROP boot, approbation PG", () => {
   const wipeSrc = fs.readFileSync(path.join(BACKEND, "scripts/seed-platform-bulk.js"), "utf8");
   const fnSrc = fs.readFileSync(path.join(BACKEND, "db/migrations/20261216_pedagogical_progress.sql"), "utf8");
   const histSrc = fs.readFileSync(path.join(BACKEND, "db/pedagoDemoHistoryReset.js"), "utf8");
@@ -198,19 +200,24 @@ test("PEDAGO-DEMO-RESET-01 rév.4 : pas de GUC-auth, pas de GRANT boot, ticket x
   assert.doesNotMatch(wipeFn, /somafrik\.demo_destructive_reset/);
   assert.doesNotMatch(wipeFn, /session_replication_role\s*=/i);
   assert.doesNotMatch(wipeFn, /DISABLE\s+TRIGGER/i);
-  assert.match(fnSrc, /pedago_issue_demo_history_reset_ticket/);
+  assert.match(fnSrc, /pedago_issue_demo_history_reset_ticket\(\)/);
+  assert.match(fnSrc, /pedago_demo_reset_approval/);
   assert.match(fnSrc, /somafrik_pedago_demo_reset/);
   assert.match(fnSrc, /pg_current_xact_id/);
   assert.doesNotMatch(fnSrc, /current_setting\('somafrik\.demo_destructive_reset'/);
-  // Rév.4 : aucun GRANT du rôle de reset à session_user au boot.
   assert.doesNotMatch(fnSrc, /GRANT somafrik_pedago_demo_reset TO %I WITH INHERIT FALSE/);
   assert.match(fnSrc, /Aucune attribution automatique|pas de re-GRANT|REVOKE somafrik_pedago_demo_reset FROM/);
+  // Rév.5 : pas de DROP TABLE systématique du ticket (démarrages concurrents).
   const sqlExecutable = fnSrc.replace(/--[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.doesNotMatch(sqlExecutable, /DROP\s+TABLE\s+IF\s+EXISTS\s+public\.pedago_demo_reset_ticket/i);
+  assert.match(fnSrc, /CREATE TABLE IF NOT EXISTS public\.pedago_demo_reset_ticket/);
+  assert.doesNotMatch(sqlExecutable, /INSERT\s+INTO\s+public\.pedago_demo_reset_approval/i);
   assert.doesNotMatch(sqlExecutable, /session_replication_role\s*=/i);
   assert.doesNotMatch(sqlExecutable, /DISABLE\s+TRIGGER/i);
   assert.match(histSrc, /pg_control_system/);
   assert.match(histSrc, /Fenêtre d'atomicité|wipe → seed/);
   assert.match(histSrc, /Compatibilité #1222/);
+  assert.match(histSrc, /n'écrit JAMAIS|pedago_demo_reset_approval/);
   assert.match(fnSrc, /IF TG_OP = 'TRUNCATE'/);
   const provisionSrc = fs.readFileSync(
     path.join(BACKEND, "scripts/provision-pedago-demo-reset-role.js"),
@@ -218,6 +225,8 @@ test("PEDAGO-DEMO-RESET-01 rév.4 : pas de GUC-auth, pas de GRANT boot, ticket x
   );
   assert.match(provisionSrc, /WITH INHERIT FALSE/);
   assert.match(provisionSrc, /Ne jamais appeler depuis le boot applicatif/);
+  assert.match(provisionSrc, /pedago_demo_reset_approval/);
+  assert.match(provisionSrc, /pg_control_system/);
 });
 
 async function provisionGrantee(databaseUrl, grantee) {
@@ -925,6 +934,196 @@ test("PEDAGO-DEMO-RESET-01 rév.4 : permissions table ticket + fonctions SECURIT
       cols.map((c) => c.column_name),
       ["backend_pid", "tx_id", "system_identifier", "database_name", "database_oid", "issued_at"],
     );
+
+    const { rows: approvalPriv } = await pool.query(
+      `SELECT has_table_privilege('public', 'pedago_demo_reset_approval', 'INSERT') AS pub_insert,
+              has_table_privilege('public', 'pedago_demo_reset_approval', 'UPDATE') AS pub_update`,
+    );
+    assert.equal(approvalPriv[0].pub_insert, false);
+    assert.equal(approvalPriv[0].pub_update, false);
+  } finally {
+    await pool.end();
+  }
+});
+
+test("PEDAGO-DEMO-RESET-01 rév.5 : sans approbation opérateur → ticket refusé", { skip }, async () => {
+  const name = await createDatabase("no_approval");
+  await boot(name, { provision: false });
+  const pool = new Pool({ connectionString: withDatabase(DATABASE_URL, name) });
+  try {
+    await seedNonEmptyHistory(pool);
+    const live = await approvalForPool(pool);
+    const { rows: appr } = await pool.query("SELECT count(*)::int AS n FROM pedago_demo_reset_approval");
+    assert.equal(appr[0].n, 0, "boot n'écrit pas l'approbation");
+    await withDedicatedTx(pool, async (client) => {
+      await expectClientError(
+        client,
+        () => authorizePedagoHistoryTruncate(client, live),
+        /NOT_APPROVED|approbation|DEMO_RESET_TICKET|DEMO_RESET_ROLE|permission denied|rôle/i,
+      );
+      await expectClientError(
+        client,
+        () => client.query("TRUNCATE pedago_progress_events CASCADE"),
+        /PEDAGO_HISTORY_IMMUTABLE/,
+      );
+    });
+  } finally {
+    await pool.end();
+  }
+});
+
+test("PEDAGO-DEMO-RESET-01 rév.5 : opérateur habilité refusé sur une autre base du même cluster", { skip }, async () => {
+  const nameA = await createDatabase("cross_a");
+  const nameB = await createDatabase("cross_b");
+  await boot(nameA, { provision: false });
+  await boot(nameB, { provision: false });
+  const urlA = withDatabase(DATABASE_URL, nameA);
+  const urlB = withDatabase(DATABASE_URL, nameB);
+  const adminA = new Pool({ connectionString: urlA });
+  const adminB = new Pool({ connectionString: urlB });
+  const roleName = `cross_op_${Date.now().toString(36)}`;
+  const password = "cross-op-secret";
+  try {
+    await seedNonEmptyHistory(adminA);
+    await seedNonEmptyHistory(adminB);
+    await adminA.query(
+      `CREATE ROLE ${roleName} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE`,
+    );
+    for (const [admin, dbName] of [
+      [adminA, nameA],
+      [adminB, nameB],
+    ]) {
+      await admin.query(`GRANT CONNECT ON DATABASE ${dbName} TO ${roleName}`);
+      await admin.query(`GRANT USAGE ON SCHEMA public TO ${roleName}`);
+      await admin.query(
+        `GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public TO ${roleName}`,
+      );
+    }
+
+    // Provision UNIQUEMENT sur A (rôle cluster-wide + approbation locale A).
+    await provisionGrantee(urlA, roleName);
+
+    const { rows: sysA } = await adminA.query(
+      `SELECT (SELECT system_identifier::text FROM pg_control_system()) AS sys,
+              (SELECT oid::text FROM pg_database WHERE datname = current_database()) AS oid`,
+    );
+    const { rows: sysB } = await adminB.query(
+      `SELECT (SELECT system_identifier::text FROM pg_control_system()) AS sys,
+              (SELECT oid::text FROM pg_database WHERE datname = current_database()) AS oid`,
+    );
+    assert.equal(sysA[0].sys, sysB[0].sys, "même cluster");
+    assert.notEqual(sysA[0].oid, sysB[0].oid, "bases distinctes");
+
+    const liveA = await approvalForPool(adminA);
+    const liveB = await approvalForPool(adminB);
+    const opA = new Pool({ connectionString: roleLoginUrl(urlA, roleName, password), max: 1 });
+    const opB = new Pool({ connectionString: roleLoginUrl(urlB, roleName, password), max: 1 });
+    try {
+      await withDedicatedTx(opA, async (client) => {
+        await authorizePedagoHistoryTruncate(client, liveA);
+        await client.query(
+          "TRUNCATE pedago_validation_decisions, pedago_progress_events RESTART IDENTITY",
+        );
+      });
+
+      // Même opérateur (membership OK) sur B : pas d'approbation locale → refus.
+      const { rows: apprB } = await adminB.query(
+        "SELECT count(*)::int AS n FROM pedago_demo_reset_approval",
+      );
+      assert.equal(apprB[0].n, 0);
+      await withDedicatedTx(opB, async (client) => {
+        await expectClientError(
+          client,
+          () => authorizePedagoHistoryTruncate(client, liveB),
+          /NOT_APPROVED|approbation|DEMO_RESET_TICKET|IDENTITY/i,
+        );
+        await expectClientError(
+          client,
+          () => client.query("TRUNCATE pedago_progress_events CASCADE"),
+          /PEDAGO_HISTORY_IMMUTABLE/,
+        );
+      });
+    } finally {
+      await opA.end();
+      await opB.end();
+    }
+  } finally {
+    await adminA.query(`REASSIGN OWNED BY ${roleName} TO CURRENT_USER`).catch(() => {});
+    await adminA.query(`DROP OWNED BY ${roleName}`).catch(() => {});
+    await adminB.query(`REASSIGN OWNED BY ${roleName} TO CURRENT_USER`).catch(() => {});
+    await adminB.query(`DROP OWNED BY ${roleName}`).catch(() => {});
+    await adminA.query(`DROP ROLE IF EXISTS ${roleName}`).catch(() => {});
+    await adminA.end();
+    await adminB.end();
+  }
+});
+
+test("PEDAGO-DEMO-RESET-01 rév.5 : démarrages concurrents + ticket expiré non réactivé", { skip }, async () => {
+  const name = await createDatabase("concurrent_boot");
+  await boot(name);
+  const url = withDatabase(DATABASE_URL, name);
+  const pool = new Pool({ connectionString: url });
+  try {
+    await seedNonEmptyHistory(pool);
+    const live = await approvalForPool(pool);
+    const client = await pool.connect();
+    let ticketBefore;
+    try {
+      await client.query("BEGIN");
+      await authorizePedagoHistoryTruncate(client, live);
+      ticketBefore = (
+        await client.query(
+          `SELECT backend_pid, tx_id::text AS tx_id FROM pedago_demo_reset_ticket LIMIT 1`,
+        )
+      ).rows[0];
+      assert.ok(ticketBefore?.tx_id);
+      await client.query("COMMIT");
+    } finally {
+      client.release();
+    }
+
+    // Redémarrages concurrents du schéma (idempotents, sans DROP ticket).
+    await Promise.all([
+      pool.query(PEDAGOGICAL_PROGRESS_SCHEMA_SQL),
+      pool.query(PEDAGOGICAL_PROGRESS_SCHEMA_SQL),
+      pool.query(PEDAGOGICAL_PROGRESS_SCHEMA_SQL),
+    ]);
+
+    const { rows: ticketAfter } = await pool.query(
+      `SELECT backend_pid, tx_id::text AS tx_id FROM pedago_demo_reset_ticket WHERE backend_pid = $1`,
+      [ticketBefore.backend_pid],
+    );
+    assert.equal(ticketAfter.length, 1, "ligne ticket conservée (pas de DROP)");
+    assert.equal(ticketAfter[0].tx_id, ticketBefore.tx_id, "tx_id expiré inchangé");
+
+    const { rows: appr } = await pool.query(
+      `SELECT system_identifier, database_name, database_oid::text AS database_oid
+         FROM pedago_demo_reset_approval WHERE singleton IS TRUE`,
+    );
+    assert.equal(appr.length, 1, "approbation opérateur intacte après boot concurrent");
+    assert.equal(appr[0].system_identifier, live.systemIdentifier);
+    assert.equal(appr[0].database_name, live.database);
+    assert.equal(appr[0].database_oid, live.databaseOid);
+
+    await withDedicatedTx(pool, async (tx) => {
+      await expectClientError(
+        tx,
+        () => tx.query("TRUNCATE pedago_progress_events CASCADE"),
+        /PEDAGO_HISTORY_IMMUTABLE/,
+      );
+    });
+
+    // Nouvelle autorisation dans une TX fraîche fonctionne toujours.
+    await withDedicatedTx(pool, async (tx) => {
+      await authorizePedagoHistoryTruncate(tx, live);
+      await tx.query(
+        "TRUNCATE pedago_validation_decisions, pedago_progress_events RESTART IDENTITY",
+      );
+      assert.equal(
+        (await tx.query("SELECT count(*)::int AS n FROM pedago_progress_events")).rows[0].n,
+        0,
+      );
+    });
   } finally {
     await pool.end();
   }
