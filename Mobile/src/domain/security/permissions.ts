@@ -10,6 +10,7 @@ import { SCHOOL_ENTITY_VIEWS, VIEW_PERMISSION_FEATURES, ENTITY_VIEW_MAP } from "
 import { isSchoolSettingsOperator, isSchoolSettingsView } from "../../lib/schoolSettingsAccess";
 import { canReadExams } from "../../lib/examPermissions";
 import {
+  isPlatformAdminSession,
   isSuperAdminPrincipalSession,
   shouldDenySchoolDomain,
 } from "../../lib/platformSchoolDomainDeny";
@@ -398,7 +399,64 @@ export function hasPlatformBackofficePrivilege(session: any): boolean {
   return live.includes("ALL_PRIVILEGES") || live.includes("COUNTRY_PRIVILEGES");
 }
 
+/**
+ * PEDAGO-PROGRESSION-01 — routes Mobile du module (miroir de web `canReadPedagogicalProgressView`).
+ * Superadmin / Admin Pays : refus. Jeton EXPLICITE exigé (ni ALL_PRIVILEGES ni COUNTRY_PRIVILEGES,
+ * comme pedagogicalProgressRbacPolicy). Famille (Parent / Élève) : journal de classe en lecture seule.
+ */
+export const PEDAGO_STAFF_ROUTES = new Set([
+  "TeacherCoursesProgress",
+  "CourseProgram",
+  "ChapterProgress",
+  "PedagogicalSupervision",
+]);
+export const PEDAGO_VALIDATION_ROUTES = new Set(["ValidationQueue", "ValidationDetail"]);
+export const PEDAGO_FAMILY_ROUTES = new Set(["ClassJournal", "CourseProgressDetail"]);
+export const PEDAGO_SETTINGS_ROUTE = "PedagogicalProgressSettings";
+
+export function isPedagoRoute(routeName?: string | null): boolean {
+  if (!routeName) return false;
+  return (
+    PEDAGO_STAFF_ROUTES.has(routeName) ||
+    PEDAGO_VALIDATION_ROUTES.has(routeName) ||
+    PEDAGO_FAMILY_ROUTES.has(routeName) ||
+    routeName === PEDAGO_SETTINGS_ROUTE
+  );
+}
+
+export function isPedagoFamilySession(session: any): boolean {
+  return isParentMobileSession(session) || session?.role === "student";
+}
+
+export function hasPedagoPermission(session: any, feature: string, action: SecurityAction): boolean {
+  if (!session || isPlatformAdminSession(session) || isSuperAdminSessionRole(session?.role) || session?.role === "country_admin") {
+    return false;
+  }
+  return getEffectivePermissionsForSession(session).includes(`${feature}:${action}`);
+}
+
+export function canAccessPedagoRoute(session: any, routeName: string): boolean {
+  if (!session || isPlatformAdminSession(session) || isSuperAdminSessionRole(session?.role) || session?.role === "country_admin") {
+    return false;
+  }
+  const family = isPedagoFamilySession(session);
+  if (PEDAGO_FAMILY_ROUTES.has(routeName)) return family && hasPedagoPermission(session, "Progression pédagogique", "READ");
+  if (family) return false;
+  if (routeName === PEDAGO_SETTINGS_ROUTE) {
+    return isSchoolSettingsOperator(session) && hasPedagoPermission(session, "Paramètres Établissement", "READ");
+  }
+  if (PEDAGO_VALIDATION_ROUTES.has(routeName)) return hasPedagoPermission(session, "Progression pédagogique — Valider", "READ");
+  if (PEDAGO_STAFF_ROUTES.has(routeName)) {
+    return (
+      hasPedagoPermission(session, "Progression pédagogique", "READ") ||
+      hasPedagoPermission(session, "Progression pédagogique — Valider", "READ")
+    );
+  }
+  return false;
+}
+
 export function canReadView(session: any, viewName: string): boolean {
+  if (isPedagoRoute(viewName)) return canAccessPedagoRoute(session, viewName);
   if (isParentMobileSession(session) && PARENT_BLOCKED_VIEWS.has(viewName)) {
     return false;
   }
@@ -499,6 +557,7 @@ export function canReadFeeGrids(session: any): boolean {
 
 export function canReadRoute(session: any, routeName?: string) {
   if (routeName === "ParentProfile") return isParentMobileSession(session);
+  if (isPedagoRoute(routeName)) return canAccessPedagoRoute(session, routeName as string);
   if (isParentMobileSession(session)) {
     if (!routeName || !PARENT_ALLOWED_ROUTES.has(routeName)) return false;
   }

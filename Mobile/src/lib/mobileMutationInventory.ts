@@ -69,4 +69,21 @@ export const MOBILE_MUTATION_INVENTORY = [
   { name: "revokePushDevice", method: "DELETE", path: "/mobile/push-devices/current", class: "D", outbox: false, domain: "push" },
   { name: "sendPushSelfTest", method: "POST", path: "/mobile/push-devices/test", class: "D", outbox: false, domain: "push" },
   { name: "changePassword", method: "POST", path: "/auth/change-password", class: "D", outbox: false, domain: "auth" },
+  // PEDAGO-PROGRESSION-01 : transitions de progression en outbox (clientMutationId + Idempotency-Key) ;
+  // structure du programme, décisions et paramétrage : en ligne uniquement (V1).
+  { name: "pedagoStartChapter", method: "POST", path: "/v2/pedagogical-progress/chapters/:id/start", class: "B", outbox: true, domain: "pedagogical_progress" },
+  { name: "pedagoDeclareProgress", method: "POST", path: "/v2/pedagogical-progress/chapters/:id/progress", class: "B", outbox: true, domain: "pedagogical_progress" },
+  { name: "pedagoCompleteChapter", method: "POST", path: "/v2/pedagogical-progress/chapters/:id/complete", class: "B", outbox: true, domain: "pedagogical_progress" },
+  { name: "pedagoSubmitChapter", method: "POST", path: "/v2/pedagogical-progress/chapters/:id/submit", class: "B", outbox: true, domain: "pedagogical_progress" },
+  { name: "pedagoReopenChapter", method: "POST", path: "/v2/pedagogical-progress/chapters/:id/reopen", class: "B", outbox: false, domain: "pedagogical_progress" },
+  { name: "pedagoValidateChapter", method: "POST", path: "/v2/pedagogical-progress/chapters/:id/validate", class: "B", outbox: false, domain: "pedagogical_progress" },
+  { name: "pedagoRequestCorrection", method: "POST", path: "/v2/pedagogical-progress/chapters/:id/request-correction", class: "B", outbox: false, domain: "pedagogical_progress" },
+  { name: "pedagoCreateProgram", method: "POST", path: "/v2/pedagogical-progress/courses/:id/program", class: "B", outbox: false, domain: "pedagogical_progress" },
+  { name: "pedagoUpdateProgram", method: "PATCH", path: "/v2/pedagogical-progress/programs/:id", class: "A", outbox: false, domain: "pedagogical_progress" },
+  { name: "pedagoAddChapter", method: "POST", path: "/v2/pedagogical-progress/programs/:id/chapters", class: "B", outbox: false, domain: "pedagogical_progress" },
+  { name: "pedagoReorderChapters", method: "POST", path: "/v2/pedagogical-progress/programs/:id/reorder", class: "A", outbox: false, domain: "pedagogical_progress" },
+  { name: "pedagoUpdateChapter", method: "PATCH", path: "/v2/pedagogical-progress/chapters/:id", class: "A", outbox: false, domain: "pedagogical_progress" },
+  { name: "pedagoArchiveChapter", method: "POST", path: "/v2/pedagogical-progress/chapters/:id/archive", class: "A", outbox: false, domain: "pedagogical_progress" },
+  { name: "pedagoUpdateSchoolSettings", method: "PUT", path: "/v2/pedagogical-progress/settings/school", class: "A", outbox: false, domain: "pedagogical_progress" },
+  { name: "pedagoUpdateClassSettings", method: "PUT", path: "/v2/pedagogical-progress/settings/classes/:id", class: "A", outbox: false, domain: "pedagogical_progress" },
 ] as const;
