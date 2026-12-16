@@ -11,19 +11,19 @@ const { Pool } = require("pg");
 const { UnsafeTestDatabaseError } = require("./disposableTestDatabaseGuard");
 const { resetIsolatedDatabase } = require("./pedagogicalProgressPgFixtures");
 
-const LOCAL = "postgresql://u:p@localhost:5432/postgres";
+const LOCAL = "postgresql://localhost:5432/postgres";
 const PROBE_DATABASE = "somafrik_pedago_guard_probe_it";
 
 test("garde : cibles distantes, fournisseurs ou partagées refusées avant toute connexion", async () => {
   for (const url of [
-    "postgresql://u:p@dpg-abc.frankfurt-postgres.render.com:5432/db",
-    "postgresql://u:p@db.abcdefgh.supabase.co:5432/postgres",
-    "postgresql://u:p@aws-0-eu-central-1.pooler.supabase.com:6543/postgres",
-    "postgresql://u:p@10.0.0.5:5432/db",
-    "postgresql://u:p@localhost:5432/db?host=db.fictif.example.org",
-    "postgresql://u:p@localhost:5432/db?hostaddr=10.0.0.9",
-    "postgresql://u:p@/x?host=/var/run/postgresql",
-    "mysql://u:p@localhost/db",
+    "postgresql://dpg-abc.frankfurt-postgres.render.com:5432/db",
+    "postgresql://db.abcdefgh.supabase.co:5432/postgres",
+    "postgresql://aws-0-eu-central-1.pooler.supabase.com:6543/postgres",
+    "postgresql://10.0.0.5:5432/db",
+    "postgresql://localhost:5432/db?host=db.fictif.example.org",
+    "postgresql://localhost:5432/db?hostaddr=10.0.0.9",
+    "postgresql:///x?host=/var/run/postgresql",
+    "mysql://localhost/db",
     "",
   ]) {
     await assert.rejects(resetIsolatedDatabase(url, PROBE_DATABASE, { env: {} }), UnsafeTestDatabaseError, url || "(vide)");
