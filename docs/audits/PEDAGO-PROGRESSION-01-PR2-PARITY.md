@@ -99,3 +99,59 @@ Dossier : `docs/audits/evidence/pedago-pr2/`.
   paramétrage verrouillé, déclaration +5 %, réordonnancement, lecture seule ;
 - le test de navigation Parent ;
 - les tests Mobile de parité, hors ligne et outbox.
+
+## 7. Table des matières : qui peut la renseigner entièrement
+
+Le serveur (PR 1, `authorizeCourse`) accorde le périmètre d'un cours à deux profils :
+- au **personnel de l'établissement** qui détient le jeton, par exemple le préfet des études habilité, sur tous les cours de l'établissement ;
+- à l'**enseignant affecté** au cours (titulaire ou affectation) qui détient le jeton, sur ses seuls cours. Un enseignant non affecté est refusé.
+
+| Action sur la table des matières | Jeton | Web | Mobile |
+|---|---|---|---|
+| Créer le programme, choisir la pondération | `Progression pédagogique:CREATE` / `:UPDATE` | oui | oui |
+| Ajouter un chapitre ou un sous-chapitre (titre, description, objectifs, heures, poids, dates prévues) | `:CREATE` | oui | oui |
+| Modifier un chapitre | `:UPDATE` | oui | oui |
+| Réordonner | `:UPDATE` | glisser-déposer, ↑ / ↓ | ↑ / ↓ |
+| Archiver (motif obligatoire) | `:DELETE` | oui | oui |
+
+Aucun jeton n'est accordé par défaut. Le Superadmin les attribue aux rôles par le RBAC existant. Les écrans ne
+filtrent que sur ces jetons, jamais sur le type d'autorité : un enseignant affecté et un préfet habilité ont les
+mêmes commandes. Preuve serveur : `pedagogicalProgress.http.pg.test.js`, tests « programmes : enseignant affecté
+… non affecté refusé » et « table des matières : chapitres, sous-chapitres (un niveau), réordonnancement ».
+
+## 8. Poids du chapitre, progression déclarée, progression validée
+
+| Notion | Qui la fixe | Rôle |
+|---|---|---|
+| **Poids du chapitre** (`weight`, ou `plannedHours` selon la pondération) | auteur de la table des matières | Structure seulement : part du chapitre dans la couverture du programme. Ce n'est jamais une progression. Si la pondération « par heures » est demandée sans heures prévues, le calcul utilise une pondération égale et l'écran l'explique en clair. |
+| **Progression déclarée** (`declaredPercent`) | enseignant (démarrer, avancer, terminer) | Déclaration de travail : secondaire, toujours libellée « Déclarée par l'enseignant ». |
+| **Progression validée** (`validatedPercent`) | valideur habilité (jeton `— Valider`), jamais l'auteur sauf auto-validation autorisée par la classe | Chiffre principal ; protégée et réinitialisée seulement par une réouverture motivée tracée. |
+
+Les deux couvertures, validée et déclarée, sont calculées séparément par le serveur avec la même pondération.
+Aucune déclaration n'augmente la progression validée sans décision de validation.
+
+## 9. Permissions, isolation des établissements, mode familial « validée uniquement »
+
+- **Permissions** : jeton exact exigé côté serveur et côté écrans ; aucun accès implicite par `ALL_PRIVILEGES` ou `COUNTRY_PRIVILEGES` ; Superadmin et Admin Pays sont refusés. Tests : `pedagogicalProgressRbacPolicy.test.js`, `web/src/lib/pedagogicalProgress.test.ts`, `Mobile/src/lib/pedagogicalProgress.parity.test.ts`.
+- **Isolation des établissements** : l'établissement vient du jeton d'accès, jamais du client. Un autre établissement est hors périmètre ou introuvable. Les clés étrangères composites intra-établissement sont en base. Tests PG : « activation établissement + classes ; autre établissement hors périmètre », « programmes : … autre établissement introuvable », « chapitres : FK composites intra-établissement », les deux « … rattachée à un autre établissement » (concurrence) et « multirôle : aucun périmètre implicitement élargi ».
+- **Familles** : uniquement l'UUID canonique de l'élève ; un élève non lié renvoie 404 ; aucune note interne. Avec « validée uniquement », le serveur n'envoie pas la donnée déclarée et les écrans ne l'affichent pas. Tests PG : « famille : progression validée principale … aucune information interne », « option « progression validée uniquement » : respectée dans l'aperçu et le journal » et « élève : lecture seule de sa propre classe ». Test Web : journal Parent en mode « validée uniquement ».
+
+Exécution locale sur PostgreSQL 16 réel, en série : 67 tests sur 67 réussis (`pedagogicalProgress.http.pg`,
+`Concurrency.pg`, `Schema.pg`, `RbacPolicy`, `Workflow`, `Calculation`, `PgFixtures.guard`).
+
+## 10. Échecs Mobile préexistants (sans lien avec cette PR)
+
+La suite Mobile complète, exécutée en local, compte deux échecs. Ils sont identiques sur `develop`
+(`c89812caafc3479e1aa2c251856b9ee13c590922`) et sur la branche de PR 2. Aucun fichier lu par ces tests n'est
+modifié par la PR. Aucun n'est appelé par la CI de `develop`.
+
+| Test | `develop` | PR 2 | Cause |
+|---|---|---|---|
+| `Mobile/src/lib/pariteScolariteExpandableUx.test.ts` | échec (code 1) | échec (code 1) | `AssertionError: fiche élève = destination, pas une liste à replier` (attendu `doesNotMatch /ExpandableEntityCard/`), écran Scolarité existant |
+| `Mobile/src/context/AdminDataContext.hydration.red.test.tsx` | échec (code 1) | échec (code 1) | `Cannot find module '@testing-library/react'` : test « red » volontaire, exclu de `tsconfig` |
+
+## 11. Limite des captures
+
+Les captures Mobile sont produites par Expo Web : ce sont des preuves visuelles des écrans React Native de
+production. Elles **ne remplacent pas** une recette sur appareil Android natif (clavier, retour système,
+mode hors ligne réel, notifications), qui reste à faire avant activation.
