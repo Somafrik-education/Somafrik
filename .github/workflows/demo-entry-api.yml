@@ -102,8 +102,7 @@ jobs:
             process.exit(1);
           });
           NODE
-      # PEDAGO-DEMO-RESET-01 / rév. 2 — identité live lue en lecture seule (#1222),
-      # puis approuvée indépendamment (pas de preuve par nom de base seul).
+      # PEDAGO-DEMO-RESET-01 / rév. 4 — identité live + provisionnement rôle HORS boot.
       - name: Read disposable Demo database identity (read-only)
         env:
           DATABASE_URL: postgresql://postgres:${{ github.run_id }}@127.0.0.1:5432/somafrik_demo_ci
@@ -119,6 +118,11 @@ jobs:
             echo "SOMAFRIK_DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER=$sysid"
             echo "SOMAFRIK_DEMO_RESET_APPROVED_DATABASE_OID=$dboid"
           } >> "$GITHUB_ENV"
+      - name: Provision pedago demo reset role (operator, not boot)
+        env:
+          DATABASE_URL: postgresql://postgres:${{ github.run_id }}@127.0.0.1:5432/somafrik_demo_ci
+          SOMAFRIK_DEMO_RESET_PG_GRANTEE: postgres
+        run: npm --prefix backend run -s demo:provision-reset-role
       - name: Verify full Demo reset on PostgreSQL 16
         env:
           APP_ENV: demo

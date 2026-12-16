@@ -11,6 +11,7 @@
     "start:demo": "node demoGateway.js",
     "demo:reset": "node scripts/reset-demo-environment.js",
     "demo:print-identity": "node scripts/print-demo-database-identity.js",
+    "demo:provision-reset-role": "node scripts/provision-pedago-demo-reset-role.js",
     "verify:demo-entry-api": "node scripts/verify-demo-entry-api.js",
     "verify:demo-runtime-data": "node scripts/verify-demo-runtime-data.js",
     "dev": "node server.js",

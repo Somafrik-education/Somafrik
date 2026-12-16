@@ -105,12 +105,12 @@ async function one(client, sql, params) {
 /**
  * Purge métier du reset Démo.
  *
- * PEDAGO-DEMO-RESET-01 / rév. 2 — autorisation indépendante du GUC :
- * identité approuvée (#1222) + rôle somafrik_pedago_demo_reset + ticket.
+ * PEDAGO-DEMO-RESET-01 / rév. 4 — identité (#1222) + rôle provisionné hors-bande
+ * + ticket lié à pg_current_xact_id (pas au seul PID).
  *
- * Compatibilité reset atomique #1222 : si `client` est fourni, la transaction
- * est celle de l'appelant (pas de BEGIN/COMMIT locaux) — composable avec
- * runDemoResetTransaction. Sinon, wipe atomique sur un client dédié.
+ * Fenêtre d'atomicité : ce COMMIT vide le métier avant le seed (processus
+ * séparés). Échec seed ⇒ base vide. Pour une TX unique wipe+seed (#1222),
+ * passer `{ client }` déjà en transaction.
  */
 async function wipeDatabase(pool, { client: externalClient = null, approval = null } = {}) {
   const { assertDemoResetSafety } = require("../lib/demoResetSafety");

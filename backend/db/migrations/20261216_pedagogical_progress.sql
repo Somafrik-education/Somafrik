@@ -13,14 +13,15 @@
 --   une modification qui invaliderait une relation du module est refusée ;
 -- - historique immuable : journal et décisions en ajout seul (UPDATE / DELETE / TRUNCATE refusés),
 --   aucune suppression physique de paramétrage, programme ou chapitre (archivage logique).
--- - PEDAGO-DEMO-RESET-01 / rév. 2 : exception étroite — TRUNCATE seul autorisé
---   via ticket transactionnel émis par pedago_issue_demo_history_reset_ticket
---   (SECURITY DEFINER), exécutable uniquement sous le rôle
---   somafrik_pedago_demo_reset, après confrontation d'identité live
---   {system_identifier, name, oid} (mécanisme #1222). Le GUC
---   somafrik.demo_destructive_reset n'est PAS une autorisation.
---   UPDATE / DELETE restent toujours refusés ; les triggers restent actifs
---   (pas de contournement de réplication de session).
+-- - PEDAGO-DEMO-RESET-01 / rév. 4 : exception étroite — TRUNCATE seul autorisé
+--   via ticket lié à la transaction (pg_current_xact_id), émis par
+--   pedago_issue_demo_history_reset_ticket (SECURITY DEFINER), exécutable
+--   uniquement sous le rôle somafrik_pedago_demo_reset après confrontation
+--   d'identité live {system_identifier, name, oid} (#1222).
+--   Aucun GRANT automatique du rôle au boot : attribution hors-bande par
+--   opérateur (scripts/provision-pedago-demo-reset-role.js).
+--   Le GUC somafrik.demo_destructive_reset n'est PAS une autorisation.
+--   UPDATE / DELETE restent toujours refusés ; les triggers restent actifs.
 --
 -- Notifications : aucune émission ici (PR 3). Les identifiants stables sont préparés dans
 -- pedago_progress_events.notification_key (unique par établissement).
@@ -543,8 +544,8 @@ CREATE TRIGGER trg_pedago_validation_decisions_scope
 
 -- ---------------------------------------------------------------------------
 -- 7. Historique immuable et absence de suppression physique.
---    PEDAGO-DEMO-RESET-01 / rév. 2 — autorisation indépendante du GUC :
---    rôle NOLOGIN + ticket SECURITY DEFINER lié à l'identité live.
+--    PEDAGO-DEMO-RESET-01 / rév. 4 — rôle NOLOGIN + ticket lié à la TX
+--    (pg_current_xact_id). Aucun GRANT automatique à session_user au boot.
 -- ---------------------------------------------------------------------------
 DO $pedago_demo_reset_role$
 BEGIN
@@ -553,34 +554,27 @@ BEGIN
       CREATE ROLE somafrik_pedago_demo_reset NOLOGIN;
     EXCEPTION
       WHEN insufficient_privilege THEN
-        RAISE EXCEPTION
-          'PEDAGO-DEMO-RESET-01 : rôle somafrik_pedago_demo_reset absent et CREATEROLE refusé — le créer hors-bande puis relancer'
-          USING ERRCODE = 'insufficient_privilege';
+        -- Boot applicatif sans CREATEROLE : le schéma reste applicable ;
+        -- le reset Démo reste indisponible jusqu'au provisionnement opérateur.
+        RAISE NOTICE
+          'PEDAGO-DEMO-RESET-01 : rôle somafrik_pedago_demo_reset absent (CREATEROLE refusé) — provisionnement hors-bande requis';
     END;
   END IF;
-  -- INHERIT FALSE : le login peut SET ROLE sans hériter EXECUTE (autorisation opposable).
+  -- Rév. 4 : retirer toute attribution automatique héritée (rév. 2) ; pas de re-GRANT.
   BEGIN
     EXECUTE format('REVOKE somafrik_pedago_demo_reset FROM %I', session_user);
   EXCEPTION
     WHEN undefined_object THEN NULL;
     WHEN insufficient_privilege THEN NULL;
   END;
-  BEGIN
-    EXECUTE format(
-      'GRANT somafrik_pedago_demo_reset TO %I WITH INHERIT FALSE',
-      session_user
-    );
-  EXCEPTION
-    WHEN insufficient_privilege THEN
-      RAISE NOTICE 'PEDAGO-DEMO-RESET-01 : GRANT somafrik_pedago_demo_reset à % impossible', session_user;
-    WHEN duplicate_object THEN
-      NULL;
-  END;
 END
 $pedago_demo_reset_role$;
 
-CREATE TABLE IF NOT EXISTS public.pedago_demo_reset_ticket (
+-- Table de ticket : pas de données durables ; recréée pour porter tx_id (rév. 4).
+DROP TABLE IF EXISTS public.pedago_demo_reset_ticket;
+CREATE TABLE public.pedago_demo_reset_ticket (
   backend_pid integer PRIMARY KEY,
+  tx_id xid8 NOT NULL,
   system_identifier text NOT NULL,
   database_name text NOT NULL,
   database_oid oid NOT NULL,
@@ -588,6 +582,7 @@ CREATE TABLE IF NOT EXISTS public.pedago_demo_reset_ticket (
 );
 
 REVOKE ALL ON TABLE public.pedago_demo_reset_ticket FROM PUBLIC;
+-- Aucun GRANT table : seuls les SECURITY DEFINER y accèdent.
 
 CREATE OR REPLACE FUNCTION public.pedago_demo_history_reset_ticket_valid()
 RETURNS boolean
@@ -604,10 +599,13 @@ BEGIN
   live_name := pg_catalog.current_database();
   SELECT oid INTO live_oid FROM pg_catalog.pg_database WHERE datname = live_name;
 
+  -- Ticket valide uniquement dans la MÊME transaction (tx_id) et le même backend.
+  -- Après COMMIT/ROLLBACK, ou sur connexion recyclée (nouveau xact), le ticket est inerte.
   RETURN EXISTS (
     SELECT 1
       FROM public.pedago_demo_reset_ticket t
      WHERE t.backend_pid = pg_backend_pid()
+       AND t.tx_id = pg_current_xact_id()
        AND t.system_identifier = live_sys
        AND t.database_name = live_name
        AND t.database_oid = live_oid
@@ -615,8 +613,10 @@ BEGIN
 END;
 $$;
 
+-- Pas de GRANT PUBLIC : le lockdown Data API (boot) révoque EXECUTE PUBLIC sur
+-- toutes les fonctions. L'appel passe par pedago_reject_history_mutation
+-- (SECURITY DEFINER, propriétaire du schéma).
 REVOKE ALL ON FUNCTION public.pedago_demo_history_reset_ticket_valid() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.pedago_demo_history_reset_ticket_valid() TO PUBLIC;
 
 -- Worker DEFINER : écrit le ticket (table REVOKE PUBLIC). Non appelable hors wrapper.
 CREATE OR REPLACE FUNCTION public.pedago_issue_demo_history_reset_ticket_inner(
@@ -647,12 +647,13 @@ BEGIN
   END IF;
 
   INSERT INTO public.pedago_demo_reset_ticket (
-    backend_pid, system_identifier, database_name, database_oid, issued_at
+    backend_pid, tx_id, system_identifier, database_name, database_oid, issued_at
   ) VALUES (
-    pg_backend_pid(), live_sys, live_name, live_oid, now()
+    pg_backend_pid(), pg_current_xact_id(), live_sys, live_name, live_oid, now()
   )
   ON CONFLICT (backend_pid) DO UPDATE
-    SET system_identifier = EXCLUDED.system_identifier,
+    SET tx_id = EXCLUDED.tx_id,
+        system_identifier = EXCLUDED.system_identifier,
         database_name = EXCLUDED.database_name,
         database_oid = EXCLUDED.database_oid,
         issued_at = EXCLUDED.issued_at;
@@ -660,8 +661,6 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.pedago_issue_demo_history_reset_ticket_inner(text, text, oid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.pedago_issue_demo_history_reset_ticket_inner(text, text, oid)
-  TO somafrik_pedago_demo_reset;
 
 -- Wrapper INVOKER : exige current_user = somafrik_pedago_demo_reset (SET LOCAL ROLE).
 CREATE OR REPLACE FUNCTION public.pedago_issue_demo_history_reset_ticket(
@@ -686,17 +685,28 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.pedago_issue_demo_history_reset_ticket(text, text, oid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.pedago_issue_demo_history_reset_ticket(text, text, oid)
-  TO somafrik_pedago_demo_reset;
 
+DO $pedago_demo_reset_grants$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'somafrik_pedago_demo_reset') THEN
+    GRANT EXECUTE ON FUNCTION public.pedago_issue_demo_history_reset_ticket_inner(text, text, oid)
+      TO somafrik_pedago_demo_reset;
+    GRANT EXECUTE ON FUNCTION public.pedago_issue_demo_history_reset_ticket(text, text, oid)
+      TO somafrik_pedago_demo_reset;
+  END IF;
+END
+$pedago_demo_reset_grants$;
+
+-- SECURITY DEFINER : compatible avec REVOKE ALL ON ALL FUNCTIONS FROM PUBLIC
+-- (lockdown Data API au boot). Le ticket reste le seul chemin TRUNCATE.
 CREATE OR REPLACE FUNCTION pedago_reject_history_mutation()
 RETURNS trigger
 LANGUAGE plpgsql
+SECURITY DEFINER
 SET search_path TO pg_catalog, public, pg_temp
 AS $$
 BEGIN
-  -- PEDAGO-DEMO-RESET-01 / rév. 2 : TRUNCATE seul, uniquement avec ticket
-  -- d'identité live (GUC insuffisant ; triggers restent actifs).
+  -- PEDAGO-DEMO-RESET-01 / rév. 4 : TRUNCATE seul, ticket de la transaction courante.
   IF TG_OP = 'TRUNCATE' AND public.pedago_demo_history_reset_ticket_valid() THEN
     RETURN NULL;
   END IF;
@@ -704,6 +714,9 @@ BEGIN
   RETURN NULL;
 END;
 $$;
+
+REVOKE ALL ON FUNCTION pedago_reject_history_mutation() FROM PUBLIC;
+-- Triggers PostgreSQL invoquent la fonction sans privilege EXECUTE du rôle courant.
 
 DROP TRIGGER IF EXISTS trg_pedago_progress_events_immutable ON pedago_progress_events;
 CREATE TRIGGER trg_pedago_progress_events_immutable

@@ -189,11 +189,22 @@ test("journal et décisions : rattachement cohérent, note interne jamais publiq
   await expectPgError(pool.query("DELETE FROM pedago_progress_events WHERE id = $1", [eventId]), /PEDAGO_HISTORY_IMMUTABLE/);
   await expectPgError(pool.query("TRUNCATE pedago_progress_events CASCADE"), /PEDAGO_HISTORY_IMMUTABLE/);
 
-  // PEDAGO-DEMO-RESET-01 / rév. 2 : UPDATE/DELETE refusés même sous ticket ;
-  // TRUNCATE seul toléré. Client dédié (BEGIN / requêtes / ROLLBACK / release).
+  // PEDAGO-DEMO-RESET-01 / rév. 4 : UPDATE/DELETE refusés même sous ticket ;
+  // TRUNCATE seul toléré. Provisionnement du rôle HORS boot (opérateur / CI).
   // GUC seul ne suffit plus. SAVEPOINT pour ne pas avorter la TX après un refus.
   {
     const { readLiveDatabaseIdentity, authorizePedagoHistoryTruncate } = require("../db/pedagoDemoHistoryReset");
+    const { main: provisionResetRole } = require("../scripts/provision-pedago-demo-reset-role");
+    const { rows: loginRows } = await pool.query("SELECT session_user AS u");
+    const provisionUrl = (() => {
+      const parsed = new URL(DATABASE_URL);
+      parsed.pathname = `/${IT_DATABASE}`;
+      return parsed.toString();
+    })();
+    await provisionResetRole({
+      DATABASE_URL: provisionUrl,
+      SOMAFRIK_DEMO_RESET_PG_GRANTEE: loginRows[0].u,
+    });
     const expectOnClient = async (client, runQuery, pattern) => {
       await client.query("SAVEPOINT pedago_schema_expect");
       try {

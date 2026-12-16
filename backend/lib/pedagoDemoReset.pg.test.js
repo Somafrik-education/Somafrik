@@ -1,14 +1,12 @@
 "use strict";
 
 /**
- * PEDAGO-DEMO-RESET-01 / rév. 2 — contre-épreuves PostgreSQL 16 réel.
+ * PEDAGO-DEMO-RESET-01 / rév. 4 — contre-épreuves PostgreSQL 16 réel.
  *
- * - autorisation indépendante du GUC (identité + rôle + ticket) ;
- * - refus : GUC seul, base non-démo, nom trompeur, identité incorrecte, rôle non autorisé,
- *   UPDATE/DELETE même sous reset autorisé ;
- * - client dédié pour BEGIN / requêtes / ROLLBACK / release ;
- * - atomicité : seed échoué après COMMIT du wipe → base vide, historique cohérent ;
- * - aucun DISABLE TRIGGER / session_replication_role.
+ * - rév.2 : GUC / non-démo / trompeur / identité / rôle / UPDATE-DELETE ;
+ * - rév.4 : pas de GRANT au boot ; ticket lié à la TX ; rôle applicatif non-superuser ;
+ * - boot sans CREATEROLE ; permissions table ticket ; connexion recyclée ;
+ * - atomicité wipe→seed ; aucun DISABLE TRIGGER / session_replication_role.
  */
 
 const { test, after } = require("node:test");
@@ -28,6 +26,7 @@ const {
   databaseEndpoint,
   parseUnambiguousPostgresUrl,
 } = require("./demoResetSafety");
+const { main: provisionResetRole } = require("../scripts/provision-pedago-demo-reset-role");
 
 const DATABASE_URL = String(process.env.DATABASE_URL ?? "").trim();
 const skip = DATABASE_URL ? false : "DATABASE_URL absent";
@@ -56,13 +55,22 @@ async function createDatabase(suffix) {
   return name;
 }
 
-async function boot(name) {
+async function boot(name, { provision = true } = {}) {
   process.env.SOMAFRIK_SKIP_DEMO_SEED = "true";
-  const repo = createPostgresRepository(withDatabase(DATABASE_URL, name));
+  const url = withDatabase(DATABASE_URL, name);
+  const repo = createPostgresRepository(url);
   try {
     await repo.init();
   } finally {
     await repo.pool.end().catch(() => {});
+  }
+  if (!provision) return;
+  const pool = new Pool({ connectionString: url, max: 1 });
+  try {
+    const { rows } = await pool.query("SELECT session_user AS u");
+    await provisionGrantee(url, rows[0].u);
+  } finally {
+    await pool.end();
   }
 }
 
@@ -177,7 +185,7 @@ after(async () => {
   }
 });
 
-test("PEDAGO-DEMO-RESET-01 rév.2 : correctif sans GUC-auth ni DISABLE TRIGGER", () => {
+test("PEDAGO-DEMO-RESET-01 rév.4 : pas de GUC-auth, pas de GRANT boot, ticket xact", () => {
   const wipeSrc = fs.readFileSync(path.join(BACKEND, "scripts/seed-platform-bulk.js"), "utf8");
   const fnSrc = fs.readFileSync(path.join(BACKEND, "db/migrations/20261216_pedagogical_progress.sql"), "utf8");
   const histSrc = fs.readFileSync(path.join(BACKEND, "db/pedagoDemoHistoryReset.js"), "utf8");
@@ -192,14 +200,41 @@ test("PEDAGO-DEMO-RESET-01 rév.2 : correctif sans GUC-auth ni DISABLE TRIGGER",
   assert.doesNotMatch(wipeFn, /DISABLE\s+TRIGGER/i);
   assert.match(fnSrc, /pedago_issue_demo_history_reset_ticket/);
   assert.match(fnSrc, /somafrik_pedago_demo_reset/);
+  assert.match(fnSrc, /pg_current_xact_id/);
   assert.doesNotMatch(fnSrc, /current_setting\('somafrik\.demo_destructive_reset'/);
-  // Hors commentaires : aucun contournement opérationnel.
+  // Rév.4 : aucun GRANT du rôle de reset à session_user au boot.
+  assert.doesNotMatch(fnSrc, /GRANT somafrik_pedago_demo_reset TO %I WITH INHERIT FALSE/);
+  assert.match(fnSrc, /Aucune attribution automatique|pas de re-GRANT|REVOKE somafrik_pedago_demo_reset FROM/);
   const sqlExecutable = fnSrc.replace(/--[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
   assert.doesNotMatch(sqlExecutable, /session_replication_role\s*=/i);
   assert.doesNotMatch(sqlExecutable, /DISABLE\s+TRIGGER/i);
   assert.match(histSrc, /pg_control_system/);
+  assert.match(histSrc, /Fenêtre d'atomicité|wipe → seed/);
+  assert.match(histSrc, /Compatibilité #1222/);
   assert.match(fnSrc, /IF TG_OP = 'TRUNCATE'/);
+  const provisionSrc = fs.readFileSync(
+    path.join(BACKEND, "scripts/provision-pedago-demo-reset-role.js"),
+    "utf8",
+  );
+  assert.match(provisionSrc, /WITH INHERIT FALSE/);
+  assert.match(provisionSrc, /Ne jamais appeler depuis le boot applicatif/);
 });
+
+async function provisionGrantee(databaseUrl, grantee) {
+  await provisionResetRole({
+    DATABASE_URL: databaseUrl,
+    SOMAFRIK_DEMO_RESET_PG_GRANTEE: grantee,
+  });
+}
+
+function roleLoginUrl(baseUrl, roleName, password) {
+  const parsed = new URL(baseUrl);
+  parsed.username = roleName;
+  parsed.password = password;
+  return parsed.toString();
+}
+
+const PEDAGO_DEMO_RESET_ROLE = "somafrik_pedago_demo_reset";
 
 test("PEDAGO-DEMO-RESET-01 rév.2 : GUC seul sans autorisation → TRUNCATE refusé", { skip }, async () => {
   const name = await createDatabase("guc_only");
@@ -540,5 +575,357 @@ test("PEDAGO-DEMO-RESET-01 rév.2 : demo:reset complet PostgreSQL 16 sous autori
     );
   } finally {
     await verify.end();
+  }
+});
+
+test("PEDAGO-DEMO-RESET-01 rév.4 : boot n'attribue plus le rôle à session_user", { skip }, async () => {
+  const name = await createDatabase("no_boot_grant");
+  await boot(name, { provision: false });
+  const pool = new Pool({ connectionString: withDatabase(DATABASE_URL, name) });
+  try {
+    const { rows: loginRows } = await pool.query("SELECT session_user AS u");
+    const login = loginRows[0].u;
+    // pg_has_role() est true pour les superusers même sans GRANT : lire pg_auth_members.
+    const { rows } = await pool.query(
+      `SELECT EXISTS (
+         SELECT 1
+           FROM pg_auth_members m
+           JOIN pg_roles r ON r.oid = m.roleid
+           JOIN pg_roles u ON u.oid = m.member
+          WHERE r.rolname = $1 AND u.rolname = $2
+       ) AS has_explicit_grant`,
+      [PEDAGO_DEMO_RESET_ROLE, login],
+    );
+    assert.equal(rows[0].has_explicit_grant, false, "aucun GRANT explicite au boot");
+
+    const { rows: su } = await pool.query("SELECT current_setting('is_superuser') AS s");
+    if (su[0].s !== "on") {
+      const live = await approvalForPool(pool);
+      await withDedicatedTx(pool, async (client) => {
+        await expectClientError(
+          client,
+          () => authorizePedagoHistoryTruncate(client, live),
+          /permission denied|must be member|DEMO_RESET_ROLE|rôle/i,
+        );
+      });
+    }
+  } finally {
+    await pool.end();
+  }
+});
+
+test("PEDAGO-DEMO-RESET-01 rév.4 : ticket lié à la TX — invalide après COMMIT", { skip }, async () => {
+  const name = await createDatabase("ticket_commit");
+  await boot(name);
+  const pool = new Pool({ connectionString: withDatabase(DATABASE_URL, name) });
+  try {
+    await seedNonEmptyHistory(pool);
+    const live = await approvalForPool(pool);
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await authorizePedagoHistoryTruncate(client, live);
+      const ticket = await client.query(
+        `SELECT backend_pid, tx_id::text AS tx_id FROM pedago_demo_reset_ticket LIMIT 1`,
+      );
+      assert.equal(ticket.rows.length, 1);
+      assert.equal(Number(ticket.rows[0].backend_pid), client.processID);
+      assert.ok(ticket.rows[0].tx_id);
+      await client.query(
+        "TRUNCATE pedago_validation_decisions, pedago_progress_events RESTART IDENTITY",
+      );
+      await client.query("COMMIT");
+
+      await client.query("BEGIN");
+      await expectClientError(
+        client,
+        () => client.query("TRUNCATE pedago_progress_events CASCADE"),
+        /PEDAGO_HISTORY_IMMUTABLE/,
+      );
+      await client.query("ROLLBACK");
+    } finally {
+      client.release();
+    }
+  } finally {
+    await pool.end();
+  }
+});
+
+test("PEDAGO-DEMO-RESET-01 rév.4 : ticket lié à la TX — invalide après ROLLBACK", { skip }, async () => {
+  const name = await createDatabase("ticket_rollback");
+  await boot(name);
+  const pool = new Pool({ connectionString: withDatabase(DATABASE_URL, name) });
+  try {
+    await seedNonEmptyHistory(pool);
+    const live = await approvalForPool(pool);
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await authorizePedagoHistoryTruncate(client, live);
+      await client.query("ROLLBACK");
+
+      await client.query("BEGIN");
+      await expectClientError(
+        client,
+        () => client.query("TRUNCATE pedago_progress_events CASCADE"),
+        /PEDAGO_HISTORY_IMMUTABLE/,
+      );
+      await client.query("ROLLBACK");
+    } finally {
+      client.release();
+    }
+  } finally {
+    await pool.end();
+  }
+});
+
+test("PEDAGO-DEMO-RESET-01 rév.4 : ticket inexploitable sur connexion recyclée (même PID)", { skip }, async () => {
+  const name = await createDatabase("ticket_recycle");
+  await boot(name);
+  const pool = new Pool({
+    connectionString: withDatabase(DATABASE_URL, name),
+    max: 1,
+  });
+  try {
+    await seedNonEmptyHistory(pool);
+    const live = await approvalForPool(pool);
+
+    let recycledPid;
+    const first = await pool.connect();
+    try {
+      recycledPid = first.processID;
+      await first.query("BEGIN");
+      await authorizePedagoHistoryTruncate(first, live);
+      await first.query("COMMIT");
+    } finally {
+      first.release();
+    }
+
+    const second = await pool.connect();
+    try {
+      assert.equal(second.processID, recycledPid, "pool max=1 doit recycler le même backend");
+      await second.query("BEGIN");
+      // Ligne ticket peut encore exister pour ce PID, mais tx_id ≠ pg_current_xact_id().
+      await expectClientError(
+        second,
+        () => second.query("TRUNCATE pedago_progress_events CASCADE"),
+        /PEDAGO_HISTORY_IMMUTABLE/,
+      );
+      await second.query("ROLLBACK");
+    } finally {
+      second.release();
+    }
+  } finally {
+    await pool.end();
+  }
+});
+
+test("PEDAGO-DEMO-RESET-01 rév.4 : rôle applicatif non-superuser non-owner", { skip }, async () => {
+  const name = await createDatabase("app_role");
+  await boot(name, { provision: false });
+  const url = withDatabase(DATABASE_URL, name);
+  const admin = new Pool({ connectionString: url });
+  const roleName = `app_role_${Date.now().toString(36)}`;
+  const password = "app-role-secret";
+  try {
+    await seedNonEmptyHistory(admin);
+    await admin.query(
+      `CREATE ROLE ${roleName} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE`,
+    );
+    await admin.query(`GRANT CONNECT ON DATABASE ${name} TO ${roleName}`);
+    await admin.query(`GRANT USAGE ON SCHEMA public TO ${roleName}`);
+    await admin.query(
+      `GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public TO ${roleName}`,
+    );
+    // Explicitement PAS de membership sur somafrik_pedago_demo_reset.
+
+    const unpriv = new Pool({ connectionString: roleLoginUrl(url, roleName, password), max: 1 });
+    try {
+      const live = await approvalForPool(admin);
+      const { rows: su } = await unpriv.query(
+        "SELECT current_setting('is_superuser') AS s, session_user AS u",
+      );
+      assert.equal(su[0].s, "off");
+      assert.equal(su[0].u, roleName);
+
+      const { rows: ownership } = await admin.query(
+        `SELECT pg_catalog.pg_get_userbyid(c.relowner) AS owner
+           FROM pg_class c
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'public' AND c.relname = 'pedago_progress_events'`,
+      );
+      assert.notEqual(ownership[0].owner, roleName, "rôle applicatif non propriétaire des objets");
+
+      await withDedicatedTx(unpriv, async (client) => {
+        await expectClientError(
+          client,
+          () => authorizePedagoHistoryTruncate(client, live),
+          /permission denied|must be member|DEMO_RESET_ROLE|rôle/i,
+        );
+        await expectClientError(
+          client,
+          () => client.query("TRUNCATE pedago_progress_events CASCADE"),
+          /PEDAGO_HISTORY_IMMUTABLE|permission denied|pedago_raise/i,
+        );
+      });
+    } finally {
+      await unpriv.end();
+    }
+
+    // Provision opérateur hors-bande → SET ROLE + TRUNCATE autorisé dans la TX.
+    await provisionGrantee(url, roleName);
+    const granted = new Pool({ connectionString: roleLoginUrl(url, roleName, password), max: 1 });
+    try {
+      const live = await approvalForPool(admin);
+      await withDedicatedTx(granted, async (client) => {
+        await authorizePedagoHistoryTruncate(client, live);
+        await client.query(
+          "TRUNCATE pedago_validation_decisions, pedago_progress_events RESTART IDENTITY",
+        );
+        assert.equal(
+          (await client.query("SELECT count(*)::int AS n FROM pedago_progress_events")).rows[0].n,
+          0,
+        );
+      });
+    } finally {
+      await granted.end();
+    }
+  } finally {
+    await admin.query(`REASSIGN OWNED BY ${roleName} TO CURRENT_USER`).catch(() => {});
+    await admin.query(`DROP OWNED BY ${roleName}`).catch(() => {});
+    await admin.query(`DROP ROLE IF EXISTS ${roleName}`).catch(() => {});
+    await admin.end();
+  }
+});
+
+test("PEDAGO-DEMO-RESET-01 rév.4 : démarrage sans CREATEROLE (rôle préexistant)", { skip }, async () => {
+  const name = await createDatabase("no_createrole");
+  await boot(name, { provision: false });
+  const url = withDatabase(DATABASE_URL, name);
+  const admin = new Pool({ connectionString: url });
+  const roleName = `nocreate_${Date.now().toString(36)}`;
+  const password = "nocreate-secret";
+  try {
+    const sql = fs.readFileSync(
+      path.join(BACKEND, "db/migrations/20261216_pedagogical_progress.sql"),
+      "utf8",
+    );
+    assert.match(sql, /rolcreaterole|CREATEROLE refusé|provisionnement hors-bande/i);
+    assert.match(
+      sql,
+      /RAISE NOTICE[\s\S]{0,120}somafrik_pedago_demo_reset absent/,
+    );
+
+    await admin.query(
+      `CREATE ROLE ${roleName} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE`,
+    );
+    await admin.query(`GRANT CONNECT ON DATABASE ${name} TO ${roleName}`);
+    await admin.query(`GRANT USAGE ON SCHEMA public TO ${roleName}`);
+
+    const limited = new Pool({ connectionString: roleLoginUrl(url, roleName, password), max: 1 });
+    try {
+      const { rows } = await limited.query(
+        "SELECT rolcreaterole FROM pg_roles WHERE rolname = current_user",
+      );
+      assert.equal(rows[0].rolcreaterole, false);
+
+      // Même DO que le boot : rôle déjà présent → pas de CREATE ; REVOKE soft.
+      await limited.query(`
+        DO $pedago_demo_reset_role$
+        BEGIN
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'somafrik_pedago_demo_reset') THEN
+            BEGIN
+              CREATE ROLE somafrik_pedago_demo_reset NOLOGIN;
+            EXCEPTION
+              WHEN insufficient_privilege THEN
+                RAISE NOTICE
+                  'PEDAGO-DEMO-RESET-01 : rôle somafrik_pedago_demo_reset absent (CREATEROLE refusé) — provisionnement hors-bande requis';
+            END;
+          END IF;
+          BEGIN
+            EXECUTE format('REVOKE somafrik_pedago_demo_reset FROM %I', session_user);
+          EXCEPTION
+            WHEN undefined_object THEN NULL;
+            WHEN insufficient_privilege THEN NULL;
+          END;
+        END
+        $pedago_demo_reset_role$;
+      `);
+
+      await assert.rejects(
+        limited.query("CREATE ROLE somafrik_pedago_demo_reset_probe NOLOGIN"),
+        /permission denied|insufficient_privilege/i,
+      );
+    } finally {
+      await limited.end();
+    }
+  } finally {
+    await admin.query(`DROP ROLE IF EXISTS ${roleName}`).catch(() => {});
+    await admin.end();
+  }
+});
+
+test("PEDAGO-DEMO-RESET-01 rév.4 : permissions table ticket + fonctions SECURITY DEFINER", { skip }, async () => {
+  const name = await createDatabase("ticket_perms");
+  await boot(name, { provision: false });
+  const pool = new Pool({ connectionString: withDatabase(DATABASE_URL, name) });
+  try {
+    const { rows: funcs } = await pool.query(
+      `SELECT p.proname, p.prosecdef,
+              has_function_privilege('public', p.oid, 'EXECUTE') AS public_exec
+         FROM pg_proc p
+         JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public'
+          AND p.proname IN (
+            'pedago_issue_demo_history_reset_ticket_inner',
+            'pedago_demo_history_reset_ticket_valid',
+            'pedago_reject_history_mutation'
+          )
+        ORDER BY p.proname`,
+    );
+    assert.equal(funcs.length, 3);
+    const byName = Object.fromEntries(funcs.map((f) => [f.proname, f]));
+    assert.equal(byName.pedago_issue_demo_history_reset_ticket_inner.prosecdef, true);
+    assert.equal(byName.pedago_issue_demo_history_reset_ticket_inner.public_exec, false);
+    assert.equal(byName.pedago_demo_history_reset_ticket_valid.prosecdef, true);
+    // Pas d'EXECUTE PUBLIC : lockdown Data API ; appel via trigger DEFINER.
+    assert.equal(byName.pedago_demo_history_reset_ticket_valid.public_exec, false);
+    assert.equal(byName.pedago_reject_history_mutation.prosecdef, true);
+    assert.equal(byName.pedago_reject_history_mutation.public_exec, false);
+
+    const { rows: wrapper } = await pool.query(
+      `SELECT p.prosecdef AS is_definer,
+              has_function_privilege('public', p.oid, 'EXECUTE') AS public_exec
+         FROM pg_proc p
+         JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public'
+          AND p.proname = 'pedago_issue_demo_history_reset_ticket'`,
+    );
+    assert.equal(wrapper[0].is_definer, false, "wrapper INVOKER");
+    assert.equal(wrapper[0].public_exec, false);
+
+    const { rows: tablePriv } = await pool.query(
+      `SELECT
+         has_table_privilege('public', 'pedago_demo_reset_ticket', 'SELECT') AS pub_select,
+         has_table_privilege('public', 'pedago_demo_reset_ticket', 'INSERT') AS pub_insert,
+         has_table_privilege('public', 'pedago_demo_reset_ticket', 'UPDATE') AS pub_update,
+         has_table_privilege('public', 'pedago_demo_reset_ticket', 'DELETE') AS pub_delete`,
+    );
+    assert.equal(tablePriv[0].pub_select, false);
+    assert.equal(tablePriv[0].pub_insert, false);
+    assert.equal(tablePriv[0].pub_update, false);
+    assert.equal(tablePriv[0].pub_delete, false);
+
+    const { rows: cols } = await pool.query(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'pedago_demo_reset_ticket'
+        ORDER BY ordinal_position`,
+    );
+    assert.deepEqual(
+      cols.map((c) => c.column_name),
+      ["backend_pid", "tx_id", "system_identifier", "database_name", "database_oid", "issued_at"],
+    );
+  } finally {
+    await pool.end();
   }
 });

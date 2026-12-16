@@ -1,19 +1,36 @@
 "use strict";
 
 /**
- * Autorisation indépendante du TRUNCATE pédagogique (PEDAGO-DEMO-RESET-01 / rév. 2).
+ * Autorisation indépendante du TRUNCATE pédagogique (PEDAGO-DEMO-RESET-01 / rév. 4).
  *
  * Réutilise le modèle d'identité #1222 :
  *   live { system_identifier, database name, database oid }
  * confronté à l'approbation process (`assertDemoResetSafety().approval`).
  *
- * Ensuite :
+ * Ensuite (dans une transaction déjà ouverte) :
  *   1. advisory xact lock
  *   2. SET LOCAL ROLE somafrik_pedago_demo_reset
- *   3. ticket SECURITY DEFINER (pid + identité live)
+ *      (membership INHERIT FALSE provisionnée hors-bande — pas au boot)
+ *   3. ticket SECURITY DEFINER lié à pg_current_xact_id() + identité live
  *   4. RESET ROLE (TRUNCATE/INSERT sous le rôle applicatif)
  *
+ * Le ticket meurt avec la transaction : inutilisable après COMMIT/ROLLBACK
+ * ou sur une connexion recyclée (nouveau xact_id).
+ *
  * Le GUC somafrik.demo_destructive_reset n'est PAS une autorisation.
+ *
+ * ---------------------------------------------------------------------------
+ * Atomicité wipe → seed (P1-01) — fenêtre documentée
+ * ---------------------------------------------------------------------------
+ * `wipeDatabase` COMMIT la purge métier dans sa propre transaction, puis le
+ * seed public (`seed-demo-public` / étapes suivantes de `demo:reset`) s'exécute
+ * dans d'autres connexions/processus. Entre le COMMIT du wipe et la fin du
+ * seed réussi, la base Démo est **vide de données métier** (backoffice_state
+ * minimal). Un échec du seed laisse cet état vide — pas de demi-dataset.
+ *
+ * Compatibilité #1222 : passer `{ client }` à `wipeDatabase` pour composer le
+ * wipe dans `runDemoResetTransaction` (même TX que le seed). Aucune dépendance
+ * structurelle au marqueur `demo_seed_*` : pas d'arbitrage CTO requis.
  */
 
 const ADVISORY_LOCK_KEY = "somafrik:pedago-demo-history-reset";
