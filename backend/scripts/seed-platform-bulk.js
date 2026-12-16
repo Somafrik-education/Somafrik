@@ -102,21 +102,28 @@ async function one(client, sql, params) {
   return result.rows[0];
 }
 
-async function wipeDatabase(pool) {
-  // PEDAGO-DEMO-RESET-01 : TRUNCATE … CASCADE atteint pedago_progress_events /
-  // pedago_validation_decisions (FK vers schools/classes/…). Ces tables refusent
-  // TRUNCATE hors reset Démo autorisé. On exige donc les gardes Démo, puis on pose
-  // un jeton transactionnel lu par pedago_reject_history_mutation — sans désactiver
-  // les triggers ni contourner la réplication de session.
+/**
+ * Purge métier du reset Démo.
+ *
+ * PEDAGO-DEMO-RESET-01 / rév. 2 — autorisation indépendante du GUC :
+ * identité approuvée (#1222) + rôle somafrik_pedago_demo_reset + ticket.
+ *
+ * Compatibilité reset atomique #1222 : si `client` est fourni, la transaction
+ * est celle de l'appelant (pas de BEGIN/COMMIT locaux) — composable avec
+ * runDemoResetTransaction. Sinon, wipe atomique sur un client dédié.
+ */
+async function wipeDatabase(pool, { client: externalClient = null, approval = null } = {}) {
   const { assertDemoResetSafety } = require("../lib/demoResetSafety");
-  assertDemoResetSafety(process.env);
+  const { authorizePedagoHistoryTruncate } = require("../db/pedagoDemoHistoryReset");
+  const resolvedApproval =
+    approval || assertDemoResetSafety(process.env).approval;
 
-  const client = await pool.connect();
+  const ownsClient = !externalClient;
+  const client = externalClient || (await pool.connect());
+  const ownsTx = ownsClient;
   try {
-    await client.query("BEGIN");
-    await client.query(
-      "SELECT set_config('somafrik.demo_destructive_reset', 'RESET_DEMO_DATA', true)",
-    );
+    if (ownsTx) await client.query("BEGIN");
+    await authorizePedagoHistoryTruncate(client, resolvedApproval);
     await client.query(`TRUNCATE TABLE ${TABLES.join(", ")} RESTART IDENTITY CASCADE`);
     const payload = buildEmptyBackOfficeState();
     await client.query(
@@ -125,16 +132,18 @@ async function wipeDatabase(pool) {
        ON CONFLICT (state_key) DO UPDATE SET state_payload = EXCLUDED.state_payload, updated_at = NOW()`,
       [JSON.stringify(payload)],
     );
-    await client.query("COMMIT");
+    if (ownsTx) await client.query("COMMIT");
   } catch (error) {
-    try {
-      await client.query("ROLLBACK");
-    } catch {
-      // ignore rollback errors after a failed wipe
+    if (ownsTx) {
+      try {
+        await client.query("ROLLBACK");
+      } catch {
+        // ignore rollback errors after a failed wipe
+      }
     }
     throw error;
   } finally {
-    client.release();
+    if (ownsClient) client.release();
   }
 }
 

@@ -13,9 +13,12 @@
 --   une modification qui invaliderait une relation du module est refusée ;
 -- - historique immuable : journal et décisions en ajout seul (UPDATE / DELETE / TRUNCATE refusés),
 --   aucune suppression physique de paramétrage, programme ou chapitre (archivage logique).
--- - PEDAGO-DEMO-RESET-01 : exception étroite — TRUNCATE seul autorisé si
---   current_setting('somafrik.demo_destructive_reset') = 'RESET_DEMO_DATA'
---   (posé en transaction par wipeDatabase après assertDemoResetSafety).
+-- - PEDAGO-DEMO-RESET-01 / rév. 2 : exception étroite — TRUNCATE seul autorisé
+--   via ticket transactionnel émis par pedago_issue_demo_history_reset_ticket
+--   (SECURITY DEFINER), exécutable uniquement sous le rôle
+--   somafrik_pedago_demo_reset, après confrontation d'identité live
+--   {system_identifier, name, oid} (mécanisme #1222). Le GUC
+--   somafrik.demo_destructive_reset n'est PAS une autorisation.
 --   UPDATE / DELETE restent toujours refusés ; les triggers restent actifs
 --   (pas de contournement de réplication de session).
 --
@@ -540,18 +543,161 @@ CREATE TRIGGER trg_pedago_validation_decisions_scope
 
 -- ---------------------------------------------------------------------------
 -- 7. Historique immuable et absence de suppression physique.
+--    PEDAGO-DEMO-RESET-01 / rév. 2 — autorisation indépendante du GUC :
+--    rôle NOLOGIN + ticket SECURITY DEFINER lié à l'identité live.
 -- ---------------------------------------------------------------------------
+DO $pedago_demo_reset_role$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'somafrik_pedago_demo_reset') THEN
+    BEGIN
+      CREATE ROLE somafrik_pedago_demo_reset NOLOGIN;
+    EXCEPTION
+      WHEN insufficient_privilege THEN
+        RAISE EXCEPTION
+          'PEDAGO-DEMO-RESET-01 : rôle somafrik_pedago_demo_reset absent et CREATEROLE refusé — le créer hors-bande puis relancer'
+          USING ERRCODE = 'insufficient_privilege';
+    END;
+  END IF;
+  -- INHERIT FALSE : le login peut SET ROLE sans hériter EXECUTE (autorisation opposable).
+  BEGIN
+    EXECUTE format('REVOKE somafrik_pedago_demo_reset FROM %I', session_user);
+  EXCEPTION
+    WHEN undefined_object THEN NULL;
+    WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    EXECUTE format(
+      'GRANT somafrik_pedago_demo_reset TO %I WITH INHERIT FALSE',
+      session_user
+    );
+  EXCEPTION
+    WHEN insufficient_privilege THEN
+      RAISE NOTICE 'PEDAGO-DEMO-RESET-01 : GRANT somafrik_pedago_demo_reset à % impossible', session_user;
+    WHEN duplicate_object THEN
+      NULL;
+  END;
+END
+$pedago_demo_reset_role$;
+
+CREATE TABLE IF NOT EXISTS public.pedago_demo_reset_ticket (
+  backend_pid integer PRIMARY KEY,
+  system_identifier text NOT NULL,
+  database_name text NOT NULL,
+  database_oid oid NOT NULL,
+  issued_at timestamptz NOT NULL DEFAULT now()
+);
+
+REVOKE ALL ON TABLE public.pedago_demo_reset_ticket FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION public.pedago_demo_history_reset_ticket_valid()
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  live_sys text;
+  live_name text;
+  live_oid oid;
+BEGIN
+  SELECT system_identifier::text INTO live_sys FROM pg_catalog.pg_control_system();
+  live_name := pg_catalog.current_database();
+  SELECT oid INTO live_oid FROM pg_catalog.pg_database WHERE datname = live_name;
+
+  RETURN EXISTS (
+    SELECT 1
+      FROM public.pedago_demo_reset_ticket t
+     WHERE t.backend_pid = pg_backend_pid()
+       AND t.system_identifier = live_sys
+       AND t.database_name = live_name
+       AND t.database_oid = live_oid
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.pedago_demo_history_reset_ticket_valid() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.pedago_demo_history_reset_ticket_valid() TO PUBLIC;
+
+-- Worker DEFINER : écrit le ticket (table REVOKE PUBLIC). Non appelable hors wrapper.
+CREATE OR REPLACE FUNCTION public.pedago_issue_demo_history_reset_ticket_inner(
+  p_system_identifier text,
+  p_database_name text,
+  p_database_oid oid
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  live_sys text;
+  live_name text;
+  live_oid oid;
+BEGIN
+  SELECT system_identifier::text INTO live_sys FROM pg_catalog.pg_control_system();
+  live_name := pg_catalog.current_database();
+  SELECT oid INTO live_oid FROM pg_catalog.pg_database WHERE datname = live_name;
+
+  IF p_system_identifier IS DISTINCT FROM live_sys
+     OR p_database_name IS DISTINCT FROM live_name
+     OR p_database_oid IS DISTINCT FROM live_oid THEN
+    RAISE EXCEPTION
+      'PEDAGO_DEMO_RESET_IDENTITY_MISMATCH: identité live distincte de l''approbation'
+      USING ERRCODE = 'check_violation';
+  END IF;
+
+  INSERT INTO public.pedago_demo_reset_ticket (
+    backend_pid, system_identifier, database_name, database_oid, issued_at
+  ) VALUES (
+    pg_backend_pid(), live_sys, live_name, live_oid, now()
+  )
+  ON CONFLICT (backend_pid) DO UPDATE
+    SET system_identifier = EXCLUDED.system_identifier,
+        database_name = EXCLUDED.database_name,
+        database_oid = EXCLUDED.database_oid,
+        issued_at = EXCLUDED.issued_at;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.pedago_issue_demo_history_reset_ticket_inner(text, text, oid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.pedago_issue_demo_history_reset_ticket_inner(text, text, oid)
+  TO somafrik_pedago_demo_reset;
+
+-- Wrapper INVOKER : exige current_user = somafrik_pedago_demo_reset (SET LOCAL ROLE).
+CREATE OR REPLACE FUNCTION public.pedago_issue_demo_history_reset_ticket(
+  p_system_identifier text,
+  p_database_name text,
+  p_database_oid oid
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path TO pg_catalog, public, pg_temp
+AS $$
+BEGIN
+  IF current_user IS DISTINCT FROM 'somafrik_pedago_demo_reset' THEN
+    RAISE EXCEPTION 'PEDAGO_DEMO_RESET_ROLE_DENIED: SET ROLE somafrik_pedago_demo_reset requis'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  PERFORM public.pedago_issue_demo_history_reset_ticket_inner(
+    p_system_identifier, p_database_name, p_database_oid
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.pedago_issue_demo_history_reset_ticket(text, text, oid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.pedago_issue_demo_history_reset_ticket(text, text, oid)
+  TO somafrik_pedago_demo_reset;
+
 CREATE OR REPLACE FUNCTION pedago_reject_history_mutation()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path TO pg_catalog, public, pg_temp
 AS $$
 BEGIN
-  -- PEDAGO-DEMO-RESET-01 : le reset Démo autorisé doit pouvoir TRUNCATE … CASCADE
-  -- les tables parentes sans désactiver les triggers. Seul TRUNCATE est toléré,
-  -- et uniquement avec le jeton transactionnel posé après assertDemoResetSafety.
-  IF TG_OP = 'TRUNCATE'
-     AND current_setting('somafrik.demo_destructive_reset', true) = 'RESET_DEMO_DATA' THEN
+  -- PEDAGO-DEMO-RESET-01 / rév. 2 : TRUNCATE seul, uniquement avec ticket
+  -- d'identité live (GUC insuffisant ; triggers restent actifs).
+  IF TG_OP = 'TRUNCATE' AND public.pedago_demo_history_reset_ticket_valid() THEN
     RETURN NULL;
   END IF;
   PERFORM pedago_raise('PEDAGO_HISTORY_IMMUTABLE', TG_TABLE_NAME || ' : ' || TG_OP || ' interdit (historique immuable)');

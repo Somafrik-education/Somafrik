@@ -59,12 +59,27 @@ DROP TABLE IF EXISTS pedago_class_settings;
 
 DROP FUNCTION IF EXISTS pedago_guard_parent_rebinding();
 DROP FUNCTION IF EXISTS pedago_reject_history_mutation();
+DROP FUNCTION IF EXISTS public.pedago_issue_demo_history_reset_ticket(text, text, oid);
+DROP FUNCTION IF EXISTS public.pedago_issue_demo_history_reset_ticket_inner(text, text, oid);
+DROP FUNCTION IF EXISTS public.pedago_demo_history_reset_ticket_valid();
+DROP TABLE IF EXISTS public.pedago_demo_reset_ticket;
 DROP FUNCTION IF EXISTS pedago_assert_decision_scope();
 DROP FUNCTION IF EXISTS pedago_assert_event_scope();
 DROP FUNCTION IF EXISTS pedago_assert_chapter_shape();
 DROP FUNCTION IF EXISTS pedago_assert_program_scope();
 DROP FUNCTION IF EXISTS pedago_assert_class_settings_scope();
 DROP FUNCTION IF EXISTS pedago_raise(TEXT, TEXT);
+
+DO $pedago_demo_reset_role_drop$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'somafrik_pedago_demo_reset') THEN
+    EXECUTE 'DROP ROLE somafrik_pedago_demo_reset';
+  END IF;
+EXCEPTION
+  WHEN dependent_objects_still_exist THEN
+    RAISE NOTICE 'PEDAGO-DEMO-RESET-01 rollback : rôle somafrik_pedago_demo_reset conservé (membres restants)';
+END
+$pedago_demo_reset_role_drop$;
 
 ALTER TABLE school_settings DROP COLUMN IF EXISTS pedagogical_progress_families_validated_only;
 ALTER TABLE school_settings DROP COLUMN IF EXISTS pedagogical_progress_enabled;
