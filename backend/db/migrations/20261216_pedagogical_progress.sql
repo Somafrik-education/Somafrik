@@ -344,15 +344,18 @@ BEGIN
   ) THEN
     PERFORM pedago_raise('PEDAGO_IMMUTABLE_SCOPE', 'établissement, classe et année d''un paramétrage sont immuables');
   END IF;
-  IF NOT EXISTS (
-    SELECT 1
-      FROM classes c
-      JOIN academic_years ay ON ay.id = c.academic_year_id
-     WHERE c.id = NEW.class_id
-       AND c.school_id = NEW.school_id
-       AND c.academic_year_id = NEW.academic_year_id
-       AND ay.school_id = NEW.school_id
-  ) THEN
+  -- Verrou FOR SHARE sur les parents : un re-rattachement concurrent (UPDATE classes /
+  -- academic_years) attend la fin de cette transaction puis est refusé par la garde parente ;
+  -- un re-rattachement déjà en cours est attendu puis revérifié (READ COMMITTED) → refus ici.
+  PERFORM 1
+     FROM classes c
+     JOIN academic_years ay ON ay.id = c.academic_year_id
+    WHERE c.id = NEW.class_id
+      AND c.school_id = NEW.school_id
+      AND c.academic_year_id = NEW.academic_year_id
+      AND ay.school_id = NEW.school_id
+      FOR SHARE OF c, ay;
+  IF NOT FOUND THEN
     PERFORM pedago_raise('PEDAGO_TENANT_MISMATCH', 'classe, année et établissement incohérents');
   END IF;
   RETURN NEW;
@@ -379,22 +382,25 @@ BEGIN
   ) THEN
     PERFORM pedago_raise('PEDAGO_IMMUTABLE_SCOPE', 'le rattachement d''un programme est immuable');
   END IF;
-  IF TG_OP = 'INSERT' AND NOT EXISTS (
-    SELECT 1
-      FROM school_courses sc
-      JOIN classes c ON c.id = sc.class_id
-      JOIN subjects s ON s.id = sc.subject_id
-      JOIN academic_years ay ON ay.id = c.academic_year_id
-     WHERE sc.id = NEW.school_course_id
-       AND sc.school_id = NEW.school_id
-       AND sc.class_id = NEW.class_id
-       AND sc.subject_id = NEW.subject_id
-       AND c.school_id = NEW.school_id
-       AND c.academic_year_id = NEW.academic_year_id
-       AND s.school_id = NEW.school_id
-       AND ay.school_id = NEW.school_id
-  ) THEN
-    PERFORM pedago_raise('PEDAGO_TENANT_MISMATCH', 'cours, classe, matière, année et établissement incohérents');
+  IF TG_OP = 'INSERT' THEN
+    -- Même verrouillage que le paramétrage : cours, classe, matière et année en FOR SHARE.
+    PERFORM 1
+       FROM school_courses sc
+       JOIN classes c ON c.id = sc.class_id
+       JOIN subjects s ON s.id = sc.subject_id
+       JOIN academic_years ay ON ay.id = c.academic_year_id
+      WHERE sc.id = NEW.school_course_id
+        AND sc.school_id = NEW.school_id
+        AND sc.class_id = NEW.class_id
+        AND sc.subject_id = NEW.subject_id
+        AND c.school_id = NEW.school_id
+        AND c.academic_year_id = NEW.academic_year_id
+        AND s.school_id = NEW.school_id
+        AND ay.school_id = NEW.school_id
+        FOR SHARE OF sc, c, s, ay;
+    IF NOT FOUND THEN
+      PERFORM pedago_raise('PEDAGO_TENANT_MISMATCH', 'cours, classe, matière, année et établissement incohérents');
+    END IF;
   END IF;
   RETURN NEW;
 END;

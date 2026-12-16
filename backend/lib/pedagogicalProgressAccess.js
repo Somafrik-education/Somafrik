@@ -191,7 +191,8 @@ function studentNotFound() {
 
 /**
  * Accès familial (ou personnel) à un élève. Renvoie { authority, studentId, viaRoleKey }.
- * Élève non lié : 404 (aucune fuite d'existence).
+ * Élève non lié : 404 (aucune fuite d'existence). `db` = dépôt PostgreSQL (méthodes canoniques
+ * requises ; absentes → aucun accès familial, fail-closed).
  */
 async function authorizeStudent(db, actor, studentId, token) {
   const id = String(studentId ?? "").trim().toLowerCase();
@@ -204,34 +205,20 @@ async function authorizeStudent(db, actor, studentId, token) {
 
   const holders = actor.holders(token);
   if (holders.staff.length) return { authority: "staff", studentId: id, viaRoleKey: holders.staff[0] };
-  if (holders.family.includes("PARENT")) {
-    const linked = await db.one(
-      `SELECT 1 AS ok
-         FROM contacts c
-         JOIN contact_relations cr ON cr.contact_id = c.id
-        WHERE c.user_id = $1::uuid
-          AND c.school_id = $2::uuid
-          AND cr.school_id = $2::uuid
-          AND cr.student_id = $3::uuid
-          AND lower(coalesce(cr.status, 'active')) = 'active'
-          AND lower(coalesce(c.status, 'active')) = 'active'
-        LIMIT 1`,
-      [actor.userId, actor.schoolId, id],
-    );
-    if (linked?.ok) return { authority: "parent", studentId: id, viaRoleKey: "PARENT" };
+  // Autorité canonique existante (classStudentsRepository) : mêmes règles que la synchronisation
+  // Parent / Élève — contacts.user_id → contact_relations active du même établissement ; identité
+  // élève = students.user_id (repli code seulement si user_id NULL), compte du même établissement.
+  if (holders.family.includes("PARENT") && typeof db.listLiveParentLinkedStudentIdsForSync === "function") {
+    const linked = await db.listLiveParentLinkedStudentIdsForSync(actor.userId, actor.schoolId);
+    if ((linked ?? []).some((row) => String(row?.studentId ?? "").toLowerCase() === id)) {
+      return { authority: "parent", studentId: id, viaRoleKey: "PARENT" };
+    }
   }
-  if (holders.family.includes("STUDENT")) {
-    const self = await db.one(
-      `SELECT 1 AS ok
-         FROM students st
-         JOIN users u ON u.id = $1::uuid
-        WHERE st.id = $3::uuid
-          AND st.school_id = $2::uuid
-          AND (st.user_id = u.id OR (st.user_id IS NULL AND u.user_code = st.student_code))
-        LIMIT 1`,
-      [actor.userId, actor.schoolId, id],
-    );
-    if (self?.ok) return { authority: "student", studentId: id, viaRoleKey: "STUDENT" };
+  if (holders.family.includes("STUDENT") && typeof db.listLiveSelfStudentIdForSync === "function") {
+    const self = await db.listLiveSelfStudentIdForSync(actor.userId, actor.schoolId);
+    if (String(self?.studentId ?? "").toLowerCase() === id) {
+      return { authority: "student", studentId: id, viaRoleKey: "STUDENT" };
+    }
   }
   if (!holders.family.length) throw forbidden("Accès refusé : droit insuffisant pour vos rôles.");
   throw studentNotFound();

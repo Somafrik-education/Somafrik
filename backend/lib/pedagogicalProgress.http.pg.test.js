@@ -563,6 +563,39 @@ test("élève : lecture seule de sa propre classe", { skip }, async () => {
   expectStatus(await call("parent1", "GET", "/journal"), 403, "journal interne parent", "PEDAGO_FORBIDDEN");
 });
 
+test("autorité Parent canonique : statuts de relation et de contact alignés sur la synchronisation", { skip }, async () => {
+  const contactId = (await pool.query(
+    "SELECT id FROM contacts WHERE user_id = $1", [USERS.parent2],
+  )).rows[0].id;
+  const setRelation = (status) => pool.query(
+    "UPDATE contact_relations SET status = $3 WHERE contact_id = $1 AND student_id = $2", [contactId, fx.students.s3, status],
+  );
+  const setContact = (status) => pool.query("UPDATE contacts SET status = $2 WHERE id = $1", [contactId, status]);
+  const overview = () => call("parent2", "GET", `/students/${fx.students.s3}/overview`);
+  try {
+    expectStatus(await overview(), 200, "relation active");
+    // Même normalisation que l'autorité canonique (lower + btrim).
+    await setRelation(" Active ");
+    expectStatus(await overview(), 200, "relation « Active » normalisée");
+    for (const status of ["inactive", "revoked", "pending"]) {
+      await setRelation(status);
+      expectStatus(await overview(), 404, `relation ${status}`);
+    }
+    await setRelation("active");
+    // Contact : seuls deleted / archived / inactive excluent (règle canonique).
+    for (const status of ["inactive", "archived", "deleted", " Inactive "]) {
+      await setContact(status);
+      expectStatus(await overview(), 404, `contact ${status}`);
+    }
+    await setContact("pending_invitation");
+    expectStatus(await overview(), 200, "contact non désactivé : autorité canonique conservée");
+  } finally {
+    await setRelation("active");
+    await setContact("active");
+  }
+  expectStatus(await overview(), 200, "état restauré");
+});
+
 test("option « progression validée uniquement » : respectée dans l'aperçu et le journal", { skip }, async () => {
   expectStatus(await call("adminA", "PUT", "/settings/school", { familiesValidatedOnly: true }), 200, "option on");
   const overview = await call("parent1", "GET", `/students/${fx.students.s1}/overview`);
