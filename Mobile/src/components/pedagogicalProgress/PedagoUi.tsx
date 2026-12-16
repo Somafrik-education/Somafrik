@@ -3,7 +3,8 @@
  * Libellé imposé : « Couverture du programme — ne mesure ni les résultats ni la maîtrise des élèves ».
  */
 import type { ReactNode } from "react";
-import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import FormField from "../FormField";
 import { MIN_TOUCH_TARGET_DP } from "../../lib/mobileUsability";
 import {
   COVERAGE_DISCLAIMER,
@@ -185,12 +186,15 @@ export function PercentStepper({ value, min, max = 99, onChange, label }: { valu
       <Text style={styles.fieldLabel}>{label}</Text>
       <View style={styles.stepperRow}>
         <Btn label="−5" variant="secondary" accessibilityLabel="Diminuer de 5 %" onPress={() => set(value - 5)} disabled={value <= min} />
-        <TextInput
-          accessibilityLabel={label}
+        <FormField
+          label={label}
+          hideVisibleLabel
+          variant="compact"
           keyboardType="number-pad"
           value={String(value)}
           onChangeText={(text) => set(Number(text.replace(/[^0-9]/g, "") || 0))}
-          style={styles.stepperInput}
+          containerStyle={styles.stepperInput}
+          inputStyle={styles.stepperValue}
         />
         <Btn label="+5" variant="secondary" accessibilityLabel="Augmenter de 5 %" onPress={() => set(value + 5)} disabled={value >= max} />
         <Text style={styles.muted}>%</Text>
@@ -211,20 +215,15 @@ export function Field({ label, value, onChangeText, multiline, required, keyboar
   keyboardType?: "default" | "number-pad" | "decimal-pad";
 }) {
   return (
-    <View style={styles.field}>
-      <Text style={styles.fieldLabel}>
-        {label}
-        {required ? " *" : ""}
-      </Text>
-      <TextInput
-        accessibilityLabel={label}
-        value={value}
-        onChangeText={onChangeText}
-        multiline={multiline}
-        keyboardType={keyboardType}
-        style={[styles.input, multiline && styles.inputMultiline]}
-      />
-    </View>
+    <FormField
+      label={label}
+      required={required}
+      value={value}
+      onChangeText={onChangeText}
+      type={multiline ? "multiline" : undefined}
+      keyboardType={keyboardType}
+      containerStyle={styles.field}
+    />
   );
 }
 
@@ -267,10 +266,9 @@ const styles = StyleSheet.create({
   btnTextDark: { color: PEDAGO_COLORS.ink, fontWeight: "800" },
   stepper: { gap: 6 },
   stepperRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  stepperInput: { minHeight: MIN_TOUCH_TARGET_DP, width: 72, borderWidth: 1, borderColor: PEDAGO_COLORS.line, borderRadius: 10, textAlign: "center", fontSize: 16, color: PEDAGO_COLORS.ink },
+  stepperInput: { width: 96 },
+  stepperValue: { minWidth: 0, width: "100%", fontSize: 16 },
   muted: { color: PEDAGO_COLORS.muted, fontSize: 12 },
   field: { gap: 4 },
   fieldLabel: { color: PEDAGO_COLORS.ink, fontWeight: "700", fontSize: 13 },
-  input: { minHeight: MIN_TOUCH_TARGET_DP, borderWidth: 1, borderColor: PEDAGO_COLORS.line, borderRadius: 10, paddingHorizontal: 10, color: PEDAGO_COLORS.ink, backgroundColor: "#FFFFFF" },
-  inputMultiline: { minHeight: 80, textAlignVertical: "top", paddingVertical: 8 },
 });

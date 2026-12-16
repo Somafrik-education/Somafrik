@@ -3,7 +3,8 @@
  * Ordre : boutons ↑ / ↓ (pas de glisser-déposer sur Mobile). Structure : en ligne uniquement.
  */
 import { useCallback, useMemo, useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, ScrollView, Text, TouchableOpacity, View } from "react-native";
+import FormField from "../../components/FormField";
 import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
 import { WEIGHTING_LABELS, moveWithinLevel, orderChapters, pedagoErrorMessage, weightingIssueMessage } from "../../lib/pedagogicalProgress";
 import type { Chapter, ChapterInput, CourseProgram, WeightingMethod } from "../../lib/pedagogicalProgressTypes";
@@ -166,12 +167,12 @@ export default function CourseProgramScreen() {
         <Card>
           <SectionTitle>Archiver « {archive.chapter.title} »</SectionTitle>
           <Text style={pedagoStyles.muted}>Motif obligatoire. L'historique du chapitre est conservé.</Text>
-          <TextInput
-            accessibilityLabel="Motif d'archivage"
+          <FormField
+            label="Motif d'archivage"
+            required
+            type="multiline"
             value={archive.reason}
             onChangeText={(reason) => setArchive({ ...archive, reason })}
-            multiline
-            style={{ minHeight: 70, borderWidth: 1, borderColor: "#E2E8F0", borderRadius: 10, padding: 8 }}
           />
           <View style={pedagoStyles.row}>
             <Btn label="Annuler" variant="secondary" onPress={() => setArchive(null)} />
