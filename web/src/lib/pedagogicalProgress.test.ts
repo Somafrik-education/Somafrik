@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  weightingIssueMessage,
   buildDashboard,
   chapterActions,
   familyChapterGroup,
@@ -195,5 +196,13 @@ describe("PEDAGO PR2 — vues Web et rôles", () => {
     // Aucun alias : ALL_PRIVILEGES n'ouvre pas le module (miroir de la politique RBAC serveur).
     expect(canReadView(ctx("Parent", ["ALL_PRIVILEGES"]), "classJournal")).toBe(false);
     expect(canReadView(ctx("Admin School", ["ALL_PRIVILEGES"]), "pedagogicalProgress")).toBe(false);
+  });
+});
+
+describe("weightingIssueMessage", () => {
+  it("ne montre jamais un code brut et explique le repli", () => {
+    expect(weightingIssueMessage(null)).toBeNull();
+    expect(weightingIssueMessage("missing_planned_hours")).toMatch(/heures prévues/);
+    expect(weightingIssueMessage("missing_planned_hours")).not.toMatch(/missing_planned_hours/);
   });
 });

@@ -27,6 +27,7 @@ import {
   orderChapters,
   pedagoErrorMessage,
   type ChapterAction,
+  weightingIssueMessage,
 } from "../../lib/pedagogicalProgress";
 import {
   pedagogicalProgressApi,
@@ -297,7 +298,7 @@ export function CourseProgramPage() {
                   </div>
                 </div>
                 <CoverageBars validatedPercent={data.progress.validatedPercent} declaredPercent={data.progress.declaredPercent} />
-                {data.progress.weightingIssue ? <InlineAlert tone="warning">{data.progress.weightingIssue}</InlineAlert> : null}
+                {data.progress.weightingIssue ? <InlineAlert tone="warning">{weightingIssueMessage(data.progress.weightingIssue)}</InlineAlert> : null}
                 <label className="flex items-center gap-2 text-xs text-muted">
                   <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
                   Afficher les chapitres archivés

@@ -5,7 +5,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
-import { WEIGHTING_LABELS, moveWithinLevel, orderChapters, pedagoErrorMessage } from "../../lib/pedagogicalProgress";
+import { WEIGHTING_LABELS, moveWithinLevel, orderChapters, pedagoErrorMessage, weightingIssueMessage } from "../../lib/pedagogicalProgress";
 import type { Chapter, ChapterInput, CourseProgram, WeightingMethod } from "../../lib/pedagogicalProgressTypes";
 import { useStackScreenBottomPadding } from "../../lib/screenLayout";
 import { usePedagoSession } from "../../lib/usePedagoSession";
@@ -118,7 +118,7 @@ export default function CourseProgramScreen() {
         <>
           <Card>
             <CoverageBars validatedPercent={data.progress.validatedPercent} declaredPercent={data.progress.declaredPercent} />
-            {data.progress.weightingIssue ? <Notice tone="warn">{data.progress.weightingIssue}</Notice> : null}
+            {data.progress.weightingIssue ? <Notice tone="warn">{weightingIssueMessage(data.progress.weightingIssue)}</Notice> : null}
             <Text style={pedagoStyles.muted}>Pondération</Text>
             <ChoiceRow
               options={WEIGHTING_OPTIONS}

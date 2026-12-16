@@ -90,6 +90,15 @@ export function formatDay(iso: string | null | undefined): string {
   return match ? `${match[3]}-${match[2]}-${match[1]}` : "—";
 }
 
+/** Pondération par heures impossible : le calcul retombe sur « égale par chapitre » (jamais un code brut à l'écran). */
+export function weightingIssueMessage(issue: string | null | undefined): string | null {
+  if (!issue) return null;
+  if (issue === "missing_planned_hours") {
+    return "Pondération par heures impossible : des chapitres n'ont pas d'heures prévues. Le calcul utilise une pondération égale par chapitre.";
+  }
+  return "Pondération indisponible : le calcul utilise une pondération égale par chapitre.";
+}
+
 export function clampPercent(value: number, max = 99): number {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(max, Math.round(value)));
