@@ -21,6 +21,7 @@
  */
 const { Pool } = require("pg");
 const { lockPedagoDemoResetOwnership } = require("../db/pedagoDemoResetOwnership");
+const { grantDemoResetWipePrivileges, lockDemoSeedProvenance } = require("../db/demoSeedProvenanceLock");
 
 const ROLE = "somafrik_pedago_demo_reset";
 
@@ -107,6 +108,8 @@ async function main(env = process.env) {
     }
 
     await lockPedagoDemoResetOwnership(client, grantee);
+    await grantDemoResetWipePrivileges(client, grantee);
+    await lockDemoSeedProvenance(client, grantee);
 
     await client.query("COMMIT");
     console.log(

@@ -22,6 +22,7 @@ import {
   sendClientsMessage,
 } from "../services/api";
 import { httpRequest } from "../services/httpClient";
+import { parsePedagoOutboxEntry } from "../lib/pedagogicalProgressOffline";
 
 setConnectivityProbe(async () => {
   await httpRequest("/health", { skipAuth: true, timeoutMs: CONNECTIVITY_PROBE_TIMEOUT_MS });
@@ -38,6 +39,12 @@ async function dispatchOutboxEntry(entry: OutboxEntry) {
       return savePresences(payload, options);
     case "notes":
       return saveNote(payload, options);
+    case "pedagogical_progress": {
+      // Rejeu strictement borné : chemin de transition éligible + clé = clientMutationId.
+      const parsed = parsePedagoOutboxEntry(entry);
+      if (!parsed) throw new Error("OUTBOX_PEDAGO_ENTRY_INVALID");
+      return httpRequest(entry.path, { method: "POST", body: JSON.stringify(parsed.body), idempotencyKey: entry.idempotencyKey });
+    }
     default:
       throw new Error("OUTBOX_DOMAIN_FORBIDDEN");
   }

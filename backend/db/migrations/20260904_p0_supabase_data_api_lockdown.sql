@@ -156,7 +156,13 @@ BEGIN
        WHERE n.nspname = 'public'
          AND (is_super OR pg_get_userbyid(c.relowner) = current_user)
          AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
-         AND c.relname NOT IN ('pedago_demo_reset_approval', 'pedago_demo_reset_ticket')
+         AND c.relname NOT IN (
+           'pedago_demo_reset_approval',
+           'pedago_demo_reset_ticket',
+           'demo_seed_database',
+           'demo_seed_schools',
+           'seed_account_provenance'
+         )
     LOOP
       IF obj.relkind = 'S' THEN
         EXECUTE format('GRANT ALL ON SEQUENCE %s TO service_role', obj.ident);
@@ -173,7 +179,10 @@ BEGIN
          AND p.proname NOT IN (
            'pedago_issue_demo_history_reset_ticket',
            'pedago_issue_demo_history_reset_ticket_inner',
-           'pedago_demo_history_reset_ticket_valid'
+           'pedago_demo_history_reset_ticket_valid',
+           'somafrik_record_demo_seed_database',
+           'somafrik_record_demo_seed_school',
+           'somafrik_record_seed_account_provenance'
          )
     LOOP
       EXECUTE format('GRANT ALL ON ROUTINE %s TO service_role', obj.ident);
@@ -216,6 +225,30 @@ BEGIN
     IF to_regprocedure('public.pedago_demo_history_reset_ticket_valid()') IS NOT NULL THEN
       BEGIN
         EXECUTE 'REVOKE ALL ON FUNCTION public.pedago_demo_history_reset_ticket_valid() FROM service_role';
+      EXCEPTION
+        WHEN insufficient_privilege THEN
+          IF is_super THEN RAISE; END IF;
+      END;
+    END IF;
+    -- #1222 rév. 6 : service_role lit la provenance, il ne la fabrique pas.
+    IF to_regclass('public.demo_seed_database') IS NOT NULL THEN
+      BEGIN
+        EXECUTE 'REVOKE ALL ON TABLE public.demo_seed_database FROM service_role';
+        EXECUTE 'REVOKE ALL ON TABLE public.demo_seed_schools FROM service_role';
+        EXECUTE 'REVOKE ALL ON TABLE public.seed_account_provenance FROM service_role';
+        EXECUTE 'GRANT SELECT ON TABLE public.demo_seed_database TO service_role';
+        EXECUTE 'GRANT SELECT ON TABLE public.demo_seed_schools TO service_role';
+        EXECUTE 'GRANT SELECT ON TABLE public.seed_account_provenance TO service_role';
+      EXCEPTION
+        WHEN insufficient_privilege THEN
+          IF is_super THEN RAISE; END IF;
+      END;
+    END IF;
+    IF to_regprocedure('public.somafrik_record_seed_account_provenance(uuid, text)') IS NOT NULL THEN
+      BEGIN
+        EXECUTE 'REVOKE ALL ON FUNCTION public.somafrik_record_demo_seed_database(text) FROM service_role';
+        EXECUTE 'REVOKE ALL ON FUNCTION public.somafrik_record_demo_seed_school(uuid, text) FROM service_role';
+        EXECUTE 'REVOKE ALL ON FUNCTION public.somafrik_record_seed_account_provenance(uuid, text) FROM service_role';
       EXCEPTION
         WHEN insufficient_privilege THEN
           IF is_super THEN RAISE; END IF;

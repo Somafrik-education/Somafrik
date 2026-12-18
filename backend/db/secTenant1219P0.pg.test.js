@@ -778,7 +778,7 @@ test("#1219 CLI seed-platform-bulk : bootstrap vierge autorisé marque base et �
   // --fresh (purge) n'existe plus hors canal reset, même autorisé.
   const fresh = runCli("seed-platform-bulk.js", ["--fresh"], cliEnv(name, { SOMAFRIK_DEMO_SEED_AUTHORIZED: "true" }));
   assert.notEqual(fresh.status, 0);
-  assert.match(fresh.output, /DEMO_RESET_NOT_AUTHORIZED|Reset Démo refusé/);
+  assert.match(fresh.output, /DEMO_RESET_NOT_ATOMIC|seed-platform-bulk --fresh refusé/);
   assert.deepEqual(await provenanceTables(name), NO_PROVENANCE_OBJECTS);
   await releasePool(name);
   // Base vierge, autorisée, mais identité non approuvée avant bootstrap : refus, aucun DDL.
@@ -1241,7 +1241,10 @@ test("#1219 identité du marqueur : copie, restauration, homonyme recréé → r
     for (const [script, args, env] of clis) {
       const result = runCli(script, args, env);
       assert.notEqual(result.status, 0, `${label} / ${script} ${args.join(" ")} doit être refusé`);
-      assert.match(result.output, new RegExp(DEMO_DATABASE_IDENTITY_MISMATCH), `${label} / ${script} : ${result.output.slice(-600)}`);
+      const expected = script === "seed-platform-bulk.js" && args.includes("--fresh")
+        ? /DEMO_RESET_NOT_ATOMIC|seed-platform-bulk --fresh refusé/
+        : new RegExp(DEMO_DATABASE_IDENTITY_MISMATCH);
+      assert.match(result.output, expected, `${label} / ${script} : ${result.output.slice(-600)}`);
       await releasePool(name);
     }
     assert.deepEqual(await fullState(name), before, `${label} : état complet inchangé`);
@@ -1376,7 +1379,10 @@ test("#1219 reset Démo refusé AVANT toute purge : faux marqueur d'URL, mauvais
     for (const [script, args] of [["reset-demo-environment.js", []], ["seed-platform-bulk.js", ["--fresh"]]]) {
       const result = runCli(script, args, dropUndefined(await resetEnv(name, overrides)));
       assert.notEqual(result.status, 0, `${label} / ${script} doit être refusé`);
-      assert.match(result.output, pattern, `${label} / ${script} : ${result.output.slice(-600)}`);
+      const expected = script === "seed-platform-bulk.js"
+        ? /DEMO_RESET_NOT_ATOMIC|seed-platform-bulk --fresh refusé/
+        : pattern;
+      assert.match(result.output, expected, `${label} / ${script} : ${result.output.slice(-600)}`);
       await releasePool(name);
     }
     // La purge isolée du dataset public n'existe plus : toujours refusée (transaction unique).

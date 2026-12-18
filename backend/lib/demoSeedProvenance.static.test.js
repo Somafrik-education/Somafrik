@@ -97,19 +97,19 @@ test("#1219 écritures des tables de provenance et du marqueur : module de prove
   const writers = filesMatching(
     /(INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(\s+TABLE)?)\s+(public\.)?(demo_seed_database|demo_seed_schools|seed_account_provenance)\b/i,
   );
-  assert.deepEqual(writers, ["backend/db/demoSeedProvenance.js", "backend/db/postgresRepository.js"]);
+  assert.deepEqual(writers, ["backend/db/demoSeedProvenance.js"]);
+  const provenance = read(PROVENANCE_MODULE);
+  assert.match(provenance, /SET ROLE somafrik_pedago_demo_reset/);
+  assert.match(read("backend/db/demoSeedProvenanceLock.js"), /REVOKE ALL ON FUNCTION \$\{fn\} FROM \$\{grantee\}/);
   const repo = read("backend/db/postgresRepository.js");
-  const inserts = repo.match(/INSERT\s+INTO\s+(demo_seed_database|demo_seed_schools|seed_account_provenance)\b/gi) || [];
-  assert.deepEqual(inserts, ["INSERT INTO seed_account_provenance"], "seul ensureStudentUsers insère (CTE du seed)");
-  const at = repo.indexOf("INSERT INTO seed_account_provenance");
-  const owner = repo.lastIndexOf("async ", at);
-  assert.ok(repo.slice(owner, owner + 40).startsWith("async ensureStudentUsers()"));
+  assert.match(repo, /recordSeedAccountProvenance\(this, row\.id, "boot:ensureStudentUsers"\)/);
+  assert.doesNotMatch(repo, /INSERT\s+INTO\s+seed_account_provenance\b/);
 });
 
 test("#1219 aucune route, aucun service, aucun serveur ne référence la provenance du seed", () => {
   const offenders = filesMatching(/seed_writer|demo_seed_database|demo_seed_schools|seed_account_provenance|openDemoSeedScope/)
     .filter((file) => !file.startsWith("backend/scripts/") && file !== PROVENANCE_MODULE)
-    .filter((file) => !["backend/db/postgresRepository.js", "backend/db/userRolesSchema.js"].includes(file))
+    .filter((file) => !["backend/db/postgresRepository.js", "backend/db/userRolesSchema.js", "backend/db/demoSeedProvenanceLock.js"].includes(file))
     // mentions en commentaire de la politique (aucune requête)
     .filter((file) => !["backend/lib/demoSeedPolicy.js", "backend/lib/demoResetSafety.js"].includes(file));
   assert.deepEqual(offenders, []);
