@@ -131,3 +131,50 @@ test("PR3-U-06 : production — clé stable obligatoire, événements non notifi
   assert.equal(payload.subjectName, "Maths");
   assert.equal("internalNote" in payload, false);
 });
+
+const { pedagoRecipientNavigation, PEDAGO_NAVIGATION_VIEWS } = notifications;
+const { canonicalPushData } = require("./communicationChannelFanout");
+
+const CH = "11111111-1111-4111-8111-111111111111";
+const PG = "22222222-2222-4222-8222-222222222222";
+const SC = "33333333-3333-4333-8333-333333333333";
+const CL = "44444444-4444-4444-8444-444444444444";
+const ST_A = "55555555-5555-4555-8555-555555555555";
+const ST_B = "66666666-6666-4666-8666-666666666666";
+const TARGET = { type: "pedagogical_progress", chapterId: CH, programId: PG, schoolCourseId: SC, classId: CL };
+
+test("PR3-U-07 : destination propre au destinataire — validation, cours, famille, élève", () => {
+  assert.deepEqual([...PEDAGO_NAVIGATION_VIEWS], ["validation", "course", "family", "student"]);
+  assert.deepEqual(pedagoRecipientNavigation(TARGET, { kinds: ["staff"], role: "validator" }), { ...TARGET, view: "validation" });
+  assert.deepEqual(pedagoRecipientNavigation(TARGET, { kinds: ["teacher"], role: "teacher" }), { ...TARGET, view: "course" });
+  assert.deepEqual(
+    pedagoRecipientNavigation(TARGET, JSON.stringify({ kinds: ["parent"], studentIds: [ST_B, ST_A] })),
+    { ...TARGET, view: "family", studentId: ST_A },
+    "premier enfant concerné (ordre stable), jamais un enfant non rattaché",
+  );
+  assert.deepEqual(pedagoRecipientNavigation(TARGET, { kinds: ["student"], studentIds: [ST_B] }), { ...TARGET, view: "student", studentId: ST_B });
+});
+
+test("PR3-U-08 : fail-closed — type, identifiants ou contexte invalides ⇒ aucune destination", () => {
+  assert.deepEqual(pedagoRecipientNavigation({ ...TARGET, type: "payment" }, { role: "validator" }), {});
+  assert.deepEqual(pedagoRecipientNavigation({ ...TARGET, chapterId: "x" }, { role: "validator" }), {});
+  assert.deepEqual(pedagoRecipientNavigation({ ...TARGET, schoolCourseId: null }, { role: "teacher" }), {});
+  assert.deepEqual(pedagoRecipientNavigation(TARGET, { kinds: ["parent"], studentIds: ["not-a-uuid"] }), {});
+  assert.deepEqual(pedagoRecipientNavigation(TARGET, { kinds: ["parent"] }), {});
+  assert.deepEqual(pedagoRecipientNavigation(TARGET, {}), {});
+  assert.deepEqual(pedagoRecipientNavigation(TARGET, "{corrompu"), {});
+  assert.deepEqual(pedagoRecipientNavigation(null, { role: "validator" }), {});
+});
+
+test("PR3-U-09 : données Push — vue d'une liste fermée, identifiants UUID, aucun texte libre", () => {
+  const row = { id: "d1", notification_id: "77777777-7777-4777-8777-777777777777", event_type: "pedagogy.chapter.started" };
+  const family = canonicalPushData(row, { navigationTarget: { ...TARGET, view: "family", studentId: ST_A } });
+  assert.equal(family.type, "pedagogical_progress");
+  assert.equal(family.resourceId, CH);
+  assert.equal(family.view, "family");
+  assert.equal(family.studentId, ST_A);
+  const forged = canonicalPushData(row, { navigationTarget: { ...TARGET, view: "<script>", studentId: "Sami Eleve" } });
+  assert.equal("view" in forged, false, "vue inconnue jamais transmise");
+  assert.equal("studentId" in forged, false, "identifiant non UUID jamais transmis");
+  assert.equal(JSON.stringify(forged).includes("Sami"), false);
+});

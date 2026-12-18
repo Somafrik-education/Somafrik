@@ -21,6 +21,7 @@ const store = require("../db/pedagogicalProgressPgStore");
 const access = require("./pedagogicalProgressAccess");
 const { PROGRESS, VALIDATION } = require("./pedagogicalProgressRbacPolicy");
 const { getSchoolPolicyEventsBySchoolId, mapDispatcherEventToLotI } = require("./schoolNotificationPolicy");
+const { PEDAGO_NAVIGATION_VIEWS, pedagoRecipientNavigation } = require("./pedagogicalProgressNotificationNav");
 
 /** Type d'événement du journal pédagogique → type d'événement C4. */
 const PEDAGO_EVENT_TO_OUTBOX = Object.freeze({
@@ -34,7 +35,7 @@ const PEDAGO_EVENT_TO_OUTBOX = Object.freeze({
 
 const PEDAGO_OUTBOX_EVENT_TYPES = Object.freeze(Object.values(PEDAGO_EVENT_TO_OUTBOX));
 const SOURCE_ENTITY_TYPE = "pedago_chapter";
-const NAVIGATION_TYPE = "pedagogical_progress";
+const { NAVIGATION_TYPE } = require("./pedagogicalProgressNotificationNav");
 
 /** Messages (fr) : clé stable pour la traduction, texte court sans donnée personnelle d'élève. */
 const MESSAGES = Object.freeze({
@@ -451,6 +452,8 @@ async function pedagoNotificationSpec(tx, event) {
 }
 
 module.exports = {
+  PEDAGO_NAVIGATION_VIEWS,
+  pedagoRecipientNavigation,
   PEDAGO_EVENT_TO_OUTBOX,
   PEDAGO_OUTBOX_EVENT_TYPES,
   NAVIGATION_TYPE,

@@ -6,6 +6,8 @@ import {
   type ResolvedNotificationNavigation,
 } from "./pushNotificationDestinations";
 import { constrainPlatformSchoolNavigation } from "./platformSchoolDomainDeny";
+import { canAccessPedagoRoute } from "../domain/security/permissions";
+import { linkedFamilyStudentId } from "./pedagogicalProgressFamily";
 import {
   collectRegisteredRouteNames,
   dispatchRegisteredPushNavigation,
@@ -37,7 +39,12 @@ export type NotificationOpenRefusal =
   | "school_mismatch"
   | "parent_scope"
   | "platform_scope"
-  | "route_unavailable";
+  | "route_unavailable"
+  /** Droits effectifs insuffisants à l'ouverture (révocation après distribution). */
+  | "access_revoked";
+
+/** Écrans pédagogiques ouvrables depuis une notification (PR 3). */
+const PEDAGO_NOTIFICATION_DESTINATIONS = new Set<string>(["ValidationDetail", "ChapterProgress", "ClassJournal"]);
 
 export type NotificationOpenDecision =
   | {
@@ -96,6 +103,15 @@ export function decideNotificationOpen(
 
   const platformScoped = constrainPlatformSchoolNavigation(parentScoped, session);
   if (platformScoped.destination !== resolved.destination) return { ok: false, reason: "platform_scope" };
+
+  if (PEDAGO_NOTIFICATION_DESTINATIONS.has(resolved.destination)) {
+    // Droits relus à l'ouverture : jeton explicite du module et rôle (personnel / famille).
+    if (!canAccessPedagoRoute(session, resolved.destination)) return { ok: false, reason: "access_revoked" };
+    // Journal : l'élève doit être un enfant encore rattaché (parent) ou l'élève lui-même.
+    if (resolved.destination === "ClassJournal" && !linkedFamilyStudentId(session as never, resolved.params?.studentId ?? null)) {
+      return { ok: false, reason: "parent_scope" };
+    }
+  }
 
   if (resolveRegisteredPushDestination(resolved.destination, registeredRouteNames) !== resolved.destination) {
     return { ok: false, reason: "route_unavailable" };

@@ -66,10 +66,11 @@ function readParam(target: Record<string, unknown>, key: string): string {
  */
 export function resolveNotificationDestination(target: NotificationNavigationTarget): string | null {
   if (!target || typeof target !== "object") return null;
-  const spec = DESTINATIONS[String((target as Record<string, unknown>).type ?? "")];
+  const record = target as Record<string, unknown>;
+  if (record.type === "pedagogical_progress") return resolvePedagoDestination(record);
+  const spec = DESTINATIONS[String(record.type ?? "")];
   if (!spec) return null;
 
-  const record = target as Record<string, unknown>;
   const requiredValue = readParam(record, spec.requiredKey);
   if (!requiredValue) return null;
 
@@ -84,7 +85,7 @@ export function resolveNotificationDestination(target: NotificationNavigationTar
 
 /** Types de cible que l'interface sait ouvrir. */
 export function openableNotificationTargetTypes(): string[] {
-  return Object.keys(DESTINATIONS);
+  return [...Object.keys(DESTINATIONS), "pedagogical_progress"];
 }
 
 export type NotificationDestinationContract = {
@@ -108,46 +109,83 @@ export function notificationDestinationContract(): NotificationDestinationContra
 }
 
 /**
- * PEDAGO-PROGRESSION-01 / PR 3 — cibles produites par le backend dont l'écran d'arrivée est livré
- * par la PR 2 (écrans de progression pédagogique). Tant que ces écrans ne sont pas intégrés, la
- * cible n'est PAS ouvrable : `resolveNotificationDestination` renvoie `null` (aucune route, aucun
- * contournement de l'autorisation par un lien profond) et l'interface l'indique explicitement.
- *
- * Contrat partagé avec la PR 2 (branchement final après synchronisation avec develop) :
- *  - cible `pedagogical_progress` : `chapterId` (obligatoire), `programId`, `schoolCourseId`, `classId` ;
- *  - l'écran est choisi par rôle : Parent → journal de classe de l'enfant (`studentId` pris dans
- *    `concernedStudentIds` de la notification) ; Élève → son propre journal ; personnel → programme
- *    du cours (`schoolCourseId`, `chapterId`) ; valideur → élément soumis dans la file de validation ;
- *  - l'écran revérifie les droits par l'API `/api/v2/pedagogical-progress` (refus ⇒ ressource
- *    indisponible), jamais par la seule présence d'un identifiant dans l'URL.
+ * PEDAGO-PROGRESSION-01 / PR 3 — cible `pedagogical_progress` → écran de la PR 2 (#1232), selon
+ * la vue calculée par le serveur pour CE destinataire (`view`) :
+ *  - `validation` → file de validation, élément soumis sélectionné ;
+ *  - `course` → programme du cours, chapitre sélectionné ;
+ *  - `family` → journal de classe de l'enfant concerné (initialise la sélection) ;
+ *  - `student` → journal de classe de l'élève.
+ * Une cible désigne une ressource ; elle ne vaut jamais autorisation : `pedagoNotificationAccess`
+ * revérifie les droits effectifs avant l'ouverture, la route est gardée par `PermissionRoute` et
+ * l'écran recharge par l'API `/api/v2/pedagogical-progress`.
  */
-type PendingDestinationSpec = {
-  requiredKey: string;
-  contextKeys: readonly string[];
-  /** Lot qui livre l'écran d'arrivée. */
-  deliveredBy: string;
-};
+export const PEDAGO_NOTIFICATION_VIEWS = ["validation", "course", "family", "student"] as const;
+export type PedagoNotificationView = (typeof PEDAGO_NOTIFICATION_VIEWS)[number];
 
-const PENDING_DESTINATIONS: Readonly<Record<string, PendingDestinationSpec>> = {
-  pedagogical_progress: {
-    requiredKey: "chapterId",
-    contextKeys: ["programId", "schoolCourseId", "classId"],
-    deliveredBy: "PEDAGO-PROGRESSION-01 / PR 2",
-  },
-};
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export const PENDING_NOTIFICATION_DESTINATION_MESSAGE =
-  "Cette notification sera consultable lorsque l'écran de progression pédagogique sera disponible.";
-
-/** Cible connue dont l'écran d'arrivée n'est pas encore livré (jamais ouvrable). */
-export function isPendingNotificationTarget(target: NotificationNavigationTarget): boolean {
-  if (!target || typeof target !== "object") return false;
-  return Object.prototype.hasOwnProperty.call(
-    PENDING_DESTINATIONS,
-    String((target as Record<string, unknown>).type ?? ""),
-  );
+function readUuid(target: Record<string, unknown>, key: string): string {
+  const value = readParam(target, key);
+  return UUID.test(value) ? value.toLowerCase() : "";
 }
 
-export function pendingNotificationDestinationContract(): Array<{ type: string } & PendingDestinationSpec> {
-  return Object.entries(PENDING_DESTINATIONS).map(([type, spec]) => ({ type, ...spec }));
+export function pedagoNotificationView(target: NotificationNavigationTarget): PedagoNotificationView | null {
+  if (!target || typeof target !== "object") return null;
+  const record = target as Record<string, unknown>;
+  if (record.type !== "pedagogical_progress") return null;
+  const view = readParam(record, "view");
+  return (PEDAGO_NOTIFICATION_VIEWS as readonly string[]).includes(view) ? (view as PedagoNotificationView) : null;
 }
+
+function resolvePedagoDestination(record: Record<string, unknown>): string | null {
+  const view = pedagoNotificationView(record);
+  const chapterId = readUuid(record, "chapterId");
+  if (!view || !chapterId) return null;
+  if (view === "validation") return `/progression-pedagogique/validation?${new URLSearchParams({ chapterId })}`;
+  if (view === "course") {
+    const schoolCourseId = readUuid(record, "schoolCourseId");
+    if (!schoolCourseId) return null;
+    return `/progression-pedagogique/cours/${schoolCourseId}?${new URLSearchParams({ chapterId })}`;
+  }
+  const studentId = readUuid(record, "studentId");
+  if (!studentId) return null;
+  return `/journal-de-classe?${new URLSearchParams({ studentId, chapterId })}`;
+}
+
+/** Vue de permission (`canReadView`) exigée par la destination pédagogique. */
+const PEDAGO_PERMISSION_VIEW: Readonly<Record<PedagoNotificationView, string>> = {
+  validation: "pedagogicalValidation",
+  course: "pedagogicalProgress",
+  family: "classJournal",
+  student: "classJournal",
+};
+
+export type PedagoNotificationAccessInput = {
+  canReadView: (view: string) => boolean;
+  /**
+   * Famille : identifiants canoniques des élèves rattachés à la session, s'ils sont connus.
+   * Absent : le journal de classe refuse lui-même un élève non rattaché (aucun repli).
+   */
+  linkedStudentIds?: readonly string[];
+};
+
+export const PEDAGO_NOTIFICATION_ACCESS_REVOKED_MESSAGE =
+  "Cette ressource n'est plus accessible avec vos droits actuels.";
+
+/**
+ * Droits effectifs à l'ouverture (après révocation éventuelle depuis la distribution) :
+ * vue de permission du module (rôle + jeton explicite), et, pour le journal, élève encore
+ * rattaché à la session quand la liste est fournie.
+ * Hors pédagogie : `true` (les autres types gardent leur contrôle existant).
+ */
+export function pedagoNotificationAccess(target: NotificationNavigationTarget, input: PedagoNotificationAccessInput): boolean {
+  const view = pedagoNotificationView(target);
+  if (!view) return !(target && typeof target === "object" && (target as Record<string, unknown>).type === "pedagogical_progress");
+  if (!input.canReadView(PEDAGO_PERMISSION_VIEW[view])) return false;
+  if ((view === "family" || view === "student") && input.linkedStudentIds) {
+    const studentId = readUuid(target as Record<string, unknown>, "studentId");
+    return Boolean(studentId) && input.linkedStudentIds.some((id) => String(id).toLowerCase() === studentId);
+  }
+  return true;
+}
+

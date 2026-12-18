@@ -562,3 +562,187 @@ test("PR3-PG-12 : deux établissements isolés", { skip }, async () => {
   );
   assert.equal(Number(platform.n), 0, "Superadmin / Admin Pays jamais destinataires");
 });
+
+test("PR3-PG-13 : chaîne complète des six événements — destination propre à chaque destinataire (in-app et Push)", { skip }, async () => {
+  await drain();
+  await pool.query(
+    `INSERT INTO mobile_push_devices (user_id, school_id, expo_push_token, platform, backend_environment, app_profile)
+     VALUES ($1, $5, 'ExponentPushToken[pp-chain-student]', 'android', 'preproduction', 'preproduction'),
+            ($2, $5, 'ExponentPushToken[pp-chain-proviseur]', 'android', 'preproduction', 'preproduction'),
+            ($3, $5, 'ExponentPushToken[pp-chain-director]', 'android', 'preproduction', 'preproduction'),
+            ($4, $5, 'ExponentPushToken[pp-chain-teacher1]', 'android', 'preproduction', 'preproduction'),
+            ($6, $5, 'ExponentPushToken[pp-test-parent1]', 'android', 'preproduction', 'preproduction')
+     ON CONFLICT DO NOTHING`,
+    [USERS.studentUser1, USERS.proviseurA, USERS.teacherDirector, USERS.teacher1, fx.schoolA, USERS.parent1],
+  );
+  const TOKENS = {
+    [USERS.parent1]: "ExponentPushToken[pp-test-parent1]",
+    [USERS.studentUser1]: "ExponentPushToken[pp-chain-student]",
+    [USERS.proviseurA]: "ExponentPushToken[pp-chain-proviseur]",
+    [USERS.teacherDirector]: "ExponentPushToken[pp-chain-director]",
+    [USERS.teacher1]: "ExponentPushToken[pp-chain-teacher1]",
+  };
+  const PRINCIPALS = {
+    [USERS.parent1]: { role: "Parent", roleKeys: ["PARENT"] },
+    [USERS.parent2]: { role: "Parent", roleKeys: ["PARENT"] },
+    [USERS.studentUser1]: { role: "Élève / Étudiant", roleKeys: ["STUDENT"] },
+    [USERS.proviseurA]: { role: "Proviseur", roleKeys: ["PROVISEUR"] },
+    [USERS.teacherDirector]: { role: "Enseignant", roleKeys: ["TEACHER", "PROVISEUR"] },
+    [USERS.teacher1]: { role: "Enseignant", roleKeys: ["TEACHER"] },
+  };
+
+  /** Traite les événements en attente (worker C4) puis le fan-out Push vers un client enregistreur. */
+  const allSent = [];
+  async function deliver() {
+    const processed = await drain();
+    const sent = [];
+    await dispatchProcessedEvents({
+      store,
+      repository: repo,
+      processed,
+      pushStore: repo.getMobilePushStore(),
+      pushClient: {
+        async sendToTokens(tokens, message) {
+          for (const token of tokens) {
+            const row = { token, title: message.title, body: message.body, data: message.data };
+            sent.push(row);
+            allSent.push(row);
+          }
+          return { sent: tokens.length };
+        },
+      },
+      mailer: { async sendMail() { throw new Error("aucun e-mail attendu"); } },
+      env: { NODE_ENV: "test", APP_ENV: "preproduction" },
+      logger: quiet,
+    });
+    return sent;
+  }
+
+  async function inApp(userId, chapterId, eventType) {
+    const list = await listNotifications(store, { sub: userId, schoolCode: LOGIN_A, ...PRINCIPALS[userId] }, {});
+    return list.items.find((n) => n.navigationTarget?.chapterId === chapterId && n.eventType === eventType) ?? null;
+  }
+
+  const chapterId = await freshChapter("Statistiques");
+  const programId = (await one("SELECT program_id::text AS id FROM pedago_chapters WHERE id = $1", [chapterId])).id;
+  const base = { type: "pedagogical_progress", chapterId, programId, schoolCourseId: fx.courseMathA1, classId: fx.classA1 };
+  const firstChild = sortIds([fx.students.s1, fx.students.s3])[0];
+
+  /** Destination attendue par destinataire, pour chacun des six événements. */
+  const expectations = [];
+  const run = async (actorName, action, eventType, recipients, body = {}) => {
+    const result = await act(actorName, action, chapterId, body);
+    const key = keyOf(result, eventType);
+    await deliver();
+    expectations.push({ key, recipients });
+  };
+
+  await run("teacher1", "start", "chapter_started", {
+    [USERS.parent1]: { ...base, view: "family", studentId: firstChild },
+    [USERS.parent2]: { ...base, view: "family", studentId: fx.students.s3 },
+    [USERS.studentUser1]: { ...base, view: "student", studentId: fx.students.s1 },
+  });
+  await run("teacher1", "complete", "chapter_completed", {
+    [USERS.parent1]: { ...base, view: "family", studentId: firstChild },
+    [USERS.parent2]: { ...base, view: "family", studentId: fx.students.s3 },
+    [USERS.studentUser1]: { ...base, view: "student", studentId: fx.students.s1 },
+  });
+  await run("teacher1", "submit", "submitted", {
+    [USERS.proviseurA]: { ...base, view: "validation" },
+    [USERS.teacherDirector]: { ...base, view: "validation" },
+  });
+  await run("proviseurA", "validate", "validated", {
+    [USERS.teacher1]: { ...base, view: "course" },
+  });
+  await run("teacher1", "reopen", "chapter_reopened", {
+    [USERS.proviseurA]: { ...base, view: "validation" },
+    [USERS.teacherDirector]: { ...base, view: "validation" },
+  }, { reason: "Reprise de la séquence", percent: 40 });
+  await act("teacher1", "submit", chapterId);
+  await deliver();
+  await run("proviseurA", "request_correction", "correction_requested", {
+    [USERS.teacher1]: { ...base, view: "course" },
+  }, { reason: "Préciser les notions" });
+
+  const outboxTypes = new Set();
+  for (const { key, recipients } of expectations) {
+    const notification = await one("SELECT id::text AS id, event_type FROM communication_notifications WHERE event_key = $1", [key]);
+    outboxTypes.add(notification.event_type);
+    // Destinataires exacts, puis destination servie à CHACUN dans son inbox.
+    assert.deepEqual(ids(await recipientsOf(key)), sortIds(Object.keys(recipients)), key);
+    for (const [userId, expected] of Object.entries(recipients)) {
+      const item = await inApp(userId, chapterId, notification.event_type);
+      assert.ok(item, `${key} : notification interne pour ${userId}`);
+      assert.deepEqual(item.navigationTarget, expected, `${key} : destination de ${userId}`);
+    }
+    // Push : texte générique (écran verrouillé), vue et identifiants propres au destinataire.
+    for (const [userId, expected] of Object.entries(recipients)) {
+      const token = TOKENS[userId];
+      if (!token) continue;
+      const pushed = allSent.filter((row) => row.token === token && row.data?.notificationId === notification.id);
+      assert.equal(pushed.length, 1, `${key} : un seul Push pour ${userId}`);
+      const [{ title, body, data }] = pushed;
+      assert.equal(title, "Somafrik");
+      assert.equal(/Statistiques|Mathématiques|6e A|%/.test(`${title} ${body}`), false, "aucune donnée scolaire sur l'écran verrouillé");
+      assert.equal(data.type, "pedagogical_progress");
+      assert.equal(data.resourceId, chapterId);
+      assert.equal(data.view, expected.view);
+      assert.equal(data.studentId, expected.studentId, `${key} : élève du Push de ${userId}`);
+      assert.equal(JSON.stringify(data).includes("Statistiques"), false);
+    }
+    // Jamais un enfant d'un autre parent : parent 2 ne reçoit que S3.
+    if (recipients[USERS.parent2]) {
+      const other = await inApp(USERS.parent2, chapterId, notification.event_type);
+      assert.deepEqual(other.concernedStudentIds, [fx.students.s3]);
+    }
+  }
+  assert.deepEqual([...outboxTypes].sort(), [
+    "pedagogy.chapter.completed",
+    "pedagogy.chapter.reopened",
+    "pedagogy.chapter.started",
+    "pedagogy.progress.correction_requested",
+    "pedagogy.progress.submitted",
+    "pedagogy.progress.validated",
+  ], "les six événements pédagogiques");
+
+  // Déduplication : un second passage du worker et du fan-out ne crée rien.
+  const counts = await one(
+    `SELECT (SELECT count(*)::int FROM communication_notifications WHERE event_key = ANY($1)) AS notifications,
+            (SELECT count(*)::int FROM communication_channel_deliveries WHERE event_key = ANY($1)) AS deliveries`,
+    [expectations.map((row) => row.key)],
+  );
+  const again = await deliver();
+  assert.equal(again.length, 0, "aucun Push en double");
+  const recount = await one(
+    `SELECT (SELECT count(*)::int FROM communication_notifications WHERE event_key = ANY($1)) AS notifications,
+            (SELECT count(*)::int FROM communication_channel_deliveries WHERE event_key = ANY($1)) AS deliveries`,
+    [expectations.map((row) => row.key)],
+  );
+  assert.deepEqual(recount, counts);
+  assert.equal(Number(counts.notifications), expectations.length, "une notification par événement");
+});
+
+test("PR3-PG-14 : destination vidée si le contexte désigne un élève d'un autre établissement", { skip }, async () => {
+  await drain();
+  const chapterId = await freshChapter("Fonctions");
+  const key = keyOf(await act("teacher1", "start", chapterId), "chapter_started");
+  await drain();
+  // Contexte falsifié (élève de B) : `sanitizeNavigationTargets` vide la cible servie.
+  const foreignStudent = (await one(
+    `INSERT INTO students (school_id, student_code, first_name, last_name, status)
+     VALUES ($1, 'PP-SB-FOREIGN', 'Bea', 'Eleve', 'active')
+     ON CONFLICT DO NOTHING RETURNING id::text AS id`,
+    [fx.schoolB],
+  ))?.id ?? (await one("SELECT id::text AS id FROM students WHERE student_code = 'PP-SB-FOREIGN'"))?.id;
+  assert.ok(foreignStudent, "élève de l'établissement B");
+  await pool.query(
+    `UPDATE notification_recipients r SET recipient_context = jsonb_build_object('kinds', jsonb_build_array('parent'), 'studentIds', jsonb_build_array($2::text))
+       FROM communication_notifications n
+      WHERE n.id = r.notification_id AND n.event_key = $1 AND r.user_id = $3`,
+    [key, foreignStudent, USERS.parent2],
+  );
+  const list = await listNotifications(store, { sub: USERS.parent2, role: "Parent", roleKeys: ["PARENT"], schoolCode: LOGIN_A }, {});
+  const item = list.items.find((n) => n.eventType === "pedagogy.chapter.started" && n.sourceEntityId === chapterId);
+  assert.ok(item);
+  assert.deepEqual(item.navigationTarget, {}, "aucune ouverture vers un élève d'un autre établissement");
+});

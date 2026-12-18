@@ -522,7 +522,7 @@ async function enqueueChannelDeliveries(adapter, processed = [], channels = CHAN
             notificationId: target.notification_id,
             schoolCode: target.school_code || "",
             eventType: target.event_type || "",
-            navigationTarget: target.navigation_target || {},
+            navigationTarget: deliveryNavigationTarget(target),
           },
         });
         if (inserted) created += 1;
@@ -530,6 +530,17 @@ async function enqueueChannelDeliveries(adapter, processed = [], channels = CHAN
     }
   }
   return created;
+}
+
+/**
+ * PEDAGO-PROGRESSION-01 / PR 3 — cible propre au destinataire de la livraison (vue d'arrivée et
+ * enfant concerné tirés de SON contexte). Autres types : cible de la notification inchangée.
+ */
+function deliveryNavigationTarget(target) {
+  const navigationTarget = target.navigation_target || {};
+  const { NAVIGATION_TYPE, pedagoRecipientNavigation } = require("./pedagogicalProgressNotificationNav");
+  if (asTrimmed(asPayload(navigationTarget).type) !== NAVIGATION_TYPE) return navigationTarget;
+  return pedagoRecipientNavigation(navigationTarget, target.recipient_context);
 }
 
 function asPayload(raw) {
@@ -598,6 +609,11 @@ function canonicalPushData(row, payload) {
       Object.assign(data, ids);
       const primary = ids[resources[0].key];
       if (primary) data.resourceId = primary;
+      // Vue d'arrivée pédagogique : valeur d'une liste fermée, jamais un texte libre.
+      const { NAVIGATION_TYPE, PEDAGO_NAVIGATION_VIEWS } = require("./pedagogicalProgressNotificationNav");
+      if (type === NAVIGATION_TYPE && PEDAGO_NAVIGATION_VIEWS.includes(asTrimmed(target.view))) {
+        data.view = asTrimmed(target.view);
+      }
     }
   }
   return data;

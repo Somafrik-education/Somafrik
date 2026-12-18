@@ -23,7 +23,11 @@ const {
 const { enabledChannelsForUser } = require("./communicationsPreferences");
 const { isPaymentDueEligible } = require("./communicationsPaymentDueEligibility");
 const { sanitizeNavigationTargets } = require("./communicationsNavigationTargets");
-const { isPedagoOutboxEventType, pedagoNotificationSpec } = require("./pedagogicalProgressNotifications");
+const {
+  isPedagoOutboxEventType,
+  pedagoNotificationSpec,
+  pedagoRecipientNavigation,
+} = require("./pedagogicalProgressNotifications");
 const {
   resolveAllowedChannels,
   getSchoolPolicyEventsBySchoolId,
@@ -185,10 +189,21 @@ function mapNotification(row, extras = {}) {
     archivedAt: row.recipient_archived_at ? isoOf(row.recipient_archived_at) : "",
     status: row.read_at ? "Lu" : "Non lu",
     attachments: extras.attachments ?? [],
-    navigationTarget: typeof row.navigation_target === "string" ? JSON.parse(row.navigation_target || "{}") : (row.navigation_target ?? {}),
+    navigationTarget: recipientNavigationTarget(row),
     metadataSafe: typeof row.metadata === "string" ? JSON.parse(row.metadata || "{}") : (row.metadata ?? {}),
     ...concernedStudentsOf(row),
   };
+}
+
+/**
+ * Cible servie au destinataire. Pédagogie : vue d'arrivée calculée depuis le contexte de CE
+ * destinataire (valideur, enseignant, parent, élève), puis contrôlée par
+ * `sanitizeNavigationTargets` (identifiants d'un autre établissement ⇒ cible vidée).
+ */
+function recipientNavigationTarget(row) {
+  const raw = typeof row.navigation_target === "string" ? JSON.parse(row.navigation_target || "{}") : (row.navigation_target ?? {});
+  if (!isPedagoOutboxEventType(row?.event_type)) return raw;
+  return pedagoRecipientNavigation(raw, row?.recipient_context);
 }
 
 /**

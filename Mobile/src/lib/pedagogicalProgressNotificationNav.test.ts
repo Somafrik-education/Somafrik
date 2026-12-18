@@ -2,15 +2,18 @@
  * PEDAGO-PROGRESSION-01 / PR 3 — notification de progression pédagogique sur Mobile (Expo RN).
  * Exécution : npx tsx src/lib/pedagogicalProgressNotificationNav.test.ts
  *
- * Contrat : Push (`canonicalPushData`) et centre in-app résolvent la cible `pedagogical_progress`
- * vers l'écran `PedagogicalProgress` (livré par la PR 2). Tant que cet écran n'est pas enregistré,
- * l'ouverture est refusée (`route_unavailable`) sans navigation ni marquage lu ; jamais de
- * contournement par l'accueil vers une autre ressource. Établissement différent ⇒ refus.
+ * Contrat : Push (`canonicalPushData`, texte générique) et centre in-app résolvent la cible
+ * `pedagogical_progress` vers l'écran de la PR 2 (#1232) choisi par la vue du destinataire :
+ * `validation` → ValidationDetail, `course` → ChapterProgress, `family` / `student` → ClassJournal.
+ * À l'ouverture : établissement de la session, droits effectifs du module (révocation), enfant
+ * encore rattaché, écran enregistré. Un refus ne navigue jamais vers la ressource ni ne marque lu.
  * Aucun Push réel : seules les données de tap sont simulées.
  */
 import assert from "node:assert/strict";
+import { enrichSessionPermissions } from "../domain/security/permissions";
 import {
   isAllowlistedPushDestination,
+  pedagoNotificationView,
   resolveNotificationPushData,
   resolveNotificationRecord,
 } from "./pushNotificationDestinations";
@@ -25,29 +28,52 @@ const CHAPTER = "22222222-2222-4222-8222-222222222222";
 const PROGRAM = "33333333-3333-4333-8333-333333333333";
 const COURSE = "44444444-4444-4444-8444-444444444444";
 const CLASS = "55555555-5555-4555-8555-555555555555";
-const STUDENT = "66666666-6666-4666-8666-666666666666";
+const CHILD_A = "66666666-6666-4666-8666-666666666666";
+const CHILD_B = "77777777-7777-4777-8777-777777777777";
+const OTHER = "88888888-8888-4888-8888-888888888888";
+const SCHOOL = "CD-IN-26-001";
 
-const TARGET = { type: "pedagogical_progress", chapterId: CHAPTER, programId: PROGRAM, schoolCourseId: COURSE, classId: CLASS };
+const BASE = { type: "pedagogical_progress", chapterId: CHAPTER, programId: PROGRAM, schoolCourseId: COURSE, classId: CLASS };
 
-/** Données Push telles que produites par `canonicalPushData` (texte générique côté serveur). */
-const PUSH = {
-  somafrikDestination: "Home",
-  eventKey: `pedagogy.chapter.started:${CHAPTER}:1`,
-  notificationId: NOTIF,
-  schoolCode: "S1",
-  type: "pedagogical_progress",
-  resourceType: "pedagogical_progress",
-  resourceId: CHAPTER,
-  chapterId: CHAPTER,
-  programId: PROGRAM,
-  schoolCourseId: COURSE,
-  classId: CLASS,
-};
+/** Données Push telles que produites par `canonicalPushData` pour un destinataire donné. */
+function push(view: string, extra: Record<string, unknown> = {}) {
+  return {
+    somafrikDestination: "Home",
+    eventKey: `pedagogy.chapter.started:${CHAPTER}:1`,
+    notificationId: NOTIF,
+    schoolCode: SCHOOL,
+    type: "pedagogical_progress",
+    resourceType: "pedagogical_progress",
+    resourceId: CHAPTER,
+    chapterId: CHAPTER,
+    programId: PROGRAM,
+    schoolCourseId: COURSE,
+    classId: CLASS,
+    view,
+    ...extra,
+  };
+}
 
-const ROUTES_WITHOUT_PR2 = ["Home", "Messages", "Announcements", "StudentPresences", "StudentNotes", "StudentPayments", "ReportCards", "Timetable", "InternalNotifications"];
-const ROUTES_WITH_PR2 = [...ROUTES_WITHOUT_PR2, "PedagogicalProgress"];
-const parentSession = { role: "parent_student", user: { schoolCode: "S1", children: [{ id: STUDENT }] }, school: { code: "S1" } };
-const staffSession = { role: "school_admin", user: { schoolCode: "S1" }, school: { code: "S1" } };
+const PEDAGO_READ = "Progression pédagogique:READ";
+const VALIDATE_READ = "Progression pédagogique — Valider:READ";
+function session(role: string, permissions: string[], extra: Record<string, unknown> = {}) {
+  return enrichSessionPermissions({
+    role,
+    permissions,
+    user: { id: `u-${role}`, schoolCode: SCHOOL, permissions, ...(extra.user as object) },
+    school: { code: SCHOOL },
+    ...extra,
+  }) as never;
+}
+const teacher = session("teacher", [PEDAGO_READ, "Progression pédagogique:CREATE"]);
+const validator = session("principal", [PEDAGO_READ, VALIDATE_READ, "Progression pédagogique — Valider:CREATE"]);
+const parent = session("parent_student", [PEDAGO_READ], {
+  roleKeys: ["PARENT"],
+  user: { children: [{ studentUuid: CHILD_A, name: "Awa" }, { studentUuid: CHILD_B, name: "Bintou" }] },
+});
+const student = session("student", [PEDAGO_READ], { roleKeys: ["STUDENT"], user: { linkedStudent: { studentUuid: CHILD_A } } });
+
+const ROUTES = ["Home", "InternalNotifications", "ValidationDetail", "ChapterProgress", "ClassJournal"];
 
 function makeRef(routeNames: string[]) {
   const calls: Array<[string, unknown]> = [];
@@ -65,61 +91,132 @@ function makeRef(routeNames: string[]) {
 
 const cases: Array<{ id: string; run: () => void | Promise<void> }> = [
   {
-    id: "PEDAGO-NAV-01 Push et centre in-app : même destination, sans paramètre écran",
+    id: "PEDAGO-NAV-01 Push et centre in-app : même écran PR 2 par vue",
     run() {
-      assert.equal(isAllowlistedPushDestination("PedagogicalProgress"), true);
-      const push = resolveNotificationPushData(PUSH);
-      assert.equal(push.resolved, true);
-      assert.equal(push.destination, "PedagogicalProgress");
-      assert.equal(push.params, undefined);
-      assert.deepEqual(push.meta, { notificationId: NOTIF, schoolCode: "S1" });
-      const inApp = resolveNotificationRecord({ type: "notification", id: NOTIF, schoolCode: "S1", navigationTarget: TARGET });
-      assert.equal(inApp.destination, "PedagogicalProgress");
-      assert.equal(inApp.resolved, true);
+      for (const name of ["ValidationDetail", "ChapterProgress", "ClassJournal"]) assert.equal(isAllowlistedPushDestination(name), true);
+      assert.equal(isAllowlistedPushDestination("PedagogicalProgress"), false, "ancien écran fictif retiré");
+      const expected = [
+        ["validation", {}, "ValidationDetail", { chapterId: CHAPTER }],
+        ["course", {}, "ChapterProgress", { chapterId: CHAPTER, schoolCourseId: COURSE }],
+        ["family", { studentId: CHILD_B }, "ClassJournal", { studentId: CHILD_B, chapterId: CHAPTER }],
+        ["student", { studentId: CHILD_A }, "ClassJournal", { studentId: CHILD_A, chapterId: CHAPTER }],
+      ] as const;
+      for (const [view, extra, destination, params] of expected) {
+        const fromPush = resolveNotificationPushData(push(view, extra));
+        assert.equal(fromPush.resolved, true, view);
+        assert.equal(fromPush.destination, destination);
+        assert.deepEqual(fromPush.params, params);
+        assert.deepEqual(fromPush.meta, { notificationId: NOTIF, schoolCode: SCHOOL });
+        const inApp = resolveNotificationRecord({ id: NOTIF, schoolCode: SCHOOL, navigationTarget: { ...BASE, view, ...extra } });
+        assert.equal(inApp.destination, destination);
+        assert.deepEqual(inApp.params, params);
+        assert.equal(pedagoNotificationView({ ...BASE, view }), view);
+      }
     },
   },
   {
-    id: "PEDAGO-NAV-02 resourceId incohérent ou cible vidée par le serveur ⇒ fail-closed",
+    id: "PEDAGO-NAV-02 vue absente ou inconnue, identifiants invalides, cible vidée ⇒ fail-closed",
     run() {
-      assert.equal(resolveNotificationPushData({ ...PUSH, resourceId: PROGRAM }).resolved, false);
-      assert.equal(resolveNotificationPushData({ ...PUSH, resourceType: "grade" }).resolved, false);
-      // Droits révoqués / autre établissement : `sanitizeNavigationTargets` renvoie une cible vide.
-      assert.equal(resolveNotificationRecord({ type: "notification", id: NOTIF, schoolCode: "S1", navigationTarget: {} }).resolved, false);
+      assert.equal(resolveNotificationPushData(push("")).resolved, false);
+      assert.equal(resolveNotificationPushData(push("admin")).resolved, false);
+      assert.equal(resolveNotificationPushData(push("family")).resolved, false, "famille sans élève");
+      assert.equal(resolveNotificationPushData(push("family", { studentId: "EL-0001" })).resolved, false);
+      assert.equal(resolveNotificationPushData(push("course", { schoolCourseId: "x" })).resolved, false);
+      assert.equal(resolveNotificationPushData({ ...push("validation"), resourceId: PROGRAM }).resolved, false);
+      assert.equal(resolveNotificationPushData({ ...push("validation"), resourceType: "grade" }).resolved, false);
+      assert.equal(resolveNotificationRecord({ id: NOTIF, schoolCode: SCHOOL, navigationTarget: {} }).resolved, false);
     },
   },
   {
-    id: "PEDAGO-NAV-03 écran PR 2 non enregistré ⇒ route_unavailable, ni navigation ni marquage lu",
+    id: "PEDAGO-NAV-03 ouverture par rôle : écran PR 2, paramètres et marquage lu",
+    run() {
+      const pairs = [
+        [validator, push("validation"), "ValidationDetail"],
+        [teacher, push("course"), "ChapterProgress"],
+        [parent, push("family", { studentId: CHILD_B }), "ClassJournal"],
+        [student, push("student", { studentId: CHILD_A }), "ClassJournal"],
+      ] as const;
+      for (const [who, data, destination] of pairs) {
+        const decision = decideNotificationOpen(resolveNotificationPushData(data), who, ROUTES);
+        assert.equal(decision.ok, true, destination);
+        if (decision.ok) {
+          assert.equal(decision.destination, destination);
+          assert.deepEqual(decision.markRead, { notificationId: NOTIF, schoolCode: SCHOOL });
+        }
+      }
+    },
+  },
+  {
+    id: "PEDAGO-NAV-04 droits révoqués après distribution ⇒ access_revoked, ni navigation ni marquage lu",
     async run() {
       resetNotificationOpenStateForTests();
-      const resolved = resolveNotificationPushData(PUSH);
-      assert.deepEqual(decideNotificationOpen(resolved, parentSession, ROUTES_WITHOUT_PR2), { ok: false, reason: "route_unavailable" });
-      assert.deepEqual(decideNotificationOpen(resolved, staffSession, ROUTES_WITHOUT_PR2), { ok: false, reason: "route_unavailable" });
-      const { ref, calls } = makeRef(ROUTES_WITHOUT_PR2);
+      const revokedValidator = session("principal", [PEDAGO_READ]);
+      const revokedTeacher = session("teacher", []);
+      const revokedParent = session("parent_student", [], { roleKeys: ["PARENT"], user: { children: [{ studentUuid: CHILD_B }] } });
+      assert.deepEqual(decideNotificationOpen(resolveNotificationPushData(push("validation")), revokedValidator, ROUTES), { ok: false, reason: "access_revoked" });
+      assert.deepEqual(decideNotificationOpen(resolveNotificationPushData(push("course")), revokedTeacher, ROUTES), { ok: false, reason: "access_revoked" });
+      assert.deepEqual(
+        decideNotificationOpen(resolveNotificationPushData(push("family", { studentId: CHILD_B })), revokedParent, ROUTES),
+        { ok: false, reason: "access_revoked" },
+      );
+      // Une vue personnel ouverte par une famille (ou l'inverse) : refus.
+      assert.deepEqual(decideNotificationOpen(resolveNotificationPushData(push("course")), parent, ROUTES), { ok: false, reason: "access_revoked" });
+      assert.deepEqual(
+        decideNotificationOpen(resolveNotificationPushData(push("family", { studentId: CHILD_B })), teacher, ROUTES),
+        { ok: false, reason: "access_revoked" },
+      );
+      const { ref, calls } = makeRef(ROUTES);
       const marked: string[] = [];
-      await openResolvedNotification(resolved, parentSession as never, {
+      await openResolvedNotification(resolveNotificationPushData(push("validation")), revokedValidator, {
         navigation: ref,
         markRead: async (id: string) => { marked.push(id); },
       } as never);
-      assert.equal(calls.some(([name]) => name === "PedagogicalProgress"), false);
+      assert.deepEqual(calls.map(([name]) => name), ["Home"], "refus : accueil uniquement");
       assert.deepEqual(marked, []);
     },
   },
   {
-    id: "PEDAGO-NAV-04 écran PR 2 enregistré ⇒ ouverture et marquage lu dans l'établissement de la session",
+    id: "PEDAGO-NAV-05 rattachement familial : enfant détaché ou autre élève ⇒ refusé",
     run() {
-      const decision = decideNotificationOpen(resolveNotificationPushData(PUSH), parentSession, ROUTES_WITH_PR2);
-      assert.deepEqual(decision, {
-        ok: true,
-        destination: "PedagogicalProgress",
-        markRead: { notificationId: NOTIF, schoolCode: "S1" },
-      });
+      assert.deepEqual(
+        decideNotificationOpen(resolveNotificationPushData(push("family", { studentId: OTHER })), parent, ROUTES),
+        { ok: false, reason: "parent_scope" },
+      );
+      assert.deepEqual(
+        decideNotificationOpen(resolveNotificationPushData(push("student", { studentId: CHILD_B })), student, ROUTES),
+        { ok: false, reason: "parent_scope" },
+        "un élève n'ouvre que son propre journal",
+      );
     },
   },
   {
-    id: "PEDAGO-NAV-05 Push d'un autre établissement ⇒ refusé",
+    id: "PEDAGO-NAV-06 sélection de l'enfant : le Push initialise ClassJournal avec l'enfant concerné",
+    async run() {
+      resetNotificationOpenStateForTests();
+      const { ref, calls } = makeRef(ROUTES);
+      const selected: string[] = [];
+      const decision = await openResolvedNotification(resolveNotificationPushData(push("family", { studentId: CHILD_B })), parent, {
+        navigation: ref,
+        selectStudent: (id: string) => selected.push(id),
+      } as never);
+      assert.equal(decision.ok, true);
+      assert.deepEqual(calls, [["ClassJournal", { studentId: CHILD_B, chapterId: CHAPTER }]]);
+      // Aucune présélection globale imposée : le paramètre de route initialise une seule fois le
+      // sélecteur (P1-01, `usePedagoFamilyTarget`), qui reste ensuite seul maître.
+      assert.deepEqual(selected, []);
+    },
+  },
+  {
+    id: "PEDAGO-NAV-07 autre établissement ou écran non enregistré ⇒ refusé",
     run() {
-      const decision = decideNotificationOpen(resolveNotificationPushData({ ...PUSH, schoolCode: "S2" }), parentSession, ROUTES_WITH_PR2);
-      assert.deepEqual(decision, { ok: false, reason: "school_mismatch" });
+      assert.deepEqual(
+        decideNotificationOpen(resolveNotificationPushData(push("validation", { schoolCode: "CD-IN-26-002" })), validator, ROUTES),
+        { ok: false, reason: "school_mismatch" },
+      );
+      assert.deepEqual(
+        decideNotificationOpen(resolveNotificationPushData(push("validation")), validator, ["Home", "InternalNotifications"]),
+        { ok: false, reason: "route_unavailable" },
+      );
     },
   },
 ];

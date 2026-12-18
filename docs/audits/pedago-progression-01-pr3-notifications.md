@@ -58,39 +58,62 @@ Un parent de plusieurs enfants de la même classe reçoit **une** notification p
 - **Réouverture / cycles** : la réouverture notifie le personnel ; aucun nouveau « démarrage » ; la
   fin du nouveau cycle a sa propre clé et notifie de nouveau les familles.
 
-## 5. Navigation et contrat partagé avec la PR 2
+## 5. Navigation — branchement sur les écrans de la PR 2 (#1232, fusionnée)
 
-Cible unique : `{ type: "pedagogical_progress", chapterId, programId, schoolCourseId, classId }`
-(`TARGET_RESOURCES` : identifiants d'un autre établissement ⇒ cible vidée par `sanitizeNavigationTargets`).
+Cible stockée (inchangée) : `{ type: "pedagogical_progress", chapterId, programId, schoolCourseId, classId }`.
+La destination est **calculée côté serveur pour chaque destinataire** à partir de
+`notification_recipients.recipient_context` (`pedagogicalProgressNotificationNav.pedagoRecipientNavigation`),
+au moment de la lecture interne (`list` / `get` / `markRead`) et de la livraison Push (`ensureDelivery`).
+Aucune nouvelle table, aucun nouveau canal : seul le contrat C4 existant est enrichi.
 
-Écran choisi par rôle, livré par la PR 2 :
+| Contexte destinataire | `view` | Identifiants ajoutés | Web | Mobile natif |
+|---|---|---|---|---|
+| `role: "validator"` (soumission, réouverture) | `validation` | — | `/progression-pedagogique/validation?chapterId=` | `ValidationDetail { chapterId }` |
+| `role: "teacher"` (validation, correction) | `course` | `schoolCourseId` (UUID requis) | `/progression-pedagogique/cours/:schoolCourseId?chapterId=` | `ChapterProgress { chapterId, schoolCourseId }` |
+| `kinds` ∋ `parent` | `family` | `studentId` = premier enfant concerné (ordre stable) | `/journal-de-classe?studentId=&chapterId=` | `ClassJournal { studentId, chapterId }` |
+| `kinds` ∋ `student` | `student` | `studentId` de l'élève | `/journal-de-classe?studentId=&chapterId=` | `ClassJournal { studentId, chapterId }` |
+| autre / contexte invalide | — | cible vide `{}` | message générique | aucune navigation |
 
-| Rôle | Écran | Données |
-|---|---|---|
-| Parent | journal de classe de l'enfant | `studentId` ∈ `concernedStudentIds`, `classId`, `chapterId` |
-| Élève | son journal | `chapterId` |
-| Enseignant / personnel | programme du cours | `schoolCourseId`, `chapterId` |
-| Valideur | élément soumis (file de validation) | `chapterId` |
+Sécurité de la destination :
+- `TARGET_RESOURCES.pedagogical_progress` couvre aussi `studentId` (table `students`) : un identifiant
+  d'un autre établissement vide la cible (`sanitizeNavigationTargets`, test PR3-PG-14).
+- Push : `data.view` n'est transmis que s'il appartient à la liste fermée ; identifiants UUID uniquement ;
+  texte générique `pushSafeCopy` (aucune donnée scolaire sur l'écran verrouillé, PR3-PG-13, PR3-U-09).
+- Droits effectifs revérifiés à l'ouverture :
+  - Web : `pedagoNotificationAccess` (validation → `pedagogicalValidation`, cours → `pedagogicalProgress`,
+    famille / élève → `classJournal`) ; droit retiré ⇒ « Cette ressource n'est plus accessible avec vos
+    droits actuels. », aucune navigation. La page journal refuse un `studentId` non rattaché
+    (« Élève non rattaché »), sans repli silencieux ni appel API.
+  - Mobile : `canAccessPedagoRoute` ⇒ `access_revoked` (retour Accueil, aucun marquage lu) ;
+    `ClassJournal` exige `linkedFamilyStudentId` ⇒ `parent_scope` ; établissement différent ⇒ `school_mismatch`.
+  - Les écrans rechargent toujours par `/api/v2/pedagogical-progress` (affectations, rattachement,
+    établissement revérifiés par le backend). Jamais d'autorisation par lien profond.
+- Sélection de l'enfant : l'enfant de la notification initialise la sélection (Web : paramètre d'URL ;
+  Mobile : paramètre de route, mécanisme P1-01 `usePedagoFamilyTarget`) ; le sélecteur reste ensuite
+  maître. Aucune sélection globale (`selectStudent`) n'est modifiée par l'ouverture d'un Push.
+- Le registre provisoire `PENDING_DESTINATIONS` (Web) et la destination `PedagogicalProgress` (Mobile)
+  sont supprimés.
 
-L'écran recharge par l'API `/api/v2/pedagogical-progress` (revérification des droits) ; un refus
-affiche « ressource indisponible ». Jamais d'autorisation par lien profond.
+### Matrice de parité Web / Mobile — ouverture d'une notification pédagogique
 
-État en PR 3 (avant intégration PR 2) :
-- Web : registre séparé `PENDING_DESTINATIONS` ; `resolveNotificationDestination` renvoie `null`
-  (aucune route), message « Cette notification sera consultable lorsque l'écran de progression
-  pédagogique sera disponible. ». Cible vidée ⇒ message générique existant.
-- Mobile : destination `PedagogicalProgress` allowlistée ; non enregistrée dans le navigateur ⇒
-  `route_unavailable` (ni navigation, ni marquage lu). Établissement différent ⇒ `school_mismatch`.
-
-Branchement final (après merge PR 2 puis synchronisation de PR 3 avec develop) : déplacer
-`pedagogical_progress` de `PENDING_DESTINATIONS` vers `DESTINATIONS` (Web) avec la route PR 2, et
-enregistrer l'écran `PedagogicalProgress` (Mobile) ; le contrat de deep-link Web exigera alors la page réelle.
+| Cas | Web | Mobile | Test |
+|---|---|---|---|
+| Valideur → file de validation du chapitre | ✅ | ✅ | WEB-01/02 · NAV-01/03 · PG-13 |
+| Enseignant → progression du chapitre dans le cours | ✅ | ✅ | WEB-01/02 · NAV-01/03 · PG-13 |
+| Parent → journal de l'enfant concerné | ✅ | ✅ | WEB-01/02 · NAV-03/06 · PG-13 |
+| Élève → son journal | ✅ | ✅ | WEB-01/02 · NAV-03 · PG-13 |
+| Droit retiré après réception | refus explicite | `access_revoked` | WEB-03 · NAV-04 |
+| Enfant non (plus) rattaché | « Élève non rattaché » | `parent_scope` | ClassJournal isolation · NAV-05 |
+| Autre établissement | cible vidée | cible vidée / `school_mismatch` | PG-14 · NAV-07 |
+| Cible vidée ou invalide | message générique | aucune navigation | WEB-04 · NAV-02 · U-08 |
+| Enfant présélectionné puis sélecteur maître | ✅ | ✅ (P1-01) | ClassJournal isolation · NAV-06 |
+| Six événements de bout en bout | ✅ | ✅ (Push `data.view`) | WEB-02 · PG-13 |
 
 ## 6. Activation
 
 `SOMAFRIK_PEDAGO_PROGRESS_ACTIVATION` reste fermé ; aucune activation en préproduction ou production.
 
-## 7. Scénario de recette — classe pilote (après merges PR 2 + PR 3 et autorisation CTO)
+## 7. Scénario de recette — classe pilote (après merge PR 3 et autorisation CTO)
 
 1. Superadmin : activer le module pour l'établissement pilote et une classe ; politique par défaut.
 2. Enseignant : démarrer un chapitre ⇒ parent lié (Web + Expo) reçoit « Nouveau chapitre commencé » ;
@@ -104,3 +127,21 @@ enregistrer l'écran `PedagogicalProgress` (Mobile) ; le contrat de deep-link We
 9. Passer en « validée uniquement » ⇒ plus de début / fin aux familles.
 10. Désactiver la classe, produire un événement, réactiver ⇒ aucune notification tardive.
 11. Couper le Push d'un parent ⇒ notification interne seulement.
+
+## 8. Vérifications de la finalisation (base `develop` `8c244cf`)
+
+- Rebase de la PR 3 sur `develop` après fusion de #1232 : sans conflit ; les quatre correctifs P1 de
+  #1232 (sélection enfant, isolation des réponses, isolation de l'outbox, immutabilité du rejeu) sont
+  intacts (aucun fichier P1 modifié hors `ClassJournalPage.tsx`, où le contrôleur P1 et la garde
+  `scopeKey` sont conservés tels quels).
+- PostgreSQL réel : `pedagogicalProgressNotifications.pg.test.js` 14/14 (dont PR3-PG-13 chaîne complète
+  événement → outbox → notification → destination interne et Push pour les six événements, avec
+  déduplication au second passage, et PR3-PG-14 isolation inter-établissements de `studentId`).
+- Unitaires : `pedagogicalProgressNotifications.test.js` 9/9 ; non-régression C4 (37 fichiers
+  `communication*` / `notification*` / red tests) sans échec ; `communicationsNavigationContract.red`
+  lit désormais le discriminant dans le module de navigation (contrôle inchangé).
+- Web : suite complète 346 fichiers / 1998 tests ; Mobile : `tsc`, `test:push-notifications`,
+  `pedagogicalProgressNotificationNav` 7/7 et gardes (`verify:pedago-progression-screens`,
+  `verify:school-setup-lot4-red` — périmètre L4-09 non élargi, `verify:mobile-network-resilience`,
+  `verify:finance-web-mobile-convergence`, `test:parent-labels-safe-02`, `verify:student-card-qr`).
+- Aucun Push envoyé à de vrais utilisateurs : client Push enregistreur dans tous les tests.

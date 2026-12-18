@@ -67,6 +67,8 @@ const TARGET_RESOURCES = Object.freeze({
     { key: "programId", table: "pedago_programs" },
     { key: "schoolCourseId", table: "school_courses" },
     { key: "classId", table: "classes" },
+    // Enfant du destinataire (vue famille / élève) : même contrôle d'établissement.
+    { key: "studentId", table: "students" },
   ],
 });
 

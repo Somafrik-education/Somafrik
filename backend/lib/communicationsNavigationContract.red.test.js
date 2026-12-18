@@ -105,9 +105,13 @@ test("RED-N7-01 — tout évènement ouvrable affecte une cible de navigation no
  * à pedagoNotificationSpec() : la cible est lue dans ce module (une seule affectation pour les six).
  */
 const PEDAGO_MODULE = path.join(ROOT, "backend/lib/pedagogicalProgressNotifications.js");
+// Le discriminant est déclaré une seule fois, dans le module de navigation par destinataire.
+const PEDAGO_NAV_MODULE = path.join(ROOT, "backend/lib/pedagogicalProgressNotificationNav.js");
 function pedagoNavigationAssignments() {
   const source = fs.readFileSync(PEDAGO_MODULE, "utf8");
-  const navigationType = /const NAVIGATION_TYPE = "([^"]+)"/.exec(source)?.[1];
+  const navSource = fs.readFileSync(PEDAGO_NAV_MODULE, "utf8");
+  const imported = /NAVIGATION_TYPE[^;]*require\("\.\/pedagogicalProgressNotificationNav"\)/.test(source);
+  const navigationType = /const NAVIGATION_TYPE = "([^"]+)"/.exec(imported ? navSource : source)?.[1];
   const block = /navigationTarget: (\{[\s\S]*?\}),\n/.exec(source.slice(source.indexOf("async function pedagoNotificationSpec(")))?.[1] ?? null;
   const assigned = block && navigationType ? block.replace("type: NAVIGATION_TYPE", `type: "${navigationType}"`) : null;
   const types = [...source.matchAll(/: "(pedagogy\.(?:chapter|progress)\.[a-z_]+)"/g)].map((m) => m[1]);
