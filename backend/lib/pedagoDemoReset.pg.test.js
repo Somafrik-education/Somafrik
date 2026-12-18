@@ -550,6 +550,7 @@ test("PEDAGO-DEMO-RESET-01 rév.2 : demo:reset complet PostgreSQL 16 sous autori
   const bootEnv = {
     ...process.env,
     NODE_ENV: "test",
+    SOMAFRIK_SKIP_DEMO_SEED: "false",
     SOMAFRIK_DEMO_SEED_AUTHORIZED: "true",
     DATABASE_URL: url,
     SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_TARGET: databaseEndpoint(
