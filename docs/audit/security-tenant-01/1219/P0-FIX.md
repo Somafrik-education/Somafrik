@@ -199,8 +199,8 @@ public) → `subscription` → `planning` (`writeDemoCanonicalPlanning`) → `sh
 (`writeDemoShowcaseData`) → `hardening` (comptes du seed seulement) → `validation` (`verifyDataset`,
 lu dans la transaction) → `COMMIT`. Tout échec → `ROLLBACK` de l'ensemble. Les writers n'émettent
 ni `BEGIN` ni `COMMIT` (test statique). `seed-demo-public.js --fresh` (purge isolée sans durcissement)
-est désormais refusé (`DEMO_RESET_NOT_ATOMIC`) ; `seed-platform-bulk.js --fresh` (dataset bulk) reste
-une transaction unique purge + seed dans le canal reset. Un contrôle préalable en lecture seule
+est désormais refusé (`DEMO_RESET_NOT_ATOMIC`) ; `seed-platform-bulk.js --fresh` est refusé
+avant toute connexion d'écriture. La Démo publique se réinitialise uniquement par `demo:reset`. Un contrôle préalable en lecture seule
 (`verifyResetTarget`, `ROLLBACK`) précède la transaction (fail-fast). Les crochets d'échec
 (`hooks.afterStep`) ne sont accessibles qu'en processus (tests) ; `main()` n'en passe aucun et aucun
 crochet n'est piloté par l'environnement (test statique).

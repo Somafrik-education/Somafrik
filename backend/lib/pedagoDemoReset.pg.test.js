@@ -297,7 +297,7 @@ test("PEDAGO-DEMO-RESET-01 rév.2 : base non-démo / gardes process refusées", 
       encoding: "utf8",
     });
     assert.notEqual(run.status, 0);
-    assert.match(`${run.stdout}\n${run.stderr}`, /Reset Démo refusé/);
+    assert.match(`${run.stdout}\n${run.stderr}`, /Reset Démo refusé|seed-platform-bulk --fresh refusé|DEMO_RESET_NOT_ATOMIC/);
     assert.equal(
       (await pool.query("SELECT count(*)::int AS n FROM pedago_progress_events")).rows[0].n,
       hist.eventsBefore,
@@ -332,7 +332,7 @@ test("PEDAGO-DEMO-RESET-01 rév.2 : nom trompeur n'autorise pas le wipe", { skip
       encoding: "utf8",
     });
     assert.notEqual(run.status, 0);
-    assert.match(`${run.stdout}\n${run.stderr}`, /Reset Démo refusé|endpoint approuvé/);
+    assert.match(`${run.stdout}\n${run.stderr}`, /Reset Démo refusé|endpoint approuvé|seed-platform-bulk --fresh refusé|DEMO_RESET_NOT_ATOMIC/);
     assert.equal(
       (await pool.query("SELECT count(*)::int AS n FROM pedago_progress_events")).rows[0].n,
       hist.eventsBefore,

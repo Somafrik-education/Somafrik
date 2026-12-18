@@ -3,8 +3,7 @@
  *
  * Usage :
  *   node backend/scripts/seed-platform-bulk.js
- *   node backend/scripts/seed-platform-bulk.js --fresh
- *   node backend/scripts/seed-platform-bulk.js --fresh --bootstrap
+ *   --fresh est refusé : la Démo publique se réinitialise uniquement par demo:reset.
  *
  * Prérequis : PostgreSQL accessible (DATABASE_URL ou POSTGRES_*).
  */
@@ -138,7 +137,18 @@ async function wipeDatabase(pool, { client: externalClient = null, approval = nu
   await authorizePedagoHistoryTruncate(client, resolvedApproval);
   // #1219 : TRUNCATE … CASCADE vide aussi les marqueurs d'établissement et de compte ;
   // le marqueur de propriété de la base (demo_seed_database) n'est pas dans TABLES.
-  await client.query(`TRUNCATE TABLE ${TABLES.join(", ")} RESTART IDENTITY CASCADE`);
+  // Après provisionnement, le runtime n'a plus TRUNCATE sur la provenance : le rôle de reset
+  // l'a reçu, et le ticket de cette transaction a déjà été émis.
+  await client.query("SET LOCAL ROLE somafrik_pedago_demo_reset");
+  try {
+    // CONTINUE IDENTITY : RESTART IDENTITY exige d'être propriétaire des séquences,
+    // qui restent au runtime. Le rôle de reset tronque sans les réattribuer.
+    await client.query(`TRUNCATE TABLE ${TABLES.join(", ")} CONTINUE IDENTITY CASCADE`);
+  } catch (error) {
+    await client.query("RESET ROLE").catch(() => {});
+    throw error;
+  }
+  await client.query("RESET ROLE");
   const payload = buildEmptyBackOfficeState();
   await client.query(
     `INSERT INTO backoffice_state (state_key, state_payload, updated_at)
@@ -681,13 +691,11 @@ async function writePlatformSeed(
 async function main() {
   const fresh = process.argv.includes("--fresh");
   const bootstrapOnly = process.argv.includes("--bootstrap") && !process.argv.includes("--no-seed");
-  if (fresh && process.env.SOMAFRIK_PUBLIC_DEMO_SEED_ADAPTER === "1") {
-    // #1219 / LOT B : la purge du dataset public Démo n'existe que dans demo:reset, qui couvre
-    // purge, seed, abonnement, planning, showcase, durcissement et validation finale dans UNE
-    // transaction. Un --fresh isolé laisserait des identifiants non durcis : refus.
+  if (fresh) {
+    // #1222 rév. 6 : aucun --fresh bulk. La Démo publique se réinitialise uniquement par demo:reset.
+    // L'autorisation du reset public n'ouvre pas ce canal. Aucune connexion d'écriture.
     const error = new Error(
-      "SECURITY-TENANT-01/#1219 : seed-demo-public --fresh refusé. Utiliser « npm --prefix backend run demo:reset » " +
-        "(transaction unique). Aucune purge, aucune écriture.",
+      "SECURITY-TENANT-01/#1219 DEMO_RESET_NOT_ATOMIC : seed-platform-bulk --fresh refusé. La base Démo publique se réinitialise uniquement par « npm --prefix backend run demo:reset ». Aucune purge, aucune écriture.",
     );
     error.code = "DEMO_RESET_NOT_ATOMIC";
     throw error;

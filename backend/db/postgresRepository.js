@@ -13,6 +13,7 @@ const {
   DEMO_DATABASE_IDENTITY_MISMATCH,
   insertOrReuseDemoSchool,
   openDemoSeedScope,
+  recordSeedAccountProvenance,
   seedProvenanceScopeSql,
   upsertSeedUser,
 } = require("./demoSeedProvenance");
@@ -6040,22 +6041,21 @@ class PostgresRepository {
 
   /** Seed démo (#1219) : comptes Élève manquants, établissements démo uniquement. */
   async ensureStudentUsers() {
-    await this.query(
-      `WITH inserted AS (
-         INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status)
-         SELECT st.school_id, st.student_code, st.first_name, st.last_name, '', '',
-                NULL, $1, 'STUDENT', st.status
-         FROM students st
-         JOIN demo_seed_schools dss ON dss.school_id = st.school_id
-         LEFT JOIN users u ON u.school_id = st.school_id AND u.user_code = st.student_code
-         WHERE u.id IS NULL
-         ON CONFLICT (user_code) DO NOTHING
-         RETURNING id
-       )
-       INSERT INTO seed_account_provenance (user_id, source)
-       SELECT id, 'boot:ensureStudentUsers' FROM inserted`,
-      [hashSecret("1234")]
+    const inserted = await this.all(
+      `INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status)
+       SELECT st.school_id, st.student_code, st.first_name, st.last_name, '', '',
+              NULL, $1, 'STUDENT', st.status
+       FROM students st
+       JOIN demo_seed_schools dss ON dss.school_id = st.school_id
+       LEFT JOIN users u ON u.school_id = st.school_id AND u.user_code = st.student_code
+       WHERE u.id IS NULL
+       ON CONFLICT (user_code) DO NOTHING
+       RETURNING id`,
+      [hashSecret("1234")],
     );
+    for (const row of inserted) {
+      await recordSeedAccountProvenance(this, row.id, "boot:ensureStudentUsers");
+    }
   }
 
   /** Seed démo (#1219) : appelé uniquement dans runDemoSeedTransaction. */
