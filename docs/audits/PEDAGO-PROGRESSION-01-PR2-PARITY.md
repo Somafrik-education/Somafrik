@@ -49,7 +49,7 @@ Les dates s'affichent et se saisissent en JJ-MM-AAAA (`DateInput` Web, saisie JJ
 
 | Transition | Hors ligne | Mécanisme |
 |---|---|---|
-| Démarrer, avancer, terminer, soumettre | **oui** | outbox `pedagogical_progress`, `clientMutationId` = `Idempotency-Key`, rejeu idempotent, une intention par chapitre (la dernière déclaration remplace la précédente ; une action différente en attente est bloquée) |
+| Démarrer, avancer, terminer, soumettre | **oui** | outbox `pedagogical_progress`, `clientMutationId` = `Idempotency-Key`, rejeu idempotent, une intention par **acteur + établissement + chapitre** (§12). Avant toute tentative d'envoi, la dernière saisie remplace la précédente ; après une tentative au résultat incertain, l'intention est figée et rejouée à l'identique ; une action différente en attente est bloquée |
 | Rouvrir, valider, demander une correction | non (en ligne uniquement) | décision ou motif obligatoire |
 | Création, modification, réordonnancement, archivage de chapitre ; paramétrage | non (en ligne uniquement en V1) | — |
 
@@ -98,7 +98,8 @@ Dossier : `docs/audits/evidence/pedago-pr2/`.
 - les tests Web des pages : journal Parent / Élève / validée uniquement, validation et auto-validation,
   paramétrage verrouillé, déclaration +5 %, réordonnancement, lecture seule ;
 - le test de navigation Parent ;
-- les tests Mobile de parité, hors ligne et outbox.
+- les tests Mobile de parité, hors ligne et outbox ;
+- les tests de régression des correctifs CTO P1-01 à P1-04 (§12).
 
 ## 7. Table des matières : qui peut la renseigner entièrement
 
@@ -155,3 +156,19 @@ modifié par la PR. Aucun n'est appelé par la CI de `develop`.
 Les captures Mobile sont produites par Expo Web : ce sont des preuves visuelles des écrans React Native de
 production. Elles **ne remplacent pas** une recette sur appareil Android natif (clavier, retour système,
 mode hors ligne réel, notifications), qui reste à faire avant activation.
+
+## 12. Correctifs issus du contrôle CTO (P1-01 à P1-04)
+
+Les tests de régression ont été écrits avant la correction et exécutés sur `19581a7`.
+Preuves RED : `docs/audits/evidence/pedago-pr2/RED-P1-CTO.md`.
+
+| Point | Défaut constaté (RED) | Correction | Web | Mobile | Test |
+|---|---|---|---|---|---|
+| P1-01 Sélection de l'enfant | Le `studentId` de route l'emportait toujours sur le StudentSwitcher (sélection B → journal de A). | La route initialise seulement l'enfant suivi (`stepFamilyRoute` : `pending` → `done`). Elle passe à `done` dès que le sélecteur est aligné, que l'utilisateur choisit un autre enfant, ou que l'identifiant n'est pas rattaché. Le StudentSwitcher est ensuite seule source de vérité. Le détail matière n'accepte qu'un élève rattaché (`linkedFamilyStudentId`). | sans objet : le sélecteur et l'URL sont une seule source (`chooseStudent` réécrit `studentId`) | `usePedagoFamilyTarget` | `pedagogicalProgressFamily.selection.test.ts` : 3 enfants, notification A puis B puis C, journal HTTP, élève X non rattaché jamais demandé |
+| P1-02 Réponses asynchrones | Une page tardive de A s'ajoutait au journal de B. Une erreur tardive de A s'affichait sur B. | `createFamilyJournalController` est partagé, identique Web / Mobile. Chaque sélection (session + élève) ouvre une génération, et toute réponse d'une génération dépassée est ignorée. Données, curseur et erreur sont réinitialisés. La pagination capture l'élève et le curseur. Le détail utilise `createFamilyOverviewLoader` : vue effacée au changement de cible, à la révocation (erreur) et à la perte de focus. | `ClassJournalPage` | `ClassJournalScreen`, `CourseProgressDetailScreen` | Web `ClassJournalPage.isolation.test.tsx` (réponses différées et dans le désordre) ; Mobile `pedagogicalProgressFamily.selection.test.ts` |
+| P1-03 Isolation de l'outbox | L'intention `pedago:<chapitre>` était commune à tous les comptes. B voyait la saisie de A, la remplaçait et réutilisait sa clé. | L'intention vaut `pedago:<ÉTABLISSEMENT>:<acteur>:<chapitre>`. `findActiveOutboxIntention` et `resolveOutboxIntentionKey` acceptent un périmètre facultatif. `enqueueOutbox` reçoit `scopeIntentionToSession` (opt-in) et `pendingPedagoIntention` filtre sur le compte courant. Sans ces options, le comportement des autres domaines (présences, messages, notes) est inchangé. | sans objet (pas d'outbox Web) | `pedagogicalProgressOffline.ts`, `outbox.ts` | `pedagogicalProgressOffline.isolation.test.ts` : deux enseignants sur le même chapitre et le même appareil, établissement distinct, synchronisation sous B, présences inchangées |
+| P1-04 Immutabilité du rejeu | Après un envoi au résultat incertain (40 %), la saisie de 45 % remplaçait le corps sous la même clé. Le serveur répondait 409 `PEDAGO_MUTATION_REPLAY_MISMATCH`. | `sendAttempted` est marqué avant l'envoi immédiat, et `processOutbox` incrémente `attemptCount`. Avec `freezeAfterAttempt`, un corps différent est refusé. La nouvelle saisie déclenche le rejeu de l'intention originale (chemin, corps et clé d'origine, empreinte SHA-256 identique). Elle renvoie `original_replayed` / `original_pending` avec `requiresReload`, et l'écran recharge l'état canonique. Une nouvelle déclaration repart d'une `expectedRowVersion` fraîche avec une nouvelle clé. | sans objet | `ChapterProgressScreen` | 40 % avec réponse perdue, puis tentative à 45 % jamais envoyée, rejeu identique (même empreinte SHA-256), puis rechargement et 45 % avec une nouvelle clé ; cas hors ligne via `processOutbox` |
+
+Verrou d'activation `SOMAFRIK_PEDAGO_PROGRESS_ACTIVATION` inchangé (fermé).
+L'exception L4-09 n'est pas élargie : aucune nouvelle ancre, aucun nouveau fichier garde.
+

@@ -92,13 +92,13 @@ export default function ChapterProgressScreen() {
   useEffect(
     () =>
       subscribeOutbox((entries) => {
-        const next = pendingPedagoIntention(entries, chapterId);
+        const next = pendingPedagoIntention(entries, chapterId, outbox);
         setPending((current) => {
           if (current && !next) void load();
           return next;
         });
       }),
-    [chapterId, load],
+    [chapterId, load, outbox],
   );
 
   const writable = Boolean(program?.moduleActive && program.program);
@@ -149,6 +149,21 @@ export default function ChapterProgressScreen() {
         setFeedback({ tone: "info", text: QUEUED_COPY });
       } else if (outcome.outcome === "blocked_pending") {
         setFeedback({ tone: "err", text: `Une action « ${ACTION_LABELS[outcome.pendingAction]} » attend encore la synchronisation pour ce chapitre.` });
+      } else if (outcome.outcome === "original_replayed" || outcome.outcome === "original_pending") {
+        // P1-04 : la saisie précédente (déjà tentée) a été rejouée telle quelle ; la nouvelle n'est
+        // ni enregistrée ni envoyée. Rechargement de l'état canonique avant toute nouvelle déclaration.
+        const previous = `${ACTION_LABELS[outcome.action]}${outcome.percent != null ? ` (${outcome.percent} %)` : ""}`;
+        setFeedback({
+          tone: "info",
+          text:
+            outcome.outcome === "original_pending"
+              ? `La saisie précédente « ${previous} » attend sa synchronisation et sera envoyée telle quelle. Votre nouvelle saisie n'a pas été enregistrée : recommencez après synchronisation.`
+              : `La saisie précédente « ${previous} » a été renvoyée telle quelle. Votre nouvelle saisie n'a pas été enregistrée : vérifiez l'état rechargé puis recommencez.`,
+        });
+        await load();
+      } else if (outcome.outcome === "blocked_sending" && outcome.reason === "frozen") {
+        setFeedback({ tone: "err", text: "La saisie précédente doit d'abord être synchronisée. Rechargez le chapitre." });
+        await load();
       } else if (outcome.outcome === "blocked_sending") {
         setFeedback({ tone: "err", text: "Envoi déjà en cours pour ce chapitre. Patientez." });
       } else {

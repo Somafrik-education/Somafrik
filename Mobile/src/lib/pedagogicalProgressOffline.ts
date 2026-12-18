@@ -10,6 +10,7 @@
  */
 import {
   findActiveOutboxIntention,
+  outboxEntryAttempted,
   resolveOutboxIntentionKey,
   submitProtectedMutation,
   type OutboxEntry,
@@ -39,8 +40,23 @@ export function isOfflineEligibleAction(action: TransitionAction): action is Off
   return (OFFLINE_ELIGIBLE_ACTIONS as readonly string[]).includes(action);
 }
 
-export function pedagoIntentionId(chapterId: string): string {
-  return `pedago:${String(chapterId).toLowerCase()}`;
+export type PedagoOutboxScope = { userId: string; schoolScope: string };
+
+/**
+ * Intention = acteur + établissement + chapitre (P1-03) : deux comptes sur le même appareil
+ * ne partagent jamais une intention, un pourcentage ni une clé d'idempotence.
+ */
+export function pedagoIntentionId(chapterId: string, session: PedagoOutboxScope): string {
+  const school = String(session?.schoolScope ?? "").trim().toUpperCase();
+  const user = String(session?.userId ?? "").trim().toLowerCase();
+  return `pedago:${school}:${user}:${String(chapterId).toLowerCase()}`;
+}
+
+function sameScope(entry: Pick<OutboxEntry, "userId" | "schoolScope">, session: PedagoOutboxScope) {
+  return (
+    String(entry.userId ?? "").trim().toLowerCase() === String(session?.userId ?? "").trim().toLowerCase() &&
+    String(entry.schoolScope ?? "").trim().toUpperCase() === String(session?.schoolScope ?? "").trim().toUpperCase()
+  );
 }
 
 export function pedagoTransitionPath(chapterId: string, action: OfflineEligibleAction): string {
@@ -77,12 +93,31 @@ export function parsePedagoOutboxEntry(entry: Pick<OutboxEntry, "domain" | "meth
 
 export type PedagoTransitionOutcome =
   | ProtectedMutationOutcome<unknown>
-  | { outcome: "blocked_pending"; pendingAction: OfflineEligibleAction };
+  | { outcome: "blocked_pending"; pendingAction: OfflineEligibleAction }
+  /**
+   * P1-04 : une intention déjà tentée (résultat incertain) a été rejouée à l'identique au lieu de
+   * la nouvelle saisie, qui n'a été ni enregistrée ni envoyée. L'état canonique doit être rechargé
+   * avant toute nouvelle déclaration (nouvelle `expectedRowVersion`, nouvelle clé).
+   */
+  | {
+      outcome: "original_replayed";
+      replay: "confirmed" | "queued" | "in_flight" | "failed";
+      action: OfflineEligibleAction;
+      percent: number | null;
+      requiresReload: true;
+      error?: unknown;
+    }
+  /** P1-04 hors ligne : l'intention tentée attend son rejeu ; la nouvelle saisie n'a rien modifié. */
+  | { outcome: "original_pending"; action: OfflineEligibleAction; percent: number | null; requiresReload: true };
 
 /**
  * Soumet une transition éligible : envoi immédiat si possible, sinon mise en file persistée.
- * Une seconde saisie hors ligne sur le même chapitre remplace la précédente si c'est la même
- * action (même clé) ; une action différente est refusée tant que la première n'est pas envoyée.
+ * - Intention liée à l'acteur, à l'établissement et au chapitre (P1-03).
+ * - Avant toute tentative d'envoi, une seconde saisie de la même action remplace la précédente
+ *   (même clé) ; une action différente est refusée tant que la première n'est pas envoyée.
+ * - Après une tentative d'envoi au résultat incertain, l'intention est figée (corps + clé) : elle
+ *   est rejouée telle quelle — même empreinte SHA-256 côté serveur (#1228) — et la nouvelle
+ *   saisie est écartée jusqu'au rechargement de l'état canonique (P1-04).
  */
 export async function submitPedagoTransition(input: {
   chapterId: string;
@@ -93,13 +128,17 @@ export async function submitPedagoTransition(input: {
   send: (chapterId: string, action: OfflineEligibleAction, body: TransitionBody & { clientMutationId: string }) => Promise<unknown>;
   knownOffline?: boolean;
 }): Promise<PedagoTransitionOutcome> {
-  const intentionId = pedagoIntentionId(input.chapterId);
-  const pending = await findActiveOutboxIntention(intentionId);
+  const scope = { userId: input.session.userId, schoolScope: input.session.schoolScope };
+  const intentionId = pedagoIntentionId(input.chapterId, scope);
+  const pending = await findActiveOutboxIntention(intentionId, scope);
   const pendingParsed = pending ? parsePedagoOutboxEntry(pending) : null;
+  if (pending && pendingParsed && outboxEntryAttempted(pending)) {
+    return replayFrozenIntention(pending, pendingParsed, input);
+  }
   if (pendingParsed && pendingParsed.action !== input.action) {
     return { outcome: "blocked_pending", pendingAction: pendingParsed.action };
   }
-  const key = await resolveOutboxIntentionKey(intentionId);
+  const key = await resolveOutboxIntentionKey(intentionId, scope);
   const body = { ...serverBodyOf(input.body), clientMutationId: key } as TransitionBody & { clientMutationId: string };
   const payload: PedagoOfflinePayload = { ...body, display: input.display };
   return submitProtectedMutation({
@@ -110,12 +149,58 @@ export async function submitPedagoTransition(input: {
     idempotencyKey: key,
     intentionId,
     replacePendingPayload: true,
-    userId: input.session.userId,
-    schoolScope: input.session.schoolScope,
+    scopeIntentionToSession: true,
+    freezeAfterAttempt: true,
+    userId: scope.userId,
+    schoolScope: scope.schoolScope,
     persistOutbox: true,
     knownOffline: input.knownOffline,
     request: () => input.send(input.chapterId, input.action, body),
   });
+}
+
+/** Rejoue l'intention figée telle qu'enregistrée (chemin, corps et clé d'origine). */
+async function replayFrozenIntention(
+  entry: OutboxEntry,
+  parsed: ParsedPedagoEntry,
+  input: {
+    session: PedagoOutboxScope;
+    send: (chapterId: string, action: OfflineEligibleAction, body: TransitionBody & { clientMutationId: string }) => Promise<unknown>;
+    knownOffline?: boolean;
+  },
+): Promise<PedagoTransitionOutcome> {
+  const percent = typeof parsed.body.percent === "number" ? parsed.body.percent : null;
+  const originalBody = parsed.body as TransitionBody & { clientMutationId: string };
+  const result = await submitProtectedMutation({
+    domain: PEDAGO_OUTBOX_DOMAIN,
+    method: "POST",
+    path: entry.path,
+    payload: entry.payload,
+    idempotencyKey: entry.idempotencyKey,
+    intentionId: entry.intentionId,
+    replacePendingPayload: false,
+    scopeIntentionToSession: true,
+    freezeAfterAttempt: true,
+    userId: input.session.userId,
+    schoolScope: input.session.schoolScope,
+    persistOutbox: true,
+    knownOffline: input.knownOffline,
+    request: () => input.send(parsed.chapterId, parsed.action, originalBody),
+  });
+  const base = { action: parsed.action, percent, requiresReload: true as const };
+  switch (result.outcome) {
+    case "confirmed":
+      return { outcome: "original_replayed", replay: "confirmed", ...base };
+    case "queued":
+      return result.queuedReason === "offline_skip"
+        ? { outcome: "original_pending", ...base }
+        : { outcome: "original_replayed", replay: "queued", ...base, error: result.error };
+    case "in_flight":
+    case "blocked_sending":
+      return { outcome: "original_replayed", replay: "in_flight", ...base };
+    default:
+      return { outcome: "original_replayed", replay: "failed", ...base, error: "error" in result ? result.error : null };
+  }
 }
 
 export type PedagoSyncRow = {
@@ -181,11 +266,18 @@ export function describePedagoSyncRows(entries: OutboxEntry[], session: { userId
   return rows;
 }
 
-/** Intention encore à envoyer pour un chapitre (affichage « en attente » dans la fiche). */
-export function pendingPedagoIntention(entries: OutboxEntry[], chapterId: string): ParsedPedagoEntry | null {
-  const intentionId = pedagoIntentionId(chapterId);
+/** Intention encore à envoyer pour un chapitre, du compte courant uniquement (P1-03). */
+export function pendingPedagoIntention(
+  entries: OutboxEntry[],
+  chapterId: string,
+  session: PedagoOutboxScope,
+): ParsedPedagoEntry | null {
+  const intentionId = pedagoIntentionId(chapterId, session);
   const entry = entries.find(
-    (row) => row.intentionId === intentionId && (row.status === "pending" || row.status === "sending"),
+    (row) =>
+      row.intentionId === intentionId &&
+      sameScope(row, session) &&
+      (row.status === "pending" || row.status === "sending"),
   );
   return entry ? parsePedagoOutboxEntry(entry) : null;
 }

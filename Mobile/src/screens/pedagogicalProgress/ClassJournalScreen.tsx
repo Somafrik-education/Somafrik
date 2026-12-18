@@ -1,17 +1,23 @@
 /**
  * PEDAGO-PROGRESSION-01 / PR 2 — journal de classe Parent / Élève (parité Web ClassJournalPage).
- * StudentSwitcher pour un parent à plusieurs enfants ; `studentId` de route (notification) appliqué
- * uniquement s'il désigne un enfant lié. Lecture seule ; mode « validée uniquement » respecté.
+ * StudentSwitcher pour un parent à plusieurs enfants ; `studentId` de route (notification) :
+ * initialisation seule, et uniquement s'il désigne un enfant lié (P1-01). Réponses tardives d'un
+ * autre enfant ou d'une autre session ignorées (P1-02). Lecture seule ; « validée uniquement » respecté.
  */
 import { useCallback, useState } from "react";
 import { ActivityIndicator, ScrollView, Text, TouchableOpacity, View } from "react-native";
 import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
-import { useAuth } from "../../context/AuthContext";
 import StudentSwitcher from "../../components/StudentSwitcher";
-import { familyChapterGroup, formatDay, journalSentence, pedagoErrorMessage } from "../../lib/pedagogicalProgress";
-import { resolvePedagoFamilyStudent } from "../../lib/pedagogicalProgressFamily";
-import type { FamilyEvent, StudentOverview } from "../../lib/pedagogicalProgressTypes";
-import { useParentStudentRouteSelection } from "../../lib/useParentStudentRouteSelection";
+import {
+  createFamilyJournalController,
+  emptyFamilyJournal,
+  familyChapterGroup,
+  formatDay,
+  journalSentence,
+  pedagoErrorMessage,
+} from "../../lib/pedagogicalProgress";
+import { usePedagoFamilyTarget } from "../../lib/usePedagoFamilyTarget";
+import { pedagoOutboxSession, usePedagoSession } from "../../lib/usePedagoSession";
 import { useStackScreenBottomPadding } from "../../lib/screenLayout";
 import { pedagogicalProgressApi } from "../../services/pedagogicalProgressApi";
 import { Btn, Card, CoverageBars, CoverageDisclaimer, Notice, Pill, SectionTitle, pedagoStyles } from "../../components/pedagogicalProgress/PedagoUi";
@@ -19,50 +25,25 @@ import { Btn, Card, CoverageBars, CoverageDisclaimer, Notice, Pill, SectionTitle
 export default function ClassJournalScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { session, selectedStudentId } = useAuth();
-  useParentStudentRouteSelection(route.params?.studentId);
+  const { session } = usePedagoSession();
+  const target = usePedagoFamilyTarget(route.params?.studentId);
   const bottomPadding = useStackScreenBottomPadding();
-  const target = resolvePedagoFamilyStudent(session as any, selectedStudentId, route.params?.studentId);
   const studentId = target?.studentId ?? "";
-  const [overview, setOverview] = useState<StudentOverview | null>(null);
-  const [events, setEvents] = useState<FamilyEvent[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const scope = pedagoOutboxSession(session);
+  const sessionKey = `${scope.userId}|${scope.schoolScope}`;
+  const [journal, setJournal] = useState(emptyFamilyJournal);
+  const [controller] = useState(() => createFamilyJournalController(pedagogicalProgressApi, setJournal));
 
   useFocusEffect(
     useCallback(() => {
-      if (!studentId) return undefined;
-      let alive = true;
-      setOverview(null);
-      setError(null);
-      Promise.all([pedagogicalProgressApi.getStudentOverview(studentId), pedagogicalProgressApi.getStudentJournal(studentId)])
-        .then(([nextOverview, journal]) => {
-          if (!alive) return;
-          setOverview(nextOverview);
-          setEvents(journal.events);
-          setCursor(journal.nextCursor);
-        })
-        .catch((cause) => alive && setError(pedagoErrorMessage(cause)));
-      return () => {
-        alive = false;
-      };
-    }, [studentId]),
+      void controller.select(sessionKey, studentId);
+      return () => controller.dispose();
+    }, [controller, sessionKey, studentId]),
   );
 
-  const more = async () => {
-    if (!cursor || !studentId) return;
-    setLoadingMore(true);
-    try {
-      const page = await pedagogicalProgressApi.getStudentJournal(studentId, { cursor });
-      setEvents((current) => [...current, ...page.events]);
-      setCursor(page.nextCursor);
-    } catch (cause) {
-      setError(pedagoErrorMessage(cause));
-    } finally {
-      setLoadingMore(false);
-    }
-  };
+  const { overview, events, cursor, loadingMore } = journal;
+  const error = journal.error ? pedagoErrorMessage(journal.error) : null;
+  const more = () => controller.more();
 
   return (
     <ScrollView contentContainerStyle={[pedagoStyles.screen, { paddingBottom: bottomPadding }]} testID="pedago-class-journal">

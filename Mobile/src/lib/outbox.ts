@@ -13,6 +13,8 @@ export type OutboxDomain = (typeof OUTBOX_ALLOWED_DOMAINS)[number];
 export const OUTBOX_PERSIST_FAILED = "OUTBOX_PERSIST_FAILED";
 export const OUTBOX_READ_FAILED = "OUTBOX_READ_FAILED";
 export const OUTBOX_INTENTION_SENDING = "OUTBOX_INTENTION_SENDING";
+/** Intention dont un envoi a déjà été tenté (résultat incertain) : corps et clé figés. */
+export const OUTBOX_INTENTION_FROZEN = "OUTBOX_INTENTION_FROZEN";
 
 export type OutboxStatus =
   | "pending"
@@ -40,6 +42,11 @@ export type OutboxEntry = {
   lastErrorCode?: string | null;
   userId: string;
   schoolScope: string;
+  /**
+   * Un envoi a été tenté (immédiat ou rejeu) sans confirmation : le serveur a peut-être enregistré
+   * la mutation. Renseigné uniquement pour les domaines qui l'activent (`freezeAfterAttempt`).
+   */
+  sendAttempted?: boolean;
 };
 
 export type OutboxSession = {
@@ -100,6 +107,35 @@ export function isOutboxReadFailure(error: unknown) {
 
 export function isOutboxSendingLock(error: unknown) {
   return hasErrorCode(error, OUTBOX_INTENTION_SENDING);
+}
+
+export function isOutboxIntentionFrozen(error: unknown) {
+  return hasErrorCode(error, OUTBOX_INTENTION_FROZEN);
+}
+
+function frozenIntentionError() {
+  return codedError(
+    OUTBOX_INTENTION_FROZEN,
+    undefined,
+    "Un envoi de cette saisie a déjà été tenté. Elle sera rejouée à l'identique ; rechargez l'état avant une nouvelle déclaration.",
+  );
+}
+
+/** Un envoi a été tenté : le corps et la clé de l'intention ne doivent plus changer. */
+export function outboxEntryAttempted(entry: Pick<OutboxEntry, "attemptCount" | "sendAttempted">): boolean {
+  return entry.sendAttempted === true || Number(entry.attemptCount ?? 0) > 0;
+}
+
+function normalizedScope(scope?: OutboxSession | null): OutboxSession | null {
+  if (!scope) return null;
+  return {
+    userId: String(scope.userId ?? "").trim(),
+    schoolScope: String(scope.schoolScope ?? "").trim().toUpperCase(),
+  };
+}
+
+function inScope(entry: OutboxEntry, scope: OutboxSession | null) {
+  return !scope || (entry.userId === scope.userId && entry.schoolScope === scope.schoolScope);
 }
 
 const memoryStorage: OutboxStorage = {
@@ -228,33 +264,49 @@ export async function countPendingOutbox(session?: OutboxSession): Promise<numbe
   return countPendingIn(await loadEntries(), session);
 }
 
-function findReusableEntry(entries: OutboxEntry[], input: { idempotencyKey: string; intentionId?: string }) {
+/**
+ * Entrée réutilisable pour une saisie. Sans `scope` : comportement historique (tous comptes).
+ * Avec `scope` : seules les entrées du même acteur et du même établissement sont réutilisées
+ * (par intention comme par clé) — aucune intention ni clé n'est partagée entre deux comptes.
+ */
+function findReusableEntry(
+  entries: OutboxEntry[],
+  input: { idempotencyKey: string; intentionId?: string },
+  scope: OutboxSession | null = null,
+) {
   const intentionId = String(input.intentionId ?? "").trim();
   if (intentionId) {
     const byIntention = entries.find(
       (entry) =>
         entry.intentionId === intentionId &&
-        (entry.status === "pending" || entry.status === "sending"),
+        (entry.status === "pending" || entry.status === "sending") &&
+        inScope(entry, scope),
     );
     if (byIntention) return byIntention;
   }
-  return entries.find((entry) => entry.idempotencyKey === input.idempotencyKey);
+  return entries.find((entry) => entry.idempotencyKey === input.idempotencyKey && inScope(entry, scope));
 }
 
-export async function resolveOutboxIntentionKey(intentionId: string): Promise<string> {
+export async function resolveOutboxIntentionKey(intentionId: string, scope?: OutboxSession | null): Promise<string> {
   const id = String(intentionId ?? "").trim();
   if (!id) return createIdempotencyKey();
-  const existing = await findActiveOutboxIntention(id);
+  const existing = await findActiveOutboxIntention(id, scope);
   return existing?.idempotencyKey ?? createIdempotencyKey();
 }
 
-export async function findActiveOutboxIntention(intentionId: string): Promise<OutboxEntry | undefined> {
+export async function findActiveOutboxIntention(
+  intentionId: string,
+  scope?: OutboxSession | null,
+): Promise<OutboxEntry | undefined> {
   const id = String(intentionId ?? "").trim();
   if (!id) return undefined;
+  const wanted = normalizedScope(scope);
   const entries = await loadEntries();
   return entries.find(
     (entry) =>
-      entry.intentionId === id && (entry.status === "pending" || entry.status === "sending"),
+      entry.intentionId === id &&
+      (entry.status === "pending" || entry.status === "sending") &&
+      inScope(entry, wanted),
   );
 }
 
@@ -268,6 +320,10 @@ export async function enqueueOutbox(input: {
   userId: string;
   schoolScope: string;
   replacePendingPayload?: boolean;
+  /** Réutilisation limitée au même acteur et au même établissement (opt-in, domaine pédagogique). */
+  scopeIntentionToSession?: boolean;
+  /** Après une tentative d'envoi, le corps n'est plus remplaçable (opt-in, domaine pédagogique). */
+  freezeAfterAttempt?: boolean;
 }): Promise<OutboxEntry> {
   if (!isOutboxDomain(input.domain)) {
     throw new Error("OUTBOX_DOMAIN_FORBIDDEN");
@@ -275,11 +331,16 @@ export async function enqueueOutbox(input: {
   const payload = freezePayload(input.payload);
   assertNoSecrets(payload);
   const entries = await loadEntries();
-  const existing = findReusableEntry(entries, input);
+  const scope = input.scopeIntentionToSession ? normalizedScope(input) : null;
+  const existing = findReusableEntry(entries, input, scope);
   if (existing) {
     if (existing.status === "sending") {
       if (payloadsEquivalent(existing.payload, payload)) return existing;
       throw sendingLockError();
+    }
+    if (input.freezeAfterAttempt && outboxEntryAttempted(existing) && existing.status !== "sent") {
+      if (payloadsEquivalent(existing.payload, payload)) return existing;
+      throw frozenIntentionError();
     }
     if (
       input.replacePendingPayload &&
@@ -382,7 +443,11 @@ export type ProtectedMutationOutcome<T> =
       queuedReason: "offline_skip" | "retryable" | "unknown";
     }
   | { outcome: "in_flight"; entry: OutboxEntry; error?: unknown }
-  | { outcome: "blocked_sending"; error: unknown }
+  /**
+   * `reason: "frozen"` (domaines avec `freezeAfterAttempt` uniquement) : intention déjà tentée au
+   * résultat incertain ; la nouvelle saisie n'a rien modifié ni envoyé.
+   */
+  | { outcome: "blocked_sending"; error: unknown; reason?: "sending" | "frozen" }
   | { outcome: "failed"; error: unknown; persistFailed?: boolean; failureKind?: MutationFailureKind };
 
 function failureCodeOf(error: unknown): string | null {
@@ -448,6 +513,8 @@ export async function submitProtectedMutation<T>(input: {
   idempotencyKey: string;
   intentionId?: string;
   replacePendingPayload?: boolean;
+  scopeIntentionToSession?: boolean;
+  freezeAfterAttempt?: boolean;
   userId: string;
   schoolScope: string;
   request: () => Promise<T>;
@@ -477,9 +544,21 @@ export async function submitProtectedMutation<T>(input: {
         userId: input.userId,
         schoolScope: input.schoolScope,
         replacePendingPayload: input.replacePendingPayload,
+        scopeIntentionToSession: input.scopeIntentionToSession,
+        freezeAfterAttempt: input.freezeAfterAttempt,
       });
       queued = true;
     } catch (error) {
+      if (isOutboxIntentionFrozen(error)) {
+        auditProtectedMutation({
+          ...auditBase,
+          outcome: "blocked_frozen",
+          error,
+          outbox: false,
+          retry: false,
+        });
+        return { outcome: "blocked_sending", error, reason: "frozen" };
+      }
       if (isOutboxSendingLock(error)) {
         auditProtectedMutation({
           ...auditBase,
@@ -538,6 +617,11 @@ export async function submitProtectedMutation<T>(input: {
       persistFailed: true,
       failureKind: "non_retryable",
     };
+  }
+
+  if (queued && input.freezeAfterAttempt && enqueued && !enqueued.sendAttempted) {
+    // Marqué AVANT l'envoi : si la réponse se perd, l'intention est figée (corps + clé).
+    await patchOutbox(enqueued.idempotencyKey, { sendAttempted: true });
   }
 
   try {

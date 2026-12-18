@@ -13,6 +13,7 @@ import type {
   PendingValidation,
   ProgressSummary,
   StaffEvent,
+  StudentOverview,
   TeachingStatus,
   ValidationStatus,
   WeightingMethod,
@@ -282,4 +283,91 @@ export function familyChapterGroup(chapter: Pick<FamilyChapter, "teachingStatus"
   if (chapter.teachingStatus === "completed" || Number(chapter.validatedPercent ?? 0) >= 100) return "done";
   if (chapter.teachingStatus === "in_progress" || Number(chapter.validatedPercent ?? 0) > 0) return "in_progress";
   return "upcoming";
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Journal de classe famille (P1-02) : isolation des réponses asynchrones.
+ * Chaque sélection (session + élève) ouvre une génération ; toute réponse — chargement initial ou
+ * pagination, succès ou erreur — d'une génération dépassée est ignorée. Données, curseur et erreur
+ * sont réinitialisés à chaque changement d'élève : aucune page tardive n'alimente un autre enfant.
+ * ---------------------------------------------------------------------------------------------- */
+
+export type FamilyJournalState = {
+  scopeKey: string;
+  studentId: string;
+  overview: StudentOverview | null;
+  events: FamilyEvent[];
+  cursor: string | null;
+  error: unknown;
+  loading: boolean;
+  loadingMore: boolean;
+};
+
+export type FamilyJournalApi = {
+  getStudentOverview: (studentId: string) => Promise<StudentOverview>;
+  getStudentJournal: (studentId: string, params?: { cursor?: string }) => Promise<{ events: FamilyEvent[]; nextCursor: string | null }>;
+};
+
+/** Périmètre d'une vue : compte connecté + établissement + élève. */
+export function familyJournalScopeKey(sessionKey: string, studentId: string): string {
+  return `${String(sessionKey ?? "").trim()}::${String(studentId ?? "").trim().toLowerCase()}`;
+}
+
+export function emptyFamilyJournal(scopeKey = "", studentId = ""): FamilyJournalState {
+  return { scopeKey, studentId, overview: null, events: [], cursor: null, error: null, loading: false, loadingMore: false };
+}
+
+export function createFamilyJournalController(api: FamilyJournalApi, onChange: (state: FamilyJournalState) => void) {
+  let generation = 0;
+  let state = emptyFamilyJournal();
+  const emit = (next: FamilyJournalState) => {
+    state = next;
+    onChange(state);
+  };
+  const current = (gen: number, scopeKey: string) => gen === generation && state.scopeKey === scopeKey;
+
+  /** Sélectionne (ou recharge) un élève : réinitialise tout, puis charge vue + première page. */
+  function select(sessionKey: string, studentId: string): Promise<void> {
+    generation += 1;
+    const gen = generation;
+    const id = String(studentId ?? "").trim();
+    const scopeKey = familyJournalScopeKey(sessionKey, id);
+    emit({ ...emptyFamilyJournal(scopeKey, id), loading: Boolean(id) });
+    if (!id) return Promise.resolve();
+    return Promise.all([api.getStudentOverview(id), api.getStudentJournal(id)]).then(
+      ([overview, journal]) => {
+        if (!current(gen, scopeKey)) return;
+        emit({ ...state, overview, events: journal.events, cursor: journal.nextCursor ?? null, loading: false });
+      },
+      (error: unknown) => {
+        if (!current(gen, scopeKey)) return;
+        emit({ ...state, overview: null, events: [], cursor: null, error, loading: false });
+      },
+    );
+  }
+
+  /** Page suivante de l'élève affiché ; ignorée si l'élève, la session ou le curseur ont changé. */
+  function more(): Promise<void> {
+    const { scopeKey, studentId, cursor } = state;
+    if (!cursor || !studentId || state.loadingMore) return Promise.resolve();
+    const gen = generation;
+    emit({ ...state, loadingMore: true });
+    return api.getStudentJournal(studentId, { cursor }).then(
+      (page) => {
+        if (!current(gen, scopeKey) || state.cursor !== cursor) return;
+        emit({ ...state, events: [...state.events, ...page.events], cursor: page.nextCursor ?? null, loadingMore: false });
+      },
+      (error: unknown) => {
+        if (!current(gen, scopeKey)) return;
+        emit({ ...state, error, loadingMore: false });
+      },
+    );
+  }
+
+  /** Invalide toute réponse en vol (démontage, perte de focus, déconnexion). */
+  function dispose() {
+    generation += 1;
+  }
+
+  return { select, more, dispose, getState: () => state };
 }

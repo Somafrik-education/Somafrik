@@ -1,12 +1,16 @@
 /**
  * PEDAGO-PROGRESSION-01 / PR 2 — détail d'une matière côté famille : chapitres terminés / en cours /
  * à venir (parité Web FamilyCourseCard). Lecture seule.
+ * P1-02 : seul un élève rattaché à la session est demandé ; changement de cible, révocation ou perte
+ * de focus effacent la vue précédente et invalident les réponses en vol.
  */
 import { useCallback, useState } from "react";
 import { ActivityIndicator, ScrollView, Text, View } from "react-native";
 import { useFocusEffect, useRoute } from "@react-navigation/native";
 import { DECLARED_LABEL, FAMILY_VALIDATION_LABELS, familyChapterGroup, formatPercent, pedagoErrorMessage } from "../../lib/pedagogicalProgress";
+import { createFamilyOverviewLoader, linkedFamilyStudentId, type FamilyOverviewState } from "../../lib/pedagogicalProgressFamily";
 import type { FamilyCourse, StudentOverview } from "../../lib/pedagogicalProgressTypes";
+import { pedagoOutboxSession, usePedagoSession } from "../../lib/usePedagoSession";
 import { useStackScreenBottomPadding } from "../../lib/screenLayout";
 import { pedagogicalProgressApi } from "../../services/pedagogicalProgressApi";
 import { Card, CoverageBars, CoverageDisclaimer, Notice, SectionTitle, pedagoStyles } from "../../components/pedagogicalProgress/PedagoUi";
@@ -19,25 +23,25 @@ const GROUPS = [
 
 export default function CourseProgressDetailScreen() {
   const route = useRoute<any>();
-  const studentId = String(route.params?.studentId ?? "");
+  const { session } = usePedagoSession();
+  const studentId = linkedFamilyStudentId(session as never, String(route.params?.studentId ?? ""));
+  const scope = pedagoOutboxSession(session);
+  const sessionKey = `${scope.userId}|${scope.schoolScope}`;
   const schoolCourseId = String(route.params?.schoolCourseId ?? "");
   const focusChapterId: string | undefined = route.params?.chapterId;
   const bottomPadding = useStackScreenBottomPadding();
-  const [overview, setOverview] = useState<StudentOverview | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState<FamilyOverviewState<StudentOverview>>({ scopeKey: "", overview: null, error: null, loading: false });
+  const [loader] = useState(() => createFamilyOverviewLoader<StudentOverview>((id) => pedagogicalProgressApi.getStudentOverview(id), setView));
 
   useFocusEffect(
     useCallback(() => {
-      let alive = true;
-      pedagogicalProgressApi
-        .getStudentOverview(studentId)
-        .then((next) => alive && setOverview(next))
-        .catch((cause) => alive && setError(pedagoErrorMessage(cause)));
-      return () => {
-        alive = false;
-      };
-    }, [studentId]),
+      void loader.load(sessionKey, studentId);
+      return () => loader.dispose();
+    }, [loader, sessionKey, studentId]),
   );
+
+  const overview = view.overview;
+  const error = !studentId ? "Cet élève n'est pas rattaché à votre compte." : view.error ? pedagoErrorMessage(view.error) : null;
 
   const course: FamilyCourse | undefined = overview?.courses.find((row) => row.schoolCourseId === schoolCourseId);
   const validatedOnly = Boolean(overview?.validatedOnly);

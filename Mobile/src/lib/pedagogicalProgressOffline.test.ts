@@ -85,7 +85,7 @@ async function run() {
   assert.equal(parsed.body.percent, 40);
   assert.equal("reason" in parsed.body, false, "allowlist stricte du corps");
   assert.equal("display" in serverBodyOf(entries[0].payload), false, "contexte local jamais envoyé");
-  assert.equal(pendingPedagoIntention(entries, chapterA)?.action, "progress");
+  assert.equal(pendingPedagoIntention(entries, chapterA, session)?.action, "progress");
 
   // 2. Même action re-saisie hors ligne : même clé, corps remplacé ; action différente refusée.
   const firstKey = entries[0].idempotencyKey;
@@ -106,7 +106,7 @@ async function run() {
   entries = await listOutbox();
   assert.equal(entries[0].status, "sent");
   assert.deepEqual(server.events, [`progress:${chapterA}`], "rejoué une seule fois côté serveur");
-  assert.equal(pendingPedagoIntention(entries, chapterA), null);
+  assert.equal(pendingPedagoIntention(entries, chapterA, session), null);
 
   // 4. Rejeu tardif sur un état modifié → 409 affiché comme conflit, retirable.
   await submitPedagoTransition({ chapterId: chapterB, action: "complete", body: { expectedRowVersion: 2 }, display: { ...display, chapterTitle: "Géométrie" }, session, knownOffline: true, send: async () => undefined });

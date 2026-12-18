@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   Badge,
@@ -18,6 +18,8 @@ import { parentLinkedStudents, parentStudentLabel } from "../../lib/parentNotes"
 import {
   DECLARED_LABEL,
   FAMILY_VALIDATION_LABELS,
+  createFamilyJournalController,
+  emptyFamilyJournal,
   familyChapterGroup,
   familyStudentId,
   formatDay,
@@ -25,7 +27,7 @@ import {
   journalSentence,
   pedagoErrorMessage,
 } from "../../lib/pedagogicalProgress";
-import { pedagogicalProgressApi, type FamilyCourse, type FamilyEvent, type StudentOverview } from "../../lib/pedagogicalProgressApi";
+import { pedagogicalProgressApi, type FamilyCourse } from "../../lib/pedagogicalProgressApi";
 import { CoverageBars, CoverageDisclaimer } from "./components";
 
 const GROUP_LABELS = { done: "Terminés", in_progress: "En cours", upcoming: "À venir" } as const;
@@ -52,44 +54,18 @@ export function ClassJournalPage() {
   const studentId = students.find((row) => row.id === requested)?.id ?? students[0]?.id ?? "";
   const focusChapterId = params.get("chapterId");
 
-  const [overview, setOverview] = useState<StudentOverview | null>(null);
-  const [events, setEvents] = useState<FamilyEvent[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  // P1-02 : périmètre session (compte + établissement) + élève ; réponses tardives ignorées.
+  const sessionKey = `${String(user?.id ?? "")}|${String(user?.schoolCode ?? "").toUpperCase()}`;
+  const [journal, setJournal] = useState(emptyFamilyJournal);
+  const [controller] = useState(() => createFamilyJournalController(pedagogicalProgressApi, setJournal));
 
   useEffect(() => {
-    if (!studentId) return;
-    let alive = true;
-    setOverview(null);
-    setEvents([]);
-    setError(null);
-    Promise.all([pedagogicalProgressApi.getStudentOverview(studentId), pedagogicalProgressApi.getStudentJournal(studentId)])
-      .then(([nextOverview, journal]) => {
-        if (!alive) return;
-        setOverview(nextOverview);
-        setEvents(journal.events);
-        setCursor(journal.nextCursor);
-      })
-      .catch((err) => alive && setError(pedagoErrorMessage(err)));
-    return () => {
-      alive = false;
-    };
-  }, [studentId]);
+    void controller.select(sessionKey, studentId);
+    return () => controller.dispose();
+  }, [controller, sessionKey, studentId]);
 
-  const loadMore = useCallback(async () => {
-    if (!cursor || !studentId) return;
-    setLoading(true);
-    try {
-      const page = await pedagogicalProgressApi.getStudentJournal(studentId, { cursor });
-      setEvents((current) => [...current, ...page.events]);
-      setCursor(page.nextCursor);
-    } catch (err) {
-      setError(pedagoErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [cursor, studentId]);
+  const { overview, events, cursor, loadingMore } = journal;
+  const error = journal.error ? pedagoErrorMessage(journal.error) : null;
 
   const chooseStudent = (id: string) => {
     const next = new URLSearchParams(params);
@@ -147,7 +123,7 @@ export function ClassJournalPage() {
                   ))}
                 </ol>
                 {cursor ? (
-                  <Button variant="secondary" disabled={loading} onClick={() => void loadMore()}>
+                  <Button variant="secondary" disabled={loadingMore} onClick={() => void controller.more()}>
                     Afficher plus
                   </Button>
                 ) : null}
