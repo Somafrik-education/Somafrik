@@ -639,7 +639,54 @@ function scopedDevices(devices, { userId, schoolId, backendEnvironment }) {
   });
 }
 
-async function dispatchPush(row, { pushStore, pushClient, env = process.env }) {
+/**
+ * Contrôle d'une livraison Push juste avant l'envoi (même règle que la lecture interne) :
+ * - toute cible : identifiants d'un autre établissement ⇒ cible retirée du Push ;
+ * - pédagogie : destinataire réautorisé par les fonctions canoniques du module (droit,
+ *   affectation, rattachement, module, « validée uniquement ») ; accès perdu ⇒ aucun Push ;
+ *   cible recalculée sur les seuls accès encore valides.
+ * Sans liaison SQL (banc mémoire) : cible inchangée, sauf pédagogie (aucun Push, fail-closed).
+ */
+function createPushTargetGuard(store) {
+  const db = store && typeof store.bind === "function" && typeof store.all !== "function" ? store.bind({}) : store;
+  return async (row, payload) => {
+    const schoolId = uuidOrNull(row.school_id);
+    const userId = uuidOrNull(row.user_id);
+    const eventType = asTrimmed(payload?.eventType);
+    const pedago = require("./pedagogicalProgressNotifications");
+    const isPedago = pedago.isPedagoOutboxEventType(eventType)
+      || asTrimmed(asPayload(payload?.navigationTarget).type) === pedago.NAVIGATION_TYPE;
+    if (!db || typeof db.all !== "function" || typeof db.one !== "function") {
+      return isPedago ? { skipped: "access_unverified" } : { payload };
+    }
+    try {
+      let navigationTarget = asPayload(payload?.navigationTarget);
+      if (isPedago) {
+        const notificationId = uuidOrNull(payload?.notificationId || row.notification_id);
+        const recipient = notificationId && schoolId && userId
+          ? await db.one(
+            `SELECT n.id::text AS id, n.event_type, n.navigation_target, r.recipient_context
+               FROM communication_notifications n
+               JOIN notification_recipients r ON r.notification_id = n.id AND r.school_id = n.school_id
+              WHERE n.id = $1::uuid AND n.school_id = $2::uuid AND r.user_id = $3::uuid AND r.archived_at IS NULL`,
+            [notificationId, schoolId, userId],
+          )
+          : null;
+        if (!recipient) return { skipped: "access_revoked" };
+        const decision = (await pedago.reauthorizePedagoRecipients(db, { schoolId, userId }, [recipient])).get(recipient.id);
+        if (!decision?.allowed) return { skipped: "access_revoked" };
+        navigationTarget = pedago.pedagoRecipientNavigation(recipient.navigation_target, decision.context);
+      }
+      const { sanitizeNavigationTarget } = require("./communicationsNavigationTargets");
+      navigationTarget = await sanitizeNavigationTarget(db, schoolId, navigationTarget);
+      return { payload: { ...payload, navigationTarget } };
+    } catch {
+      return isPedago ? { skipped: "access_unverified" } : { payload: { ...payload, navigationTarget: {} } };
+    }
+  };
+}
+
+async function dispatchPush(row, { pushStore, pushClient, env = process.env, guardPushTarget }) {
   const userId = uuidOrNull(row.user_id);
   const schoolId = uuidOrNull(row.school_id);
   if (!userId || !schoolId) return { skipped: "missing_school_or_user" };
@@ -658,7 +705,12 @@ async function dispatchPush(row, { pushStore, pushClient, env = process.env }) {
   if (typeof pushClient?.sendToTokens !== "function") {
     return { skipped: "push_client_unavailable" };
   }
-  const payload = asPayload(row.payload);
+  let payload = asPayload(row.payload);
+  if (typeof guardPushTarget === "function") {
+    const guarded = await guardPushTarget(row, payload);
+    if (guarded?.skipped) return { skipped: guarded.skipped };
+    payload = guarded?.payload ?? payload;
+  }
   const result = await pushClient.sendToTokens(
     devices.map((device) => device.expo_push_token),
     {
@@ -738,6 +790,7 @@ async function drainChannelDeliveries(adapter, deps = {}) {
           pushStore: deps.pushStore,
           pushClient: deps.pushClient,
           env: deps.env,
+          guardPushTarget: deps.guardPushTarget,
         });
       } else {
         outcome = { skipped: "unsupported_channel" };
@@ -813,6 +866,7 @@ async function fanOutNotificationChannels({
     });
     return await drainChannelDeliveries(deliveryAdapter, {
       ...pushDeps,
+      guardPushTarget: createPushTargetGuard(store),
       mailer,
       env,
       now,
@@ -842,6 +896,7 @@ module.exports = {
   enqueueChannelDeliveries,
   mobilePushDataForDelivery,
   canonicalPushData,
+  createPushTargetGuard,
   drainChannelDeliveries,
   fanOutNotificationChannels,
 };

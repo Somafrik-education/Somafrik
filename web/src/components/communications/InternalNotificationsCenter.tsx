@@ -10,6 +10,7 @@ import {
 import { notifyInternalNotificationsChanged } from "../../lib/internalNotificationsRead";
 import {
   PEDAGO_NOTIFICATION_ACCESS_REVOKED_MESSAGE,
+  isPedagoNotificationRecord,
   pedagoNotificationAccess,
   resolveNotificationDestination,
 } from "../../lib/notificationNavigation";
@@ -118,12 +119,29 @@ export function InternalNotificationsCenter() {
   }, [activeSchoolCode]);
 
   async function openNotification(row: InternalNotificationRecord) {
+    const pedago = isPedagoNotificationRecord(row);
+    let updated: InternalNotificationRecord;
     try {
-      const updated = row.readAt
-        ? row
-        : await internalNotificationsApi.markRead(row.id, activeSchoolCode ?? undefined);
+      // Pédagogie : la session locale peut être obsolète ; seule la notification relue sur le
+      // serveur (réautorisée à l'instant : droit, affectation, rattachement, module) fait foi.
+      updated = !row.readAt
+        ? await internalNotificationsApi.markRead(row.id, activeSchoolCode ?? undefined)
+        : pedago
+          ? await internalNotificationsApi.get(row.id, activeSchoolCode ?? undefined)
+          : row;
+    } catch (err) {
+      if (pedago) showToast(PEDAGO_NOTIFICATION_ACCESS_REVOKED_MESSAGE, "info");
+      else showToast(err instanceof Error ? err.message : "Échec de la lecture", "error");
+      return;
+    }
+    try {
       setRows((current) => current.map((item) => (item.id === row.id ? updated : item)));
       notifyInternalNotificationsChanged();
+      if (pedago && updated.accessRevoked) {
+        showToast(PEDAGO_NOTIFICATION_ACCESS_REVOKED_MESSAGE, "info");
+        if (!row.readAt) void refreshUnread();
+        return;
+      }
       const destination = resolveNotificationDestination(updated.navigationTarget);
       // Droits effectifs relus à l'ouverture (révocation possible depuis la distribution).
       const allowed = pedagoNotificationAccess(updated.navigationTarget, {

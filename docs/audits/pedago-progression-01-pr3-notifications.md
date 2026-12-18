@@ -108,6 +108,10 @@ Sécurité de la destination :
 | Cible vidée ou invalide | message générique | aucune navigation | WEB-04 · NAV-02 · U-08 |
 | Enfant présélectionné puis sélecteur maître | ✅ | ✅ (P1-01) | ClassJournal isolation · NAV-06 |
 | Six événements de bout en bout | ✅ | ✅ (Push `data.view`) | WEB-02 · PG-13 |
+| Session obsolète : droits locaux présents, accès retiré côté serveur | refus (relecture `get` / `markRead`) | `access_revoked` (relecture `GET /:id`) | WEB-06 · NAV-09 · PG-15 |
+| Relecture serveur en échec (404 / 403 / réseau) | refus | refus | WEB-07 · NAV-10 |
+| Destination servie par le serveur prioritaire sur la ligne / le Push | ✅ | ✅ | WEB-08 · NAV-11 |
+| Ouverture pédagogique sans relecture serveur | impossible | impossible (`access_revoked`) | WEB-02 · NAV-08 |
 
 ## 6. Activation
 
@@ -145,3 +149,45 @@ Sécurité de la destination :
   `verify:school-setup-lot4-red` — périmètre L4-09 non élargi, `verify:mobile-network-resilience`,
   `verify:finance-web-mobile-convergence`, `test:parent-labels-safe-02`, `verify:student-card-qr`).
 - Aucun Push envoyé à de vrais utilisateurs : client Push enregistreur dans tous les tests.
+
+## 9. Correctifs du contrôle CTO (HEAD contrôlé `1b84b72`)
+
+### P1-01 — Isolation intégrale des destinations et identifiants
+- `sanitizeNavigationTargets` contrôle désormais aussi `concernedStudentIds`, de façon **stricte** : un
+  identifiant n'est servi que s'il désigne un élève existant de l'établissement (une requête par page) ;
+  sinon il est retiré, et le champ disparaît s'il ne reste rien.
+- Push : `createPushTargetGuard` applique, **juste avant l'envoi**, la même règle d'établissement à la cible
+  de toute notification C4 (identifiant étranger ⇒ cible retirée du Push, notification générique). Les
+  autres événements C4 gardent leur cible quand elle est conforme (contrôle identique à la lecture interne).
+- Contexte mixte (enfant légitime + enfant étranger trié en premier) : l'enfant étranger est écarté par la
+  réautorisation (`authorizeStudent`, même établissement) avant le calcul de la destination ; la
+  destination désigne l'enfant légitime (PR3-PG-14 : réponse complète liste / détail / lu et payload Push).
+
+### P1-02 — Réautorisation après distribution
+- `reauthorizePedagoRecipients` réutilise les fonctions canoniques du module : `buildActor` (rôles vivants,
+  droits par rôle), `authorizeCourse` (valideur : `VALIDATION.CREATE` ; enseignant : `PROGRESS.READ` avec
+  affectation), `authorizeStudent` (rattachement Parent–Élève / identité élève, même établissement),
+  réglages établissement et classe (module), mode « validée uniquement » (démarrage / fin pour les familles).
+- Appliquée à chaque lecture C4 (`list`, `get`, `markRead`) et à chaque Push avant envoi.
+  - Accès partiellement conservé (parent de deux enfants, un détaché) : contexte réduit, destination et
+    `concernedStudentIds` recalculés sur les seuls accès valides.
+  - Accès perdu : notification toujours listée mais **masquée** (`accessRevoked: true`, titre et texte
+    génériques, `metadataSafe` vide, aucune source, aucun élève, cible vide ⇒ non ouvrable) ; Push non
+    envoyé (`skipped: access_revoked`). Toute erreur ⇒ refus.
+- Web : une notification pédagogique s'ouvre uniquement sur la version relue au serveur (`markRead` si non
+  lue, sinon `get`) ; `accessRevoked` ou échec serveur ⇒ message « Cette ressource n'est plus accessible
+  avec vos droits actuels. », aucune navigation ; la ligne locale est remplacée par la version masquée.
+- Mobile : `openNotificationWithServerCheck` (Push et centre in-app) relit `GET /internal-notifications/:id`
+  avant toute ouverture d'un écran pédagogique ; `openResolvedNotification` refuse un écran pédagogique
+  non vérifié (`access_revoked`). La destination servie par le serveur prime sur le Push ; une vue
+  différente, un accès perdu ou une erreur ⇒ refus, accueil (Push) ou maintien sur place (centre), aucun
+  marquage lu. Le pointeur de notification n'est jamais un droit.
+
+### Preuves RED → GREEN
+- RED (avant correctifs) : PR3-PG-14 « élève étranger présent dans la liste », PR3-PG-15 « accès perdu non
+  signalé », PR3-PG-16 « Push envoyé au parent révoqué » ; Web : 16 échecs (relecture serveur absente) ;
+  Mobile : `openNotificationWithServerCheck` inexistant.
+- GREEN : PG `pedagogicalProgressNotifications.pg.test.js` 16/16 (trois passages) ; unitaires pédago 11/11 ;
+  non-régression C4 (37 fichiers + red tests) 0 échec ; Web 346 fichiers / 2006 tests ; Mobile `tsc`,
+  nav pédago 11/11, 17 suites notifications / Push et gardes OK.
+- Quatre P1 de #1232 préservés : aucun fichier P1 modifié.

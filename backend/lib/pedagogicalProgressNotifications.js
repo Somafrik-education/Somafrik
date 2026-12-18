@@ -451,7 +451,112 @@ async function pedagoNotificationSpec(tx, event) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Réautorisation après distribution (lecture interne et Push avant envoi)
+// ---------------------------------------------------------------------------
+
+const FAMILY_EVENT_TYPES = new Set(["pedagogy.chapter.started", "pedagogy.chapter.completed"]);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function uuidOf(value) {
+  const id = String(value ?? "").trim().toLowerCase();
+  return UUID.test(id) ? id : null;
+}
+
+/**
+ * Revérifie, au moment où elle est servie, qu'une notification pédagogique reste accessible à
+ * son destinataire, par les fonctions mêmes de l'API (`buildActor`, `authorizeCourse`,
+ * `authorizeStudent`) et l'état réel du module. Une notification est un pointeur, jamais un droit.
+ *
+ * `rows` : lignes C4 `{ id, event_type, navigation_target, recipient_context }` d'un même
+ * destinataire. Renvoie `Map<id, { allowed, context }>` : `context` = contexte réduit aux seuls
+ * accès encore valides (enfants encore rattachés, rôle encore détenu). Toute erreur ⇒ refus.
+ */
+async function reauthorizePedagoRecipients(tx, { schoolId, userId }, rows) {
+  const decisions = new Map();
+  const pedagoRows = (rows ?? []).filter((row) => isPedagoOutboxEventType(row?.event_type));
+  if (!pedagoRows.length) return decisions;
+  const school = uuidOf(schoolId);
+  const user = uuidOf(userId);
+  const deny = (row) => decisions.set(String(row.id), { allowed: false, context: {} });
+  if (!school || !user || !tx?.rootRepository) {
+    for (const row of pedagoRows) deny(row);
+    return decisions;
+  }
+  const db = pedagoDb(tx);
+  const memo = new Map();
+  const cached = (key, load) => {
+    if (!memo.has(key)) memo.set(key, Promise.resolve().then(load).catch(() => null));
+    return memo.get(key);
+  };
+  const schoolSettings = await cached("school", () => store.readSchoolSettings(db, school));
+  const actor = await cached("actor", async () => {
+    const code = await db.one("SELECT COALESCE(login_code, school_code) AS code FROM schools WHERE id = $1::uuid", [school]);
+    return access.buildActor(db, { userId: user, schoolId: school, schoolCode: code?.code ?? null });
+  });
+
+  for (const row of pedagoRows) {
+    try {
+      const target = parsePayload(row.navigation_target);
+      const context = parsePayload(row.recipient_context);
+      const chapterId = uuidOf(target.chapterId);
+      const classId = uuidOf(target.classId);
+      const courseId = uuidOf(target.schoolCourseId);
+      if (!actor || !schoolSettings?.enabled || !chapterId || !classId || !courseId) {
+        deny(row);
+        continue;
+      }
+      const classSettings = await cached(`class:${classId}`, () => store.readClassSettings(db, school, classId));
+      const chapter = await cached(`chapter:${chapterId}`, () => store.readChapter(db, school, chapterId));
+      const course = await cached(`course:${courseId}`, () => store.readCourse(db, school, courseId));
+      if (!classSettings?.enabled || !chapter || chapter.archivedAt || !course || !same(course.class_id, classId)) {
+        deny(row);
+        continue;
+      }
+      const kinds = Array.isArray(context.kinds) ? context.kinds.map(String) : [];
+      const kept = { kinds: [] };
+
+      // Personnel : rôle encore détenu sur le cours (valideur ou lecture avec affectation).
+      if (context.role === "validator" || context.role === "teacher") {
+        const token = context.role === "validator" ? VALIDATION.CREATE : PROGRESS.READ;
+        const authority = await cached(`course-auth:${courseId}:${token}`, () => courseAuthority(db, actor, course, token));
+        if (authority) {
+          kept.role = context.role;
+          kept.kinds.push(...kinds.filter((kind) => kind === "teacher" || kind === "school_admin"));
+        }
+      }
+
+      // Famille : mode « validée uniquement » puis rattachement canonique de chaque enfant.
+      const familyKinds = kinds.filter((kind) => kind === "parent" || kind === "student");
+      const familyBlocked = schoolSettings.familiesValidatedOnly && FAMILY_EVENT_TYPES.has(String(row.event_type));
+      if (familyKinds.length && !familyBlocked) {
+        const studentIds = [];
+        for (const studentId of (Array.isArray(context.studentIds) ? context.studentIds : []).map(uuidOf).filter(Boolean)) {
+          const authority = await cached(`student:${studentId}`, async () => {
+            const result = await access.authorizeStudent(db, actor, studentId, PROGRESS.READ);
+            return result.authority;
+          });
+          if (familyKinds.includes(authority)) studentIds.push(studentId);
+        }
+        if (studentIds.length) {
+          kept.studentIds = [...new Set(studentIds)].sort();
+          const authorities = new Set();
+          for (const id of kept.studentIds) authorities.add(await cached(`student:${id}`, () => null));
+          kept.kinds.push(...familyKinds.filter((kind) => authorities.has(kind)));
+        }
+      }
+      kept.kinds = [...new Set(kept.kinds)];
+      const allowed = Boolean(kept.role) || Boolean(kept.studentIds?.length);
+      decisions.set(String(row.id), allowed ? { allowed: true, context: kept } : { allowed: false, context: {} });
+    } catch {
+      deny(row);
+    }
+  }
+  return decisions;
+}
+
 module.exports = {
+  reauthorizePedagoRecipients,
   PEDAGO_NAVIGATION_VIEWS,
   pedagoRecipientNavigation,
   PEDAGO_EVENT_TO_OUTBOX,

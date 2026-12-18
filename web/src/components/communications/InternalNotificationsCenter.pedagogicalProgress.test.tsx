@@ -10,9 +10,10 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-const { navigateSpy, listSpy, markReadSpy, archiveSpy, notifySpy, toastSpy, allowedViews } = vi.hoisted(() => ({
+const { navigateSpy, listSpy, getSpy, markReadSpy, archiveSpy, notifySpy, toastSpy, allowedViews } = vi.hoisted(() => ({
   navigateSpy: vi.fn(),
   listSpy: vi.fn(),
+  getSpy: vi.fn(),
   markReadSpy: vi.fn(),
   archiveSpy: vi.fn(),
   notifySpy: vi.fn(),
@@ -41,6 +42,7 @@ vi.mock("../../lib/permissions", async (importOriginal) => ({
 vi.mock("../../lib/internalNotificationsApi", () => ({
   internalNotificationsApi: {
     list: (...args: unknown[]) => listSpy(...args),
+    get: (...args: unknown[]) => getSpy(...args),
     markRead: (...args: unknown[]) => markReadSpy(...args),
     archive: (...args: unknown[]) => archiveSpy(...args),
     downloadAttachment: vi.fn(),
@@ -159,11 +161,14 @@ describe("PR3-WEB — notifications de progression pédagogique", () => {
   it.each(EVENT_VIEWS)("PR3-WEB-02 — %s (vue %s) : réception interne puis ouverture de l'écran PR 2", async (eventType, view) => {
     allowedViews.current = new Set([PERMISSION_VIEW[view]]);
     markReadSpy.mockResolvedValue(pedagoNotification(TARGETS[view], eventType));
+    getSpy.mockResolvedValue(pedagoNotification(TARGETS[view], eventType));
     listSpy.mockResolvedValue({ items: [pedagoNotification(TARGETS[view], eventType)], nextCursor: null });
     render(<InternalNotificationsCenter />);
     expect(await screen.findByText(/Progression pédagogique/)).toBeTruthy();
     await openFirst();
     await waitFor(() => expect(navigateSpy).toHaveBeenCalledWith(PATHS[view]));
+    // Notification déjà lue : destination relue sur le serveur (réautorisée), jamais la ligne locale.
+    expect(getSpy).toHaveBeenCalledWith("note-pedago", "SCH-001");
     expect(toastSpy).not.toHaveBeenCalled();
   });
 
@@ -173,6 +178,7 @@ describe("PR3-WEB — notifications de progression pédagogique", () => {
       // Autre vue encore autorisée, mais pas celle de la destination.
       allowedViews.current = new Set(["dashboard"]);
       markReadSpy.mockResolvedValue(pedagoNotification(TARGETS[view]));
+    getSpy.mockResolvedValue(pedagoNotification(TARGETS[view]));
       listSpy.mockResolvedValue({ items: [pedagoNotification(TARGETS[view])], nextCursor: null });
       render(<InternalNotificationsCenter />);
       await openFirst();
@@ -184,6 +190,7 @@ describe("PR3-WEB — notifications de progression pédagogique", () => {
   it("PR3-WEB-04 — cible vidée par le serveur (autre établissement, contexte invalide) : non ouvrable", async () => {
     allowedViews.current = new Set(Object.values(PERMISSION_VIEW));
     markReadSpy.mockResolvedValue(pedagoNotification({}));
+    getSpy.mockResolvedValue(pedagoNotification({}));
     listSpy.mockResolvedValue({ items: [pedagoNotification({})], nextCursor: null });
     render(<InternalNotificationsCenter />);
     await openFirst();
@@ -191,6 +198,52 @@ describe("PR3-WEB — notifications de progression pédagogique", () => {
       expect(toastSpy).toHaveBeenCalledWith("Cette notification ne renvoie vers aucune ressource consultable.", "info"),
     );
     expect(navigateSpy).not.toHaveBeenCalled();
+  });
+
+  it.each(Object.keys(TARGETS) as Array<keyof typeof TARGETS>)(
+    "PR3-WEB-06 — session obsolète (vue %s) : droits locaux présents, accès retiré côté serveur ⇒ aucune navigation",
+    async (view) => {
+      allowedViews.current = new Set(Object.values(PERMISSION_VIEW));
+      listSpy.mockResolvedValue({ items: [pedagoNotification(TARGETS[view])], nextCursor: null });
+      getSpy.mockResolvedValue({
+        ...pedagoNotification({}),
+        title: "Notification indisponible",
+        body: "Cette information n'est plus accessible avec vos droits actuels.",
+        sourceEntityId: null,
+        accessRevoked: true,
+      });
+      render(<InternalNotificationsCenter />);
+      await openFirst();
+      await waitFor(() => expect(toastSpy).toHaveBeenCalledWith(PEDAGO_NOTIFICATION_ACCESS_REVOKED_MESSAGE, "info"));
+      expect(getSpy).toHaveBeenCalledTimes(1);
+      expect(navigateSpy).not.toHaveBeenCalled();
+      // La ligne locale est remplacée par la version masquée servie par le serveur.
+      expect(await screen.findByText("Notification indisponible")).toBeTruthy();
+      expect(screen.queryByText(/Fractions/)).toBeNull();
+    },
+  );
+
+  it.each([404, 403, 0])("PR3-WEB-07 — relecture serveur en échec (%s) : aucune navigation", async (status) => {
+    allowedViews.current = new Set(Object.values(PERMISSION_VIEW));
+    listSpy.mockResolvedValue({ items: [pedagoNotification(TARGETS.course)], nextCursor: null });
+    getSpy.mockRejectedValue(Object.assign(new Error("Introuvable"), { status }));
+    render(<InternalNotificationsCenter />);
+    await openFirst();
+    await waitFor(() => expect(toastSpy).toHaveBeenCalledWith(PEDAGO_NOTIFICATION_ACCESS_REVOKED_MESSAGE, "info"));
+    expect(navigateSpy).not.toHaveBeenCalled();
+  });
+
+  it("PR3-WEB-08 — non lue : le marquage lu serveur fait foi ; la destination servie prime sur la ligne locale", async () => {
+    allowedViews.current = new Set(Object.values(PERMISSION_VIEW));
+    const OTHER_CHILD = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd";
+    listSpy.mockResolvedValue({ items: [{ ...pedagoNotification(TARGETS.family), readAt: "", status: "Non lu" }], nextCursor: null });
+    markReadSpy.mockResolvedValue(pedagoNotification({ ...TARGETS.family, studentId: OTHER_CHILD }));
+    render(<InternalNotificationsCenter />);
+    await openFirst();
+    await waitFor(() =>
+      expect(navigateSpy).toHaveBeenCalledWith(`/journal-de-classe?studentId=${OTHER_CHILD}&chapterId=${CHAPTER_ID}`),
+    );
+    expect(getSpy).not.toHaveBeenCalled();
   });
 
   it("PR3-WEB-05 — rattachement familial : élève non rattaché refusé quand la liste est connue", () => {

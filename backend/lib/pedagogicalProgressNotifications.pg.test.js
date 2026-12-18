@@ -21,7 +21,12 @@ const { createPostgresRepository } = require("../db/repositoryFactory");
 const fixtures = require("./pedagogicalProgressPgFixtures");
 const access = require("./pedagogicalProgressAccess");
 const { createPedagogicalProgressService } = require("./pedagogicalProgressService");
-const { drainOutbox, list: listNotifications } = require("./communicationsNotificationsService");
+const {
+  drainOutbox,
+  list: listNotifications,
+  get: getNotification,
+  markRead: markNotificationRead,
+} = require("./communicationsNotificationsService");
 const { dispatchProcessedEvents } = require("./communicationsDispatcher");
 const { enqueuePedagoNotification } = require("./pedagogicalProgressNotifications");
 
@@ -728,27 +733,246 @@ test("PR3-PG-13 : chaîne complète des six événements — destination propre 
   assert.equal(Number(counts.notifications), expectations.length, "une notification par événement");
 });
 
-test("PR3-PG-14 : destination vidée si le contexte désigne un élève d'un autre établissement", { skip }, async () => {
+/** Élève de l'établissement B, identifiant fixé pour être trié AVANT les enfants légitimes. */
+const FOREIGN_STUDENT = "00000000-0000-4000-8000-0000000000f1";
+async function foreignStudentOfB() {
+  await pool.query(
+    `INSERT INTO students (id, school_id, student_code, first_name, last_name, status)
+     VALUES ($1, $2, 'PP-SB-FOREIGN', 'Bea', 'Eleve', 'active')
+     ON CONFLICT DO NOTHING`,
+    [FOREIGN_STUDENT, fx.schoolB],
+  );
+  return FOREIGN_STUDENT;
+}
+
+const PRINCIPAL_OF = Object.freeze({
+  parent1: { sub: USERS.parent1, role: "Parent", roleKeys: ["PARENT"], schoolCode: LOGIN_A },
+  parent2: { sub: USERS.parent2, role: "Parent", roleKeys: ["PARENT"], schoolCode: LOGIN_A },
+  studentUser1: { sub: USERS.studentUser1, role: "Élève / Étudiant", roleKeys: ["STUDENT"], schoolCode: LOGIN_A },
+  proviseurA: { sub: USERS.proviseurA, role: "Proviseur", roleKeys: ["PROVISEUR"], schoolCode: LOGIN_A },
+  teacherDirector: { sub: USERS.teacherDirector, role: "Enseignant", roleKeys: ["TEACHER", "PROVISEUR"], schoolCode: LOGIN_A },
+  teacher1: { sub: USERS.teacher1, role: "Enseignant", roleKeys: ["TEACHER"], schoolCode: LOGIN_A },
+});
+
+async function notificationIdOf(eventKey) {
+  return (await one("SELECT id::text AS id FROM communication_notifications WHERE event_key = $1", [eventKey]))?.id;
+}
+
+/** Vue servie au destinataire par les trois lectures C4 : liste, détail, marquage lu. */
+async function servedViews(name, eventKey) {
+  const id = await notificationIdOf(eventKey);
+  assert.ok(id, `notification ${eventKey}`);
+  const principal = PRINCIPAL_OF[name];
+  const listed = (await listNotifications(store, principal, {})).items.find((n) => n.id === id) ?? null;
+  const detail = await getNotification(store, id, principal, {});
+  const read = await markNotificationRead(store, id, principal, null, {});
+  await pool.query("UPDATE notification_recipients SET read_at = NULL WHERE notification_id = $1 AND user_id = $2", [id, principal.sub]);
+  return { id, listed, detail, read };
+}
+
+/** Pousse le fan-out pour les événements traités et renvoie les Push enregistrés (aucun envoi réel). */
+async function pushesFor(processed) {
+  const sent = [];
+  await dispatchProcessedEvents({
+    store,
+    repository: repo,
+    processed,
+    pushStore: repo.getMobilePushStore(),
+    pushClient: {
+      async sendToTokens(tokens, message) {
+        for (const token of tokens) sent.push({ token, title: message.title, body: message.body, data: message.data });
+        return { sent: tokens.length };
+      },
+    },
+    mailer: { async sendMail() { throw new Error("aucun e-mail attendu"); } },
+    env: { NODE_ENV: "test", APP_ENV: "preproduction" },
+    now: () => Date.now() + 1000,
+    logger: quiet,
+  });
+  return sent;
+}
+
+async function registerDevice(userId, token) {
+  await pool.query(
+    `INSERT INTO mobile_push_devices (user_id, school_id, expo_push_token, platform, backend_environment, app_profile)
+     VALUES ($1, $2, $3, 'android', 'preproduction', 'preproduction')
+     ON CONFLICT DO NOTHING`,
+    [userId, fx.schoolA, token],
+  );
+}
+
+/** Une notification devenue inaccessible : aucune donnée pédagogique, aucune destination. */
+function assertMasked(item, label, { chapterId, words = [] } = {}) {
+  assert.ok(item, `${label} : notification toujours listée (masquée)`);
+  assert.equal(item.accessRevoked, true, `${label} : accès perdu signalé`);
+  assert.deepEqual(item.navigationTarget, {}, `${label} : destination non ouvrable`);
+  assert.equal("concernedStudentIds" in item, false, `${label} : aucun élève exposé`);
+  assert.deepEqual(item.metadataSafe, {}, `${label} : aucune métadonnée pédagogique`);
+  const json = JSON.stringify(item);
+  for (const word of [chapterId, "Mathématiques", "6e A", ...words].filter(Boolean)) {
+    assert.equal(json.includes(word), false, `${label} : « ${word} » masqué`);
+  }
+}
+
+test("PR3-PG-14 : isolation intégrale — aucun identifiant étranger dans la réponse complète ni dans le Push", { skip }, async () => {
   await drain();
+  await registerDevice(USERS.parent1, "ExponentPushToken[pp-test-parent1]");
+  await registerDevice(USERS.parent2, "ExponentPushToken[pp-test-parent2]");
+  const foreign = await foreignStudentOfB();
   const chapterId = await freshChapter("Fonctions");
   const key = keyOf(await act("teacher1", "start", chapterId), "chapter_started");
-  await drain();
-  // Contexte falsifié (élève de B) : `sanitizeNavigationTargets` vide la cible servie.
-  const foreignStudent = (await one(
-    `INSERT INTO students (school_id, student_code, first_name, last_name, status)
-     VALUES ($1, 'PP-SB-FOREIGN', 'Bea', 'Eleve', 'active')
-     ON CONFLICT DO NOTHING RETURNING id::text AS id`,
-    [fx.schoolB],
-  ))?.id ?? (await one("SELECT id::text AS id FROM students WHERE student_code = 'PP-SB-FOREIGN'"))?.id;
-  assert.ok(foreignStudent, "élève de l'établissement B");
-  await pool.query(
-    `UPDATE notification_recipients r SET recipient_context = jsonb_build_object('kinds', jsonb_build_array('parent'), 'studentIds', jsonb_build_array($2::text))
+  const processed = await drain();
+  // Contextes falsifiés après distribution : parent 2 = élève étranger seul ;
+  // parent 1 = élève étranger (trié en premier) + ses deux enfants légitimes.
+  const tamper = (userId, studentIds) => pool.query(
+    `UPDATE notification_recipients r
+        SET recipient_context = jsonb_build_object('kinds', jsonb_build_array('parent'), 'studentIds', $3::jsonb)
        FROM communication_notifications n
-      WHERE n.id = r.notification_id AND n.event_key = $1 AND r.user_id = $3`,
-    [key, foreignStudent, USERS.parent2],
+      WHERE n.id = r.notification_id AND n.event_key = $1 AND r.user_id = $2`,
+    [key, userId, JSON.stringify(studentIds)],
   );
-  const list = await listNotifications(store, { sub: USERS.parent2, role: "Parent", roleKeys: ["PARENT"], schoolCode: LOGIN_A }, {});
-  const item = list.items.find((n) => n.eventType === "pedagogy.chapter.started" && n.sourceEntityId === chapterId);
-  assert.ok(item);
-  assert.deepEqual(item.navigationTarget, {}, "aucune ouverture vers un élève d'un autre établissement");
+  await tamper(USERS.parent2, [foreign]);
+  await tamper(USERS.parent1, [foreign, fx.students.s1, fx.students.s3]);
+
+  const legit = sortIds([fx.students.s1, fx.students.s3]);
+  const p1 = await servedViews("parent1", key);
+  for (const [label, item] of Object.entries({ liste: p1.listed, détail: p1.detail, lu: p1.read })) {
+    assert.equal(JSON.stringify(item).includes(foreign), false, `parent 1 / ${label} : élève étranger absent`);
+    assert.deepEqual(sortIds(item.concernedStudentIds), legit, `parent 1 / ${label} : enfants légitimes conservés`);
+    assert.equal(item.navigationTarget.studentId, legit[0], `parent 1 / ${label} : ouverture vers un enfant légitime`);
+    assert.equal(item.navigationTarget.view, "family");
+  }
+  const p2 = await servedViews("parent2", key);
+  for (const [label, item] of Object.entries({ liste: p2.listed, détail: p2.detail, lu: p2.read })) {
+    assert.equal(JSON.stringify(item).includes(foreign), false, `parent 2 / ${label} : élève étranger absent`);
+    assert.deepEqual(item.navigationTarget, {}, `parent 2 / ${label} : non ouvrable`);
+  }
+
+  // Push : même contrôle avant envoi.
+  const sent = await pushesFor(processed);
+  const notificationId = await notificationIdOf(key);
+  const mine = sent.filter((row) => row.data?.notificationId === notificationId);
+  assert.equal(JSON.stringify(mine).includes(foreign), false, "aucun identifiant étranger dans le payload Push");
+  const parent1Push = mine.find((row) => row.token === "ExponentPushToken[pp-test-parent1]");
+  assert.ok(parent1Push, "Push du parent 1");
+  assert.equal(parent1Push.data.studentId, legit[0]);
+  assert.equal(mine.some((row) => row.token === "ExponentPushToken[pp-test-parent2]"), false, "aucun Push pour un contexte entièrement étranger");
+});
+
+test("PR3-PG-15 : réautorisation après distribution — droit, affectation, rattachement, module, « validée uniquement »", { skip }, async () => {
+  await drain();
+  const chapterId = await freshChapter("Probabilités");
+  const startedKey = keyOf(await act("teacher1", "start", chapterId), "chapter_started");
+  await act("teacher1", "progress", chapterId, { percent: 60 });
+  const submittedKey = keyOf(await act("teacher1", "submit", chapterId), "submitted");
+  await drain();
+  const validatedKey = keyOf(await act("proviseurA", "validate", chapterId), "validated");
+  await drain();
+  const words = ["Probabilités"];
+
+  // Témoins avant révocation : tout est servi.
+  assert.equal((await servedViews("proviseurA", submittedKey)).listed.navigationTarget.view, "validation");
+  assert.equal((await servedViews("teacher1", validatedKey)).listed.navigationTarget.view, "course");
+  assert.equal((await servedViews("parent2", startedKey)).listed.navigationTarget.studentId, fx.students.s3);
+
+  // 1. Retrait du droit pédagogique (validation) du rôle Proviseur.
+  await fixtures.setGrant(pool, "PROVISEUR", "pedagogical_progress_validation", { read: true });
+  try {
+    const v = await servedViews("proviseurA", submittedKey);
+    for (const [label, item] of Object.entries({ liste: v.listed, détail: v.detail, lu: v.read })) {
+      assertMasked(item, `droit retiré / ${label}`, { chapterId, words });
+    }
+  } finally {
+    await fixtures.setGrant(pool, "PROVISEUR", "pedagogical_progress_validation", { create: true, read: true });
+  }
+  assert.equal((await servedViews("proviseurA", submittedKey)).listed.navigationTarget.view, "validation", "droit rétabli");
+
+  // 2. Retrait de l'affectation de l'enseignant au cours.
+  const original = await one("SELECT teacher_id FROM school_courses WHERE id = $1", [fx.courseMathA1]);
+  await pool.query("UPDATE school_courses SET teacher_id = NULL WHERE id = $1", [fx.courseMathA1]);
+  try {
+    const t = await servedViews("teacher1", validatedKey);
+    for (const [label, item] of Object.entries({ liste: t.listed, détail: t.detail, lu: t.read })) {
+      assertMasked(item, `affectation retirée / ${label}`, { chapterId, words });
+    }
+  } finally {
+    await pool.query("UPDATE school_courses SET teacher_id = $2 WHERE id = $1", [fx.courseMathA1, original.teacher_id]);
+  }
+
+  // 3. Révocation du rattachement Parent–Élève (parent 2 – S3 ; parent 1 – S3 : un enfant restant).
+  const c1 = await one("SELECT id FROM contacts WHERE user_id = $1", [USERS.parent1]);
+  const c2 = await one("SELECT id FROM contacts WHERE user_id = $1", [USERS.parent2]);
+  await pool.query("UPDATE contact_relations SET status = 'revoked' WHERE contact_id = ANY($1::uuid[]) AND student_id = $2", [[c1.id, c2.id], fx.students.s3]);
+  try {
+    const p2 = await servedViews("parent2", startedKey);
+    for (const [label, item] of Object.entries({ liste: p2.listed, détail: p2.detail, lu: p2.read })) {
+      assertMasked(item, `rattachement révoqué / ${label}`, { chapterId, words: [...words, fx.students.s3] });
+    }
+    const p1 = await servedViews("parent1", startedKey);
+    assert.deepEqual(p1.listed.concernedStudentIds, [fx.students.s1], "parent 1 : seul l'enfant encore rattaché");
+    assert.equal(p1.listed.navigationTarget.studentId, fx.students.s1);
+    assert.equal(JSON.stringify(p1.listed).includes(fx.students.s3), false);
+  } finally {
+    await pool.query("UPDATE contact_relations SET status = 'active' WHERE contact_id = ANY($1::uuid[]) AND student_id = $2", [[c1.id, c2.id], fx.students.s3]);
+  }
+
+  // 4. Mode « validée uniquement » : démarrage masqué pour les familles, personnel inchangé.
+  await service.updateSchoolSettings(actors.adminA, { familiesValidatedOnly: true });
+  try {
+    for (const name of ["parent1", "parent2", "studentUser1"]) {
+      assertMasked((await servedViews(name, startedKey)).listed, `validée uniquement / ${name}`, { chapterId, words });
+    }
+    assert.equal((await servedViews("teacher1", validatedKey)).listed.navigationTarget.view, "course", "personnel non concerné");
+  } finally {
+    await service.updateSchoolSettings(actors.adminA, { familiesValidatedOnly: false });
+  }
+
+  // 5. Module désactivé pour la classe : tout est masqué, y compris pour le personnel.
+  const settings = await one("SELECT row_version FROM pedago_class_settings WHERE class_id = $1", [fx.classA1]);
+  await service.updateClassSettings(actors.adminA, fx.classA1, { enabled: false, expectedRowVersion: settings.row_version });
+  try {
+    assertMasked((await servedViews("teacher1", validatedKey)).listed, "module désactivé / enseignant", { chapterId, words });
+    assertMasked((await servedViews("proviseurA", submittedKey)).listed, "module désactivé / valideur", { chapterId, words });
+    assertMasked((await servedViews("studentUser1", startedKey)).listed, "module désactivé / élève", { chapterId, words });
+  } finally {
+    process.env.SOMAFRIK_PEDAGO_PROGRESS_ACTIVATION = "allowed";
+    try {
+      const again = await one("SELECT row_version FROM pedago_class_settings WHERE class_id = $1", [fx.classA1]);
+      await service.updateClassSettings(actors.adminA, fx.classA1, { enabled: true, expectedRowVersion: again.row_version });
+    } finally {
+      if (previousActivation === undefined) delete process.env.SOMAFRIK_PEDAGO_PROGRESS_ACTIVATION;
+      else process.env.SOMAFRIK_PEDAGO_PROGRESS_ACTIVATION = previousActivation;
+    }
+  }
+  assert.equal((await servedViews("teacher1", validatedKey)).listed.navigationTarget.view, "course", "module réactivé");
+});
+
+test("PR3-PG-16 : Push réautorisé avant envoi — rattachement révoqué entre distribution et envoi ⇒ aucun Push", { skip }, async () => {
+  await drain();
+  await registerDevice(USERS.parent1, "ExponentPushToken[pp-test-parent1]");
+  await registerDevice(USERS.parent2, "ExponentPushToken[pp-test-parent2]");
+  const chapterId = await freshChapter("Proportionnalité");
+  const key = keyOf(await act("teacher1", "start", chapterId), "chapter_started");
+  const processed = await drain();
+  const c2 = await one("SELECT id FROM contacts WHERE user_id = $1", [USERS.parent2]);
+  const c1 = await one("SELECT id FROM contacts WHERE user_id = $1", [USERS.parent1]);
+  await pool.query("UPDATE contact_relations SET status = 'revoked' WHERE contact_id = ANY($1::uuid[]) AND student_id = $2", [[c1.id, c2.id], fx.students.s3]);
+  try {
+    const sent = await pushesFor(processed);
+    const notificationId = await notificationIdOf(key);
+    const mine = sent.filter((row) => row.data?.notificationId === notificationId);
+    assert.equal(mine.some((row) => row.token === "ExponentPushToken[pp-test-parent2]"), false, "parent 2 : plus aucun droit ⇒ aucun Push");
+    const parent1Push = mine.find((row) => row.token === "ExponentPushToken[pp-test-parent1]");
+    assert.ok(parent1Push, "parent 1 conserve un enfant rattaché");
+    assert.equal(parent1Push.data.studentId, fx.students.s1, "Push vers l'enfant encore rattaché");
+    assert.equal(JSON.stringify(mine).includes(fx.students.s3), false);
+    const skipped = await one(
+      `SELECT status, last_error FROM communication_channel_deliveries WHERE event_key = $1 AND user_id = $2 AND channel = 'PUSH'`,
+      [key, USERS.parent2],
+    );
+    assert.equal(skipped.status, "skipped");
+    assert.equal(skipped.last_error, "access_revoked");
+  } finally {
+    await pool.query("UPDATE contact_relations SET status = 'active' WHERE contact_id = ANY($1::uuid[]) AND student_id = $2", [[c1.id, c2.id], fx.students.s3]);
+  }
 });

@@ -178,3 +178,35 @@ test("PR3-U-09 : données Push — vue d'une liste fermée, identifiants UUID, a
   assert.equal("studentId" in forged, false, "identifiant non UUID jamais transmis");
   assert.equal(JSON.stringify(forged).includes("Sami"), false);
 });
+
+const { createPushTargetGuard } = require("./communicationChannelFanout");
+
+test("PR3-U-10 : contrôle Push avant envoi — pédagogie fail-closed sans liaison SQL, autres types inchangés", async () => {
+  const guard = createPushTargetGuard({});
+  const row = { school_id: "88888888-8888-4888-8888-888888888888", user_id: "99999999-9999-4999-8999-999999999999", notification_id: "77777777-7777-4777-8777-777777777777" };
+  assert.deepEqual(
+    await guard(row, { eventType: "pedagogy.chapter.started", navigationTarget: { ...TARGET, view: "family", studentId: ST_A } }),
+    { skipped: "access_unverified" },
+  );
+  const other = { eventType: "payment.recorded", navigationTarget: { type: "payment", paymentId: ST_A } };
+  assert.deepEqual(await guard(row, other), { payload: other });
+});
+
+test("PR3-U-11 : contrôle Push avant envoi — identifiant d'un autre établissement ⇒ cible retirée (tous types)", async () => {
+  const db = {
+    async one() { return null; },
+    async all(sql, [candidates]) {
+      // Le paiement existe dans un autre établissement.
+      return /FROM payments/.test(sql) ? candidates.map((id) => ({ id })) : [];
+    },
+  };
+  const guard = createPushTargetGuard(db);
+  const row = { school_id: "88888888-8888-4888-8888-888888888888", user_id: "99999999-9999-4999-8999-999999999999" };
+  const guarded = await guard(row, { eventType: "payment.recorded", navigationTarget: { type: "payment", paymentId: ST_A } });
+  assert.deepEqual(guarded.payload.navigationTarget, {});
+  // Pédagogie : destinataire introuvable / non réautorisé ⇒ aucun Push.
+  assert.deepEqual(
+    await guard({ ...row, notification_id: "77777777-7777-4777-8777-777777777777" }, { eventType: "pedagogy.progress.submitted", navigationTarget: { ...TARGET, view: "validation" } }),
+    { skipped: "access_revoked" },
+  );
+});

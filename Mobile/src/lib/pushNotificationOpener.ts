@@ -1,8 +1,8 @@
 import { navigationRef } from "../navigation/rootNavigation";
 import { safeLogger } from "../services/safeLogger";
-import { markInternalNotificationRead } from "../services/internalNotificationsApi";
+import { getInternalNotification, markInternalNotificationRead } from "../services/internalNotificationsApi";
 import { notifyInternalNotificationsChanged } from "./internalNotificationsRead";
-import { openResolvedNotification } from "./notificationNavigationOpen";
+import { openNotificationWithServerCheck, openResolvedNotification } from "./notificationNavigationOpen";
 import type {
   AllowedPushDestination,
   AllowedPushNavigationParams,
@@ -35,9 +35,11 @@ export function createPushNotificationOpener(getSession: SessionGetter) {
   ) => {
     const target: ResolvedNotificationNavigation =
       resolved ?? { destination, params, resolved: destination !== "Home", meta: {} };
-    openResolvedNotification(target, getSession(), {
+    void openNotificationWithServerCheck(target, getSession(), {
       navigation: navigationRef,
       markRead: (notificationId, schoolCode) => markInternalNotificationRead(notificationId, schoolCode),
+      // Pédagogie : destination relue sur le serveur (réautorisée), jamais celle du seul Push.
+      verifyNotification: (notificationId, schoolCode) => getInternalNotification(notificationId, schoolCode),
       onReadChanged: notifyInternalNotificationsChanged,
       selectStudent: (studentId) => studentSelector?.(studentId),
       onDecision: ({ destination, reason }) => {

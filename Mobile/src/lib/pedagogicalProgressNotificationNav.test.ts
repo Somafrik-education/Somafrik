@@ -19,6 +19,7 @@ import {
 } from "./pushNotificationDestinations";
 import {
   decideNotificationOpen,
+  openNotificationWithServerCheck,
   openResolvedNotification,
   resetNotificationOpenStateForTests,
 } from "./notificationNavigationOpen";
@@ -88,6 +89,12 @@ function makeRef(routeNames: string[]) {
     },
   };
 }
+
+/** Notification relue sur le serveur (`GET /internal-notifications/:id`), réautorisée. */
+function serverRecord(view: string, extra: Record<string, unknown> = {}) {
+  return { id: NOTIF, schoolCode: SCHOOL, eventType: "pedagogy.chapter.started", navigationTarget: { ...BASE, view, ...extra } };
+}
+const REVOKED_RECORD = { id: NOTIF, schoolCode: SCHOOL, eventType: "pedagogy.chapter.started", navigationTarget: {}, metadataSafe: {}, accessRevoked: true };
 
 const cases: Array<{ id: string; run: () => void | Promise<void> }> = [
   {
@@ -195,10 +202,11 @@ const cases: Array<{ id: string; run: () => void | Promise<void> }> = [
       resetNotificationOpenStateForTests();
       const { ref, calls } = makeRef(ROUTES);
       const selected: string[] = [];
-      const decision = await openResolvedNotification(resolveNotificationPushData(push("family", { studentId: CHILD_B })), parent, {
+      const decision = await openNotificationWithServerCheck(resolveNotificationPushData(push("family", { studentId: CHILD_B })), parent, {
         navigation: ref,
         selectStudent: (id: string) => selected.push(id),
-      } as never);
+        verifyNotification: async () => serverRecord("family", { studentId: CHILD_B }),
+      });
       assert.equal(decision.ok, true);
       assert.deepEqual(calls, [["ClassJournal", { studentId: CHILD_B, chapterId: CHAPTER }]]);
       // Aucune présélection globale imposée : le paramètre de route initialise une seule fois le
@@ -217,6 +225,96 @@ const cases: Array<{ id: string; run: () => void | Promise<void> }> = [
         decideNotificationOpen(resolveNotificationPushData(push("validation")), validator, ["Home", "InternalNotifications"]),
         { ok: false, reason: "route_unavailable" },
       );
+    },
+  },
+  {
+    id: "PEDAGO-NAV-08 aucune ouverture pédagogique sans relecture serveur (le pointeur n'est pas un droit)",
+    async run() {
+      resetNotificationOpenStateForTests();
+      const { ref, calls } = makeRef(ROUTES);
+      const marked: string[] = [];
+      const decision = await openResolvedNotification(resolveNotificationPushData(push("validation")), validator, {
+        navigation: ref,
+        markRead: async (id: string) => { marked.push(id); },
+      } as never);
+      assert.deepEqual(decision, { ok: false, reason: "access_revoked" });
+      assert.deepEqual(calls.map(([name]) => name), ["Home"]);
+      assert.deepEqual(marked, []);
+      // Sans vérificateur ni identifiant de notification : refus.
+      const noVerifier = await openNotificationWithServerCheck(resolveNotificationPushData(push("validation")), validator, { navigation: makeRef(ROUTES).ref });
+      assert.deepEqual(noVerifier, { ok: false, reason: "access_revoked" });
+      const noId = await openNotificationWithServerCheck(
+        resolveNotificationPushData({ ...push("validation"), notificationId: undefined }),
+        validator,
+        { navigation: makeRef(ROUTES).ref, verifyNotification: async () => serverRecord("validation") },
+      );
+      assert.deepEqual(noId, { ok: false, reason: "access_revoked" });
+    },
+  },
+  {
+    id: "PEDAGO-NAV-09 session obsolète : droits encore présents localement, accès retiré côté serveur ⇒ refus",
+    async run() {
+      for (const [who, data] of [
+        [validator, push("validation")],
+        [teacher, push("course")],
+        [parent, push("family", { studentId: CHILD_B })],
+        [student, push("student", { studentId: CHILD_A })],
+      ] as const) {
+        resetNotificationOpenStateForTests();
+        const { ref, calls } = makeRef(ROUTES);
+        const marked: string[] = [];
+        const asked: Array<[string, string]> = [];
+        const decision = await openNotificationWithServerCheck(resolveNotificationPushData(data), who, {
+          navigation: ref,
+          markRead: async (id: string) => { marked.push(id); },
+          verifyNotification: async (id: string, schoolCode: string) => { asked.push([id, schoolCode]); return REVOKED_RECORD; },
+        });
+        assert.deepEqual(decision, { ok: false, reason: "access_revoked" }, String(data.view));
+        assert.deepEqual(asked, [[NOTIF, SCHOOL]], "relecture serveur de la notification");
+        assert.deepEqual(calls.map(([name]) => name), ["Home"], "refus : accueil uniquement");
+        assert.deepEqual(marked, [], "jamais marquée lue");
+      }
+    },
+  },
+  {
+    id: "PEDAGO-NAV-10 serveur en refus (404 / 403 / réseau) ⇒ refus, rien n'est ouvert",
+    async run() {
+      for (const failure of [Object.assign(new Error("Introuvable"), { status: 404 }), Object.assign(new Error("Refusé"), { status: 403 }), new Error("réseau")]) {
+        resetNotificationOpenStateForTests();
+        const { ref, calls } = makeRef(ROUTES);
+        const decision = await openNotificationWithServerCheck(resolveNotificationPushData(push("course")), teacher, {
+          navigation: ref,
+          verifyNotification: async () => { throw failure; },
+        }, { onRefused: "stay" });
+        assert.deepEqual(decision, { ok: false, reason: "access_revoked" });
+        assert.deepEqual(calls, [], "centre in-app : on reste sur place");
+      }
+    },
+  },
+  {
+    id: "PEDAGO-NAV-11 la destination servie par le serveur prime sur le Push (enfant encore rattaché, vue)",
+    async run() {
+      resetNotificationOpenStateForTests();
+      const { ref, calls } = makeRef(ROUTES);
+      const marked: string[] = [];
+      // Le Push désignait l'enfant B ; le serveur ne sert plus que l'enfant A (B détaché).
+      const decision = await openNotificationWithServerCheck(resolveNotificationPushData(push("family", { studentId: CHILD_B })), parent, {
+        navigation: ref,
+        markRead: async (id: string) => { marked.push(id); },
+        verifyNotification: async () => serverRecord("family", { studentId: CHILD_A }),
+      });
+      assert.equal(decision.ok, true);
+      assert.deepEqual(calls, [["ClassJournal", { studentId: CHILD_A, chapterId: CHAPTER }]]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert.deepEqual(marked, [NOTIF], "marquée lue après ouverture effective");
+      // Le serveur sert une autre vue que le Push : refus (aucune escalade par le Push).
+      resetNotificationOpenStateForTests();
+      const other = makeRef(ROUTES);
+      const mismatch = await openNotificationWithServerCheck(resolveNotificationPushData(push("validation")), validator, {
+        navigation: other.ref,
+        verifyNotification: async () => serverRecord("course"),
+      });
+      assert.deepEqual(mismatch, { ok: false, reason: "access_revoked" });
     },
   },
 ];

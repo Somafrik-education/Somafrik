@@ -169,6 +169,26 @@ export type PedagoNotificationAccessInput = {
   linkedStudentIds?: readonly string[];
 };
 
+/**
+ * Notification pédagogique (type d'événement ou cible) : son ouverture exige une relecture
+ * serveur réautorisée — la ligne locale (ou un Push) n'est qu'un pointeur, jamais un droit.
+ */
+const PEDAGO_PROGRESS_EVENT_TYPES = new Set([
+  "pedagogy.chapter.started",
+  "pedagogy.chapter.completed",
+  "pedagogy.progress.submitted",
+  "pedagogy.progress.validated",
+  "pedagogy.progress.correction_requested",
+  "pedagogy.chapter.reopened",
+]);
+
+export function isPedagoNotificationRecord(record: { eventType?: unknown; navigationTarget?: unknown }): boolean {
+  // Six événements de progression uniquement (les notes / bulletins `pedagogy.grade.*` sont hors module).
+  if (PEDAGO_PROGRESS_EVENT_TYPES.has(String(record?.eventType ?? ""))) return true;
+  const target = record?.navigationTarget;
+  return Boolean(target && typeof target === "object" && (target as { type?: unknown }).type === "pedagogical_progress");
+}
+
 export const PEDAGO_NOTIFICATION_ACCESS_REVOKED_MESSAGE =
   "Cette ressource n'est plus accessible avec vos droits actuels.";
 
