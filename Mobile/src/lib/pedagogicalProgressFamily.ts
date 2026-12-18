@@ -142,9 +142,17 @@ export function createFamilyOverviewLoader<T>(
         },
       );
     },
+    /** Perte de focus / démontage : requêtes en vol invalidées ET vue effacée. */
     dispose() {
       generation += 1;
+      emit({ scopeKey: "", overview: null, error: null, loading: false });
     },
     getState: () => state,
   };
+}
+
+/** Vue du détail affichable seulement pour la session et l'élève rattaché actifs, sinon null. */
+export function familyOverviewFor<T>(state: FamilyOverviewState<T>, sessionKey: string, studentId: string | null): T | null {
+  if (!studentId) return null;
+  return state.scopeKey === `${sessionKey}::${studentId}` ? state.overview : null;
 }

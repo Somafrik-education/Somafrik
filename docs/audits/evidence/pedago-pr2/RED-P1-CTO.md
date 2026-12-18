@@ -24,3 +24,25 @@ AssertionError: expected <div role="alert" …(1)>…(2)</div> to be null
 AssertionError: expected <p><span …(1)></span></p> to be null
 ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
 ```
+
+## P1-02 résiduel — exécuté sur f48c16d, avant correction
+
+### Mobile — Mobile/src/lib/pedagogicalProgressFamily.selection.test.ts
+```
+FAIL P1-02 changement de compte : réponses tardives de l'ancienne session conservées puis ignorées: garde d'affichage par scopeKey absente
+FAIL P1-02 perte d'accès 401 en cours de pagination : données, événements et curseur effacés: vue effacée
+FAIL P1-02 perte d'accès 403 en cours de pagination : données, événements et curseur effacés: vue effacée
+FAIL P1-02 perte d'accès 404 en cours de pagination : données, événements et curseur effacés: vue effacée
+FAIL P1-02 détail matière : changement de cible et révocation sans donnée obsolète: vue effacée à la perte de focus
+```
+
+### Web — web/src/pages/pedagogicalProgress/ClassJournalPage.isolation.test.tsx
+```
+      Tests  3 failed | 4 passed (7)
+     × perte d'accès 401 en cours de pagination : données, événements et curseur effacés 25ms
+     × perte d'accès 403 en cours de pagination : données, événements et curseur effacés 21ms
+     × perte d'accès 404 en cours de pagination : données, événements et curseur effacés 20ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+```
+
+Le scénario Web « changement de compte » passait déjà sur f48c16d. Il est conservé comme test de non-régression ; la garde d'affichage par scopeKey est ajoutée en défense en profondeur.

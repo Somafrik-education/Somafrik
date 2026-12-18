@@ -8,7 +8,7 @@ import { useCallback, useState } from "react";
 import { ActivityIndicator, ScrollView, Text, View } from "react-native";
 import { useFocusEffect, useRoute } from "@react-navigation/native";
 import { DECLARED_LABEL, FAMILY_VALIDATION_LABELS, familyChapterGroup, formatPercent, pedagoErrorMessage } from "../../lib/pedagogicalProgress";
-import { createFamilyOverviewLoader, linkedFamilyStudentId, type FamilyOverviewState } from "../../lib/pedagogicalProgressFamily";
+import { createFamilyOverviewLoader, familyOverviewFor, linkedFamilyStudentId, type FamilyOverviewState } from "../../lib/pedagogicalProgressFamily";
 import type { FamilyCourse, StudentOverview } from "../../lib/pedagogicalProgressTypes";
 import { pedagoOutboxSession, usePedagoSession } from "../../lib/usePedagoSession";
 import { useStackScreenBottomPadding } from "../../lib/screenLayout";
@@ -40,8 +40,14 @@ export default function CourseProgressDetailScreen() {
     }, [loader, sessionKey, studentId]),
   );
 
-  const overview = view.overview;
-  const error = !studentId ? "Cet élève n'est pas rattaché à votre compte." : view.error ? pedagoErrorMessage(view.error) : null;
+  // Garde d'affichage : vue rendue seulement pour la session et l'élève rattaché actifs.
+  const inScope = Boolean(studentId) && view.scopeKey === `${sessionKey}::${studentId}`;
+  const overview = familyOverviewFor(view, sessionKey, studentId);
+  const error = !studentId
+    ? "Cet élève n'est pas rattaché à votre compte."
+    : inScope && view.error
+      ? pedagoErrorMessage(view.error)
+      : null;
 
   const course: FamilyCourse | undefined = overview?.courses.find((row) => row.schoolCourseId === schoolCourseId);
   const validatedOnly = Boolean(overview?.validatedOnly);

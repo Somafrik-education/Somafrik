@@ -172,3 +172,15 @@ Preuves RED : `docs/audits/evidence/pedago-pr2/RED-P1-CTO.md`.
 Verrou d'activation `SOMAFRIK_PEDAGO_PROGRESS_ACTIVATION` inchangé (fermé).
 L'exception L4-09 n'est pas élargie : aucune nouvelle ancre, aucun nouveau fichier garde.
 
+### 12.1 Clôture du P1-02 résiduel (second contrôle CTO)
+
+Le second contrôle CTO a validé P1-01, P1-03 et P1-04. Les tests de régression du résiduel P1-02 ont été écrits avant la correction et exécutés en RED sur `f48c16d`. Preuves : `RED-P1-CTO.md`, section « P1-02 résiduel ». Aucun changement backend.
+
+| Exigence | Correction | Web | Mobile | Test |
+|---|---|---|---|---|
+| HTTP 401 / 403 / 404 = perte d'accès | `isFamilyAccessLoss`. Au chargement initial comme en pagination, la vue, les événements et le curseur sont effacés et l'erreur s'affiche. Une erreur transitoire (500) conserve les données et le curseur pour une nouvelle tentative. | `ClassJournalPage` | `ClassJournalScreen` | Web : `it.each([401, 403, 404])` révocation en cours de pagination. Mobile : 401, 403, 404, puis 500. |
+| Perte de focus du détail matière | `createFamilyOverviewLoader.dispose()` invalide les requêtes en vol **et** efface la vue. | sans objet | `CourseProgressDetailScreen` | Mobile : vue chargée puis `dispose()` : vue nulle. Révocation 401 d'une vue chargée. |
+| Garde d'affichage par scopeKey | `familyJournalView(state, session, élève)` et `familyOverviewFor(...)` : si le scopeKey de l'état ne correspond pas à la session et à l'élève actifs, rien des anciennes données n'est rendu. | `ClassJournalPage` | `ClassJournalScreen`, `CourseProgressDetailScreen` | Mobile : autre compte et autre élève donnent une vue vide. Web : changement de compte par re-rendu. |
+| Test de changement de session renforcé | Le faux HTTP conserve **toutes** les promesses (`all`). Les anciennes promesses du compte 1 (vue, première page, page 2, rechargement) sont gardées explicitement puis résolues après le passage au compte 2, dans le désordre. | Web : la promesse de page 2 de l'ancien compte est gardée puis résolue. | Mobile : 4 promesses de l'ancien compte. | Seules les réponses du compte 2 sont rendues ; aucun curseur de l'ancien compte n'est repris. |
+| Parité du contrôleur | Ajouts dans `lib/pedagogicalProgress.ts`, identique sur Web et Mobile. | oui | oui | `pedagogicalProgress.parity.test.ts` |
+

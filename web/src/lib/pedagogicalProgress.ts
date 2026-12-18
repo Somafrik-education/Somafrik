@@ -317,6 +317,22 @@ export function emptyFamilyJournal(scopeKey = "", studentId = ""): FamilyJournal
   return { scopeKey, studentId, overview: null, events: [], cursor: null, error: null, loading: false, loadingMore: false };
 }
 
+/** HTTP 401 / 403 / 404 : l'accès au journal de cet élève est perdu (révocation, détachement, session). */
+export function isFamilyAccessLoss(error: unknown): boolean {
+  const raw = (error as { status?: unknown; statusCode?: unknown } | null) ?? null;
+  const status = Number(raw?.status ?? raw?.statusCode ?? 0);
+  return status === 401 || status === 403 || status === 404;
+}
+
+/**
+ * Données affichables pour la session et l'élève ACTIFS : si le périmètre de l'état ne correspond
+ * pas (changement de compte ou d'élève pas encore rechargé), rien des anciennes données n'est rendu.
+ */
+export function familyJournalView(state: FamilyJournalState, sessionKey: string, studentId: string): FamilyJournalState {
+  const scopeKey = familyJournalScopeKey(sessionKey, studentId);
+  return state.scopeKey === scopeKey ? state : { ...emptyFamilyJournal(scopeKey, studentId), loading: Boolean(studentId) };
+}
+
 export function createFamilyJournalController(api: FamilyJournalApi, onChange: (state: FamilyJournalState) => void) {
   let generation = 0;
   let state = emptyFamilyJournal();
@@ -359,6 +375,11 @@ export function createFamilyJournalController(api: FamilyJournalApi, onChange: (
       },
       (error: unknown) => {
         if (!current(gen, scopeKey)) return;
+        if (isFamilyAccessLoss(error)) {
+          // Accès perdu : vue, événements et curseur déjà chargés sont effacés.
+          emit({ ...state, overview: null, events: [], cursor: null, error, loadingMore: false });
+          return;
+        }
         emit({ ...state, error, loadingMore: false });
       },
     );

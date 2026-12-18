@@ -12,6 +12,7 @@ import {
   createFamilyJournalController,
   emptyFamilyJournal,
   familyChapterGroup,
+  familyJournalView,
   formatDay,
   journalSentence,
   pedagoErrorMessage,
@@ -41,8 +42,10 @@ export default function ClassJournalScreen() {
     }, [controller, sessionKey, studentId]),
   );
 
-  const { overview, events, cursor, loadingMore } = journal;
-  const error = journal.error ? pedagoErrorMessage(journal.error) : null;
+  // Garde d'affichage : seules les données du périmètre actif (session + élève) sont rendues.
+  const shown = familyJournalView(journal, sessionKey, studentId);
+  const { overview, events, cursor, loadingMore } = shown;
+  const error = shown.error ? pedagoErrorMessage(shown.error) : null;
   const more = () => controller.more();
 
   return (

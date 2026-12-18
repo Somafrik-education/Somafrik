@@ -21,6 +21,7 @@ import {
   createFamilyJournalController,
   emptyFamilyJournal,
   familyChapterGroup,
+  familyJournalView,
   familyStudentId,
   formatDay,
   formatPercent,
@@ -64,8 +65,10 @@ export function ClassJournalPage() {
     return () => controller.dispose();
   }, [controller, sessionKey, studentId]);
 
-  const { overview, events, cursor, loadingMore } = journal;
-  const error = journal.error ? pedagoErrorMessage(journal.error) : null;
+  // Garde d'affichage : seules les données du périmètre actif (session + élève) sont rendues.
+  const shown = familyJournalView(journal, sessionKey, studentId);
+  const { overview, events, cursor, loadingMore } = shown;
+  const error = shown.error ? pedagoErrorMessage(shown.error) : null;
 
   const chooseStudent = (id: string) => {
     const next = new URLSearchParams(params);

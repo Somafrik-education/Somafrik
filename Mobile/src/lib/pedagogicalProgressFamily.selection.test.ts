@@ -52,16 +52,20 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 /** API simulée : chaque appel est journalisé et reste en vol jusqu'à résolution explicite. */
 function fakeHttp() {
   const calls: string[] = [];
+  /** Dernière promesse par clé (raccourci) ; `all` conserve TOUTES les promesses, anciennes comprises. */
   const pending = new Map<string, Deferred<any>>();
+  const all = new Map<string, Deferred<any>[]>();
   const open = (key: string) => {
     calls.push(key);
     const d = deferred<any>();
     pending.set(key, d);
+    all.set(key, [...(all.get(key) ?? []), d]);
     return d.promise;
   };
   return {
     calls,
     pending,
+    all,
     api: {
       getStudentOverview: (studentId: string) => open(`overview:${studentId}`),
       getStudentJournal: (studentId: string, params: { cursor?: string } = {}) => open(`journal:${studentId}:${params.cursor ?? ""}`),
@@ -161,11 +165,86 @@ async function main() {
     http.pending.get(`journal:${B}:cursor-B`)!.reject(Object.assign(new Error("refus"), { status: 403 }));
     await http.answer(C, ["c1"], null);
     assert.equal(journal.getState().error, null, "erreur de B jamais affichée sur C");
-    // Changement de session (déconnexion / autre compte) : même élève, nouveau périmètre.
-    void journal.select("s2", C);
-    http.pending.get(`journal:${C}:`)!.resolve({ events: [{ id: "stale" }], nextCursor: null });
+  });
+
+  await check("P1-02 changement de compte : réponses tardives de l'ancienne session conservées puis ignorées", async () => {
+    const http = fakeHttp();
+    const journal = shared.createFamilyJournalController(http.api as never, () => undefined);
+    // Compte 1 : chargement initial A + pagination en vol.
+    void journal.select("parent-1|CD-1", A);
+    const s1Overview = http.all.get(`overview:${A}`)![0];
+    const s1Journal = http.all.get(`journal:${A}:`)![0];
+    s1Overview.resolve({ studentId: A, className: "6e" });
+    s1Journal.resolve({ events: [{ id: "s1-a1" }], nextCursor: "s1-cursor" });
     await tick();
-    assert.ok(!journal.getState().events.some((event) => event.id === "stale"), "réponse de l'ancienne session ignorée");
+    void journal.more();
+    const s1Page2 = http.all.get(`journal:${A}:s1-cursor`)![0];
+    // Second chargement du compte 1 laissé en vol (rechargement), puis changement de compte.
+    void journal.select("parent-1|CD-1", A);
+    const s1OverviewLate = http.all.get(`overview:${A}`)![1];
+    const s1JournalLate = http.all.get(`journal:${A}:`)![1];
+    void journal.select("parent-2|CD-1", A);
+    const s2Overview = http.all.get(`overview:${A}`)![2];
+    const s2Journal = http.all.get(`journal:${A}:`)![2];
+    assert.notEqual(s1OverviewLate, s2Overview, "promesses distinctes conservées");
+    assert.deepEqual(journal.getState().events, [], "aucune donnée du compte 1 après le changement");
+    assert.equal(journal.getState().overview, null);
+    // Réponses tardives du compte 1, dans le désordre.
+    s1Page2.resolve({ events: [{ id: "s1-a2" }], nextCursor: "s1-cursor-2" });
+    s1JournalLate.resolve({ events: [{ id: "s1-late" }], nextCursor: "s1-late-cursor" });
+    s1OverviewLate.resolve({ studentId: A, className: "compte-1" });
+    await tick();
+    let state = journal.getState();
+    assert.equal(state.overview, null, "vue tardive du compte 1 ignorée");
+    assert.deepEqual(state.events, [], "événements tardifs du compte 1 ignorés");
+    assert.equal(state.cursor, null, "curseur du compte 1 jamais repris");
+    // Réponse du compte 2 : seule retenue.
+    s2Overview.resolve({ studentId: A, className: "compte-2" });
+    s2Journal.resolve({ events: [{ id: "s2-a1" }], nextCursor: null });
+    await tick();
+    state = journal.getState();
+    assert.equal(state.overview?.className, "compte-2");
+    assert.deepEqual(state.events.map((event) => event.id), ["s2-a1"]);
+    assert.equal(state.scopeKey, shared.familyJournalScopeKey("parent-2|CD-1", A));
+    // Vue protégée par périmètre : affichage refusé si la session ou l'élève actifs diffèrent.
+    assert.equal(typeof shared.familyJournalView, "function", "garde d'affichage par scopeKey absente");
+    assert.deepEqual(shared.familyJournalView(state, "parent-2|CD-1", A).events.map((event) => event.id), ["s2-a1"]);
+    assert.deepEqual(shared.familyJournalView(state, "parent-1|CD-1", A).events, [], "autre compte : rien affiché");
+    assert.equal(shared.familyJournalView(state, "parent-2|CD-1", A).overview?.className, "compte-2");
+    assert.equal(shared.familyJournalView(state, "parent-2|CD-1", B).overview, null, "autre élève : rien affiché");
+    assert.equal(shared.familyJournalView(state, "parent-2|CD-1", B).cursor, null);
+  });
+
+  for (const status of [401, 403, 404]) {
+    await check(`P1-02 perte d'accès ${status} en cours de pagination : données, événements et curseur effacés`, async () => {
+      const http = fakeHttp();
+      const journal = shared.createFamilyJournalController(http.api as never, () => undefined);
+      void journal.select("s", A);
+      await http.answer(A, ["a1", "a2"], "cursor-A");
+      void journal.more();
+      http.pending.get(`journal:${A}:cursor-A`)!.reject(Object.assign(new Error("accès"), { status }));
+      await tick();
+      const state = journal.getState();
+      assert.equal(state.overview, null, "vue effacée");
+      assert.deepEqual(state.events, [], "événements effacés");
+      assert.equal(state.cursor, null, "curseur effacé");
+      assert.ok(state.error, "erreur d'accès affichée");
+      assert.equal(state.loadingMore, false);
+    });
+  }
+
+  await check("P1-02 erreur transitoire (500) en pagination : données conservées, erreur affichée", async () => {
+    const http = fakeHttp();
+    const journal = shared.createFamilyJournalController(http.api as never, () => undefined);
+    void journal.select("s", A);
+    await http.answer(A, ["a1"], "cursor-A");
+    void journal.more();
+    http.pending.get(`journal:${A}:cursor-A`)!.reject(Object.assign(new Error("panne"), { status: 500 }));
+    await tick();
+    const state = journal.getState();
+    assert.deepEqual(state.events.map((event) => event.id), ["a1"]);
+    assert.equal(state.cursor, "cursor-A", "nouvelle tentative possible");
+    assert.ok(state.error);
   });
 
   await check("P1-02 détail matière : changement de cible et révocation sans donnée obsolète", async () => {
@@ -195,6 +274,30 @@ async function main() {
     await tick();
     assert.equal(loader.getState().overview, null);
     assert.ok(loader.getState().error, "erreur de révocation affichée");
+    // Perte de focus : la vue est effectivement effacée (pas seulement les requêtes invalidées).
+    void loader.load("s", C);
+    pending.get(C)!.resolve({ studentId: C });
+    await tick();
+    assert.equal(loader.getState().overview?.studentId, C);
+    loader.dispose();
+    assert.equal(loader.getState().overview, null, "vue effacée à la perte de focus");
+    assert.equal(loader.getState().error, null);
+    // Révocation d'une vue déjà chargée : aucune donnée conservée.
+    void loader.load("s", A);
+    const reloadA = pending.get(A)!;
+    reloadA.resolve({ studentId: A });
+    await tick();
+    void loader.load("s", A);
+    pending.get(A)!.reject(Object.assign(new Error("révoqué"), { status: 401 }));
+    await tick();
+    assert.equal(loader.getState().overview, null, "révocation : vue effacée");
+    // Garde d'affichage : une vue d'une autre session ou d'un autre élève n'est jamais rendue.
+    assert.equal(typeof family.familyOverviewFor, "function", "garde d'affichage du détail absente");
+    const shownState = { scopeKey: "s::" + B, overview: { studentId: B }, error: null, loading: false };
+    assert.equal(family.familyOverviewFor(shownState, "s", B)?.studentId, B);
+    assert.equal(family.familyOverviewFor(shownState, "s2", B), null, "autre compte");
+    assert.equal(family.familyOverviewFor(shownState, "s", C), null, "autre élève");
+    assert.equal(family.familyOverviewFor(shownState, "s", null), null, "élève non rattaché");
     // Élève non rattaché : aucune requête.
     void loader.load("s", family.linkedFamilyStudentId(parent as never, X));
     assert.ok(!calls.includes(X), "aucun appel pour un élève non rattaché");

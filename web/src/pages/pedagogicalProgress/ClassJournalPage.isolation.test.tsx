@@ -61,11 +61,14 @@ const eventOf = (id: string, chapterTitle: string) => ({
 function httpLog() {
   const overview = new Map<string, Deferred<unknown>>();
   const journal = new Map<string, Deferred<unknown>>();
+  /** Toutes les promesses, anciennes comprises (réponses tardives d'une session précédente). */
+  const all: Array<{ key: string; d: Deferred<unknown> }> = [];
   const calls: string[] = [];
   api.getStudentOverview.mockImplementation((studentId: string) => {
     calls.push(`overview:${studentId}`);
     const d = deferred<unknown>();
     overview.set(studentId, d);
+    all.push({ key: `overview:${studentId}`, d });
     return d.promise;
   });
   api.getStudentJournal.mockImplementation((studentId: string, params: { cursor?: string } = {}) => {
@@ -73,22 +76,28 @@ function httpLog() {
     calls.push(`journal:${key}`);
     const d = deferred<unknown>();
     journal.set(key, d);
+    all.push({ key: `journal:${key}`, d });
     return d.promise;
   });
-  return { overview, journal, calls };
+  return { overview, journal, calls, all };
 }
 
-function renderJournal(path: string) {
-  return render(
+function journalTree(path: string) {
+  return (
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/journal-de-classe" element={<ClassJournalPage />} />
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
 }
 
+function renderJournal(path: string) {
+  return render(journalTree(path));
+}
+
 beforeEach(() => {
+  auth.user.id = "parent-1";
   api.getStudentOverview.mockReset();
   api.getStudentJournal.mockReset();
   auth.user.children = [
@@ -171,5 +180,56 @@ describe("P1-02 — isolation des réponses asynchrones (Web)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Afficher plus" }));
     expect(http.calls).toContain(`journal:${B}:cursor-B`);
     expect(http.calls.filter((call) => call === `journal:${B}:cursor-A`)).toHaveLength(0);
+  });
+
+  it.each([401, 403, 404])("perte d'accès %i en cours de pagination : données, événements et curseur effacés", async (status) => {
+    const http = httpLog();
+    renderJournal(`/journal-de-classe?studentId=${A}`);
+    await act(async () => {
+      http.overview.get(A)!.resolve(overviewOf(A, "6e A"));
+      http.journal.get(`${A}:`)!.resolve({ events: [eventOf("a1", "Chapitre-A1")], nextCursor: "cursor-A" });
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Afficher plus" }));
+    await act(async () => {
+      http.journal.get(`${A}:cursor-A`)!.reject(Object.assign(new Error("Accès retiré"), { status }));
+    });
+    expect(screen.queryByText(/Chapitre-A1/)).toBeNull();
+    expect(screen.queryByText("6e A")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Afficher plus" })).toBeNull();
+    expect(screen.getByRole("alert")).toBeTruthy();
+  });
+
+  it("changement de compte : anciennes données jamais affichées, réponses tardives de l'ancien compte ignorées", async () => {
+    const http = httpLog();
+    const view = renderJournal(`/journal-de-classe?studentId=${A}`);
+    await act(async () => {
+      http.overview.get(A)!.resolve(overviewOf(A, "compte-1"));
+      http.journal.get(`${A}:`)!.resolve({ events: [eventOf("a1", "Chapitre-compte-1")], nextCursor: "cursor-1" });
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Afficher plus" }));
+    const oldPage = http.all.find((row) => row.key === `journal:${A}:cursor-1`)!.d;
+
+    // Autre compte (même enfant rattaché) sur le même navigateur.
+    auth.user.id = "parent-2";
+    view.rerender(journalTree(`/journal-de-classe?studentId=${A}`));
+    expect(screen.queryByText(/Chapitre-compte-1/)).toBeNull();
+    expect(screen.queryByText("compte-1")).toBeNull();
+    await waitFor(() => expect(http.all.filter((row) => row.key === `overview:${A}`)).toHaveLength(2));
+    const [newOverview] = http.all.filter((row) => row.key === `overview:${A}`).slice(1);
+    const [newJournal] = http.all.filter((row) => row.key === `journal:${A}:`).slice(1);
+
+    // Réponse tardive de l'ancien compte.
+    await act(async () => {
+      oldPage.resolve({ events: [eventOf("a2", "Chapitre-compte-1-page-2")], nextCursor: "cursor-1b" });
+    });
+    expect(screen.queryByText(/Chapitre-compte-1/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Afficher plus" })).toBeNull();
+
+    await act(async () => {
+      newOverview.d.resolve(overviewOf(A, "compte-2"));
+      newJournal.d.resolve({ events: [eventOf("b1", "Chapitre-compte-2")], nextCursor: null });
+    });
+    expect(await screen.findByText(/Chapitre-compte-2/)).toBeTruthy();
+    expect(screen.queryByText(/Chapitre-compte-1/)).toBeNull();
   });
 });
