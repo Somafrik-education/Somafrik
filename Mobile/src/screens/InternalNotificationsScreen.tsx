@@ -22,7 +22,7 @@ import { useInternalNotificationsUnreadCount } from "../lib/internalNotification
 import { resolveNotificationRecord, type AllowedPushDestination } from "../lib/pushNotificationDestinations";
 import {
   decideNotificationOpen,
-  openResolvedNotification,
+  openNotificationWithServerCheck,
   registeredRouteNamesOf,
 } from "../lib/notificationNavigationOpen";
 import { navigationRef } from "../navigation/rootNavigation";
@@ -32,6 +32,7 @@ import {
   archiveInternalNotification,
   createInternalNotification,
   downloadInternalNotificationAttachment,
+  getInternalNotification,
   listInternalNotifications,
   markInternalNotificationRead,
   uploadInternalNotificationAttachment,
@@ -156,8 +157,8 @@ export default function InternalNotificationsScreen() {
   }
 
   /** Même résolveur et mêmes contrôles que le Push (NOTIF-MOBILE-NAV). */
-  function openNavigationTarget(row: InternalNotificationRecord) {
-    const decision = openResolvedNotification(
+  async function openNavigationTarget(row: InternalNotificationRecord) {
+    const decision = await openNotificationWithServerCheck(
       resolveNotificationRecord(row),
       session,
       {
@@ -166,11 +167,23 @@ export default function InternalNotificationsScreen() {
         // Le centre marque lu avec mise à jour locale de la ligne et du compteur.
         markRead: row.readAt ? undefined : () => markRead(row),
         selectStudent: setSelectedStudentId,
+        // Pédagogie : relecture serveur réautorisée ; la ligne locale est remplacée (masquée si
+        // l'accès est perdu).
+        verifyNotification: async (notificationId, schoolCode) => {
+          const fresh = await getInternalNotification(notificationId, schoolCode);
+          setRows((current) => current.map((item) => (item.id === row.id ? { ...item, ...fresh } : item)));
+          return fresh;
+        },
       },
       { onRefused: "stay" },
     );
     if (!decision.ok) {
-      Alert.alert("Ouverture impossible", "Cette notification ne renvoie vers aucune ressource consultable.");
+      Alert.alert(
+        "Ouverture impossible",
+        decision.reason === "access_revoked"
+          ? "Cette ressource n'est plus accessible avec vos droits actuels."
+          : "Cette notification ne renvoie vers aucune ressource consultable.",
+      );
     }
   }
 

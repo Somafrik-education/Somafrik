@@ -64,13 +64,14 @@ Cible : `{type:"pedagogical_progress", chapterId, programId, schoolCourseId, cla
 | Destinataire | Web | Mobile |
 |---|---|---|
 | Parent | `/journal-de-classe?studentId=<concernedStudentIds[i]>&chapterId=` | `ClassJournal {studentId, chapterId}` |
-| Élève | `/journal-de-classe?chapterId=` | `ClassJournal {chapterId}` |
+| Élève | `/journal-de-classe?studentId=&chapterId=` | `ClassJournal {studentId, chapterId}` |
 | Personnel | `/progression-pedagogique/cours/:schoolCourseId?chapterId=` | `ChapterProgress {chapterId, schoolCourseId}` |
 | Validateur | `/progression-pedagogique/validation?chapterId=` | `ValidationDetail {chapterId}` |
 
-Ces destinations existent dans PR 2. Le branchement définitif (passage de `pedagogical_progress` de
-`PENDING_DESTINATIONS` à `DESTINATIONS` côté Web, enregistrement de la destination Mobile) sera fait dans
-#1230 après le merge de PR 2.
+Branchement effectué dans #1230 après le merge de PR 2 : la vue (`validation` / `course` / `family` /
+`student`) et le `studentId` sont calculés côté serveur pour chaque destinataire ; les droits effectifs et le
+rattachement familial sont revérifiés à l'ouverture. Matrice détaillée et tests :
+`docs/audits/pedago-progression-01-pr3-notifications.md` § 5.
 
 ## 5. Captures
 

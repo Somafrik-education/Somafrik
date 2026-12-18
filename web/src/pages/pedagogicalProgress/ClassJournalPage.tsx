@@ -52,7 +52,10 @@ export function ClassJournalPage() {
   }, [parent, user, state]);
 
   const requested = params.get("studentId")?.toLowerCase() ?? "";
-  const studentId = students.find((row) => row.id === requested)?.id ?? students[0]?.id ?? "";
+  // Élève demandé (lien de notification) non rattaché ou plus rattaché : refus, jamais de repli
+  // silencieux vers un autre enfant (PR 3). Sans demande : premier enfant rattaché.
+  const requestedUnlinked = Boolean(requested) && students.length > 0 && !students.some((row) => row.id === requested);
+  const studentId = requestedUnlinked ? "" : (students.find((row) => row.id === requested)?.id ?? students[0]?.id ?? "");
   const focusChapterId = params.get("chapterId");
 
   // P1-02 : périmètre session (compte + établissement) + élève ; réponses tardives ignorées.
@@ -94,6 +97,9 @@ export function ClassJournalPage() {
                 <Select id="journal-child" value={studentId} options={students.map((row) => ({ value: row.id, label: row.label }))} onChange={(event) => chooseStudent(event.target.value)} />
               </FormField>
             </div>
+          ) : null}
+          {requestedUnlinked ? (
+            <EmptyState title="Élève non rattaché" description="Cet élève n'est pas (ou plus) rattaché à votre compte." />
           ) : null}
           {error ? <ErrorState message={error} /> : null}
           {studentId && !overview && !error ? <LoadingState message="Chargement du journal de classe…" /> : null}

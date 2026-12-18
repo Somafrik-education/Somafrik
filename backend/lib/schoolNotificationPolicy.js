@@ -28,6 +28,13 @@ const LOT_I_EVENTS = Object.freeze([
   "ANNOUNCEMENT_PUBLISHED",
   "TIMETABLE_CHANGED",
   "TEACHER_REPLACEMENT",
+  // PEDAGO-PROGRESSION-01 / PR 3 — progression pédagogique.
+  "PEDAGO_CHAPTER_STARTED",
+  "PEDAGO_CHAPTER_COMPLETED",
+  "PEDAGO_PROGRESS_SUBMITTED",
+  "PEDAGO_PROGRESS_VALIDATED",
+  "PEDAGO_CORRECTION_REQUESTED",
+  "PEDAGO_CHAPTER_REOPENED",
 ]);
 
 const RECIPIENT_CATEGORIES = Object.freeze(["PARENT", "STUDENT", "TEACHER", "SCHOOL_ADMIN"]);
@@ -43,6 +50,48 @@ const CANONICAL_ALLOWED_RECIPIENTS = Object.freeze({
   ANNOUNCEMENT_PUBLISHED: Object.freeze(["PARENT", "STUDENT", "TEACHER", "SCHOOL_ADMIN"]),
   TIMETABLE_CHANGED: Object.freeze(["TEACHER", "SCHOOL_ADMIN"]),
   TEACHER_REPLACEMENT: Object.freeze(["PARENT", "TEACHER", "SCHOOL_ADMIN"]),
+  PEDAGO_CHAPTER_STARTED: Object.freeze(["PARENT", "STUDENT"]),
+  PEDAGO_CHAPTER_COMPLETED: Object.freeze(["PARENT", "STUDENT"]),
+  PEDAGO_PROGRESS_SUBMITTED: Object.freeze(["TEACHER", "SCHOOL_ADMIN"]),
+  PEDAGO_PROGRESS_VALIDATED: Object.freeze(["PARENT", "STUDENT", "TEACHER", "SCHOOL_ADMIN"]),
+  PEDAGO_CORRECTION_REQUESTED: Object.freeze(["TEACHER", "SCHOOL_ADMIN"]),
+  PEDAGO_CHAPTER_REOPENED: Object.freeze(["TEACHER", "SCHOOL_ADMIN"]),
+});
+
+/**
+ * Canaux par défaut différents de « tout activé » (absence de ligne établissement).
+ * Progression pédagogique : IN_APP + PUSH uniquement (aucun EMAIL par défaut) ; la
+ * notification de validation aux familles est désactivée par défaut (option établissement).
+ */
+const PEDAGO_DEFAULT_CHANNELS = Object.freeze({ IN_APP: true, PUSH: true, EMAIL: false });
+const PEDAGO_FAMILY_VALIDATION_DEFAULT = Object.freeze({ IN_APP: false, PUSH: false, EMAIL: false });
+/** Canaux autorisés par événement quand ils sont restreints (absent = IN_APP, PUSH, EMAIL). */
+const PEDAGO_CHANNELS = Object.freeze(["IN_APP", "PUSH"]);
+const CANONICAL_ALLOWED_CHANNELS = Object.freeze({
+  PEDAGO_CHAPTER_STARTED: PEDAGO_CHANNELS,
+  PEDAGO_CHAPTER_COMPLETED: PEDAGO_CHANNELS,
+  PEDAGO_PROGRESS_SUBMITTED: PEDAGO_CHANNELS,
+  PEDAGO_PROGRESS_VALIDATED: PEDAGO_CHANNELS,
+  PEDAGO_CORRECTION_REQUESTED: PEDAGO_CHANNELS,
+  PEDAGO_CHAPTER_REOPENED: PEDAGO_CHANNELS,
+});
+
+function allowedChannelsOf(event) {
+  return CANONICAL_ALLOWED_CHANNELS[event] ?? CHANNELS;
+}
+
+const DEFAULT_CHANNEL_OVERRIDES = Object.freeze({
+  PEDAGO_CHAPTER_STARTED: Object.freeze({ PARENT: PEDAGO_DEFAULT_CHANNELS, STUDENT: PEDAGO_DEFAULT_CHANNELS }),
+  PEDAGO_CHAPTER_COMPLETED: Object.freeze({ PARENT: PEDAGO_DEFAULT_CHANNELS, STUDENT: PEDAGO_DEFAULT_CHANNELS }),
+  PEDAGO_PROGRESS_SUBMITTED: Object.freeze({ TEACHER: PEDAGO_DEFAULT_CHANNELS, SCHOOL_ADMIN: PEDAGO_DEFAULT_CHANNELS }),
+  PEDAGO_PROGRESS_VALIDATED: Object.freeze({
+    PARENT: PEDAGO_FAMILY_VALIDATION_DEFAULT,
+    STUDENT: PEDAGO_FAMILY_VALIDATION_DEFAULT,
+    TEACHER: PEDAGO_DEFAULT_CHANNELS,
+    SCHOOL_ADMIN: PEDAGO_DEFAULT_CHANNELS,
+  }),
+  PEDAGO_CORRECTION_REQUESTED: Object.freeze({ TEACHER: PEDAGO_DEFAULT_CHANNELS, SCHOOL_ADMIN: PEDAGO_DEFAULT_CHANNELS }),
+  PEDAGO_CHAPTER_REOPENED: Object.freeze({ TEACHER: PEDAGO_DEFAULT_CHANNELS, SCHOOL_ADMIN: PEDAGO_DEFAULT_CHANNELS }),
 });
 
 const C4_TO_LOT_I = Object.freeze({
@@ -55,6 +104,12 @@ const C4_TO_LOT_I = Object.freeze({
   "communication.announcement.published": "ANNOUNCEMENT_PUBLISHED",
   "planning.timetable.changed": "TIMETABLE_CHANGED",
   "planning.teacher.replacement": "TEACHER_REPLACEMENT",
+  "pedagogy.chapter.started": "PEDAGO_CHAPTER_STARTED",
+  "pedagogy.chapter.completed": "PEDAGO_CHAPTER_COMPLETED",
+  "pedagogy.progress.submitted": "PEDAGO_PROGRESS_SUBMITTED",
+  "pedagogy.progress.validated": "PEDAGO_PROGRESS_VALIDATED",
+  "pedagogy.progress.correction_requested": "PEDAGO_CORRECTION_REQUESTED",
+  "pedagogy.chapter.reopened": "PEDAGO_CHAPTER_REOPENED",
 });
 
 const MANDATORY_EVENT_CHANNELS = Object.freeze({
@@ -95,6 +150,7 @@ function getCanonicalSchoolNotificationCatalog() {
     events: LOT_I_EVENTS.map((event) => ({
       event,
       allowedRecipients: [...CANONICAL_ALLOWED_RECIPIENTS[event]],
+      ...(CANONICAL_ALLOWED_CHANNELS[event] ? { allowedChannels: [...CANONICAL_ALLOWED_CHANNELS[event]] } : {}),
     })),
   };
 }
@@ -104,8 +160,9 @@ function getDefaultSchoolNotificationSettings() {
   for (const event of LOT_I_EVENTS) {
     const allowedRecipients = [...CANONICAL_ALLOWED_RECIPIENTS[event]];
     const block = { allowedRecipients };
+    if (CANONICAL_ALLOWED_CHANNELS[event]) block.allowedChannels = [...CANONICAL_ALLOWED_CHANNELS[event]];
     for (const recipient of allowedRecipients) {
-      block[recipient] = cloneChannelFlags();
+      block[recipient] = cloneChannelFlags(DEFAULT_CHANNEL_OVERRIDES[event]?.[recipient]);
     }
     events[event] = block;
   }
@@ -241,6 +298,7 @@ function resolveAllowedChannels({
   }
 
   const allowed = CANONICAL_ALLOWED_RECIPIENTS[lotI] || [];
+  const eventChannels = allowedChannelsOf(lotI);
   const events = eventsFromPolicy(schoolPolicy);
   const explicitCats = Array.isArray(recipientCategories)
     ? recipientCategories.map(mapRecipientKindToCategory).filter((item) => item && allowed.includes(item))
@@ -248,7 +306,7 @@ function resolveAllowedChannels({
   if (explicitCats) {
     if (!explicitCats.length) return [];
     return CHANNELS.filter((channel) => {
-      if (!user.has(channel)) return false;
+      if (!user.has(channel) || !eventChannels.includes(channel)) return false;
       return explicitCats.some((cat) => events[lotI]?.[cat]?.[channel] !== false);
     });
   }
@@ -258,14 +316,15 @@ function resolveAllowedChannels({
     if (!recipientCat) {
       if (isSchoolWideRecipientKind(recipient)) return [];
       return CHANNELS.filter((channel) => {
-        if (!user.has(channel)) return false;
+        if (!user.has(channel) || !eventChannels.includes(channel)) return false;
         return allowed.some((item) => events[lotI]?.[item]?.[channel] !== false);
       });
     }
     return [];
   }
-  const schoolRule = events[lotI]?.[recipientCat] || cloneChannelFlags();
-  return CHANNELS.filter((channel) => schoolRule[channel] !== false && user.has(channel));
+  const schoolRule = events[lotI]?.[recipientCat]
+    || cloneChannelFlags(DEFAULT_CHANNEL_OVERRIDES[lotI]?.[recipientCat]);
+  return CHANNELS.filter((channel) => schoolRule[channel] !== false && user.has(channel) && eventChannels.includes(channel));
 }
 
 function eventsFromPolicy(schoolPolicy) {
@@ -404,7 +463,11 @@ function parseSettingsWrite(body = {}) {
       for (const [channelRaw, value] of Object.entries(channels)) {
         const channel = asTrimmed(channelRaw).toUpperCase();
         if (!CHANNELS.includes(channel)) throw unknownChannelError(channelRaw);
-        patch.push({ event, recipient, channel, enabled: parseEnabledFlag(value) });
+        const enabled = parseEnabledFlag(value);
+        // Canal hors périmètre de l'événement : seul l'état désactivé est accepté (enregistrement
+        // tel qu'affiché), jamais son activation.
+        if (enabled && !allowedChannelsOf(event).includes(channel)) throw unknownChannelError(channelRaw);
+        patch.push({ event, recipient, channel, enabled });
       }
     }
   }
@@ -562,6 +625,8 @@ function createMemorySchoolNotificationStore({ schools = [], rows = [], schoolLo
 
 module.exports = {
   LOT_I_EVENTS,
+  CANONICAL_ALLOWED_CHANNELS,
+  DEFAULT_CHANNEL_OVERRIDES,
   RECIPIENT_CATEGORIES,
   CHANNELS,
   CANONICAL_ALLOWED_RECIPIENTS,

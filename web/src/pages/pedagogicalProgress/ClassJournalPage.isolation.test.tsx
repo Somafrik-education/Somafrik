@@ -232,4 +232,29 @@ describe("P1-02 — isolation des réponses asynchrones (Web)", () => {
     expect(await screen.findByText(/Chapitre-compte-2/)).toBeTruthy();
     expect(screen.queryByText(/Chapitre-compte-1/)).toBeNull();
   });
+
+  it("PR3 — ouverture depuis une notification : élève non rattaché refusé, aucun repli ni appel", async () => {
+    const http = httpLog();
+    renderJournal(`/journal-de-classe?studentId=99999999-9999-4999-8999-999999999999&chapterId=${A}`);
+    expect(await screen.findByText("Élève non rattaché")).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(http.calls).toEqual([]);
+  });
+
+  it("PR3 — ouverture depuis une notification : enfant de la notification présélectionné, sélecteur ensuite maître", async () => {
+    const http = httpLog();
+    renderJournal(`/journal-de-classe?studentId=${B}&chapterId=${A}`);
+    await waitFor(() => expect(http.calls).toContain(`overview:${B}`));
+    expect((screen.getByLabelText("Enfant") as HTMLSelectElement).value).toBe(B);
+    await act(async () => {
+      http.overview.get(B)!.resolve(overviewOf(B, "5e B"));
+      http.journal.get(`${B}:`)!.resolve({ events: [eventOf("b1", "Chapitre-B1")], nextCursor: null });
+    });
+    await screen.findByText(/Chapitre-B1/);
+    await userEvent.selectOptions(screen.getByLabelText("Enfant"), A);
+    await waitFor(() => expect(http.calls).toContain(`overview:${A}`));
+    expect((screen.getByLabelText("Enfant") as HTMLSelectElement).value).toBe(A);
+    expect(http.calls.filter((call) => call.startsWith("overview:"))).toEqual([`overview:${B}`, `overview:${A}`]);
+  });
 });
+

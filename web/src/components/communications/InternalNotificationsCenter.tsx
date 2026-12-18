@@ -2,13 +2,19 @@ import { formatDateTimeForDisplay } from "../../lib/dates";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useActiveSchool } from "../../context/ActiveSchoolContext";
-import { useFeaturePermissions } from "../../lib/usePermissionContext";
+import { useFeaturePermissions, usePermissionContext } from "../../lib/usePermissionContext";
 import {
   internalNotificationsApi,
   type InternalNotificationRecord,
 } from "../../lib/internalNotificationsApi";
 import { notifyInternalNotificationsChanged } from "../../lib/internalNotificationsRead";
-import { resolveNotificationDestination } from "../../lib/notificationNavigation";
+import {
+  PEDAGO_NOTIFICATION_ACCESS_REVOKED_MESSAGE,
+  isPedagoNotificationRecord,
+  pedagoNotificationAccess,
+  resolveNotificationDestination,
+} from "../../lib/notificationNavigation";
+import { canReadView } from "../../lib/permissions";
 import { filterCommunicationRows, excerptCommunication } from "../../lib/communicationListFilter";
 import { Card } from "../ui/Card";
 import { Button } from "../ui/Button";
@@ -34,6 +40,7 @@ function sourceLabel(eventType?: string): string {
 export function InternalNotificationsCenter() {
   const { activeSchoolCode } = useActiveSchool();
   const { canCreate } = useFeaturePermissions("Notifications");
+  const permissionContext = usePermissionContext();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [rows, setRows] = useState<InternalNotificationRecord[]>([]);
@@ -112,14 +119,36 @@ export function InternalNotificationsCenter() {
   }, [activeSchoolCode]);
 
   async function openNotification(row: InternalNotificationRecord) {
+    const pedago = isPedagoNotificationRecord(row);
+    let updated: InternalNotificationRecord;
     try {
-      const updated = row.readAt
-        ? row
-        : await internalNotificationsApi.markRead(row.id, activeSchoolCode ?? undefined);
+      // Pédagogie : la session locale peut être obsolète ; seule la notification relue sur le
+      // serveur (réautorisée à l'instant : droit, affectation, rattachement, module) fait foi.
+      updated = !row.readAt
+        ? await internalNotificationsApi.markRead(row.id, activeSchoolCode ?? undefined)
+        : pedago
+          ? await internalNotificationsApi.get(row.id, activeSchoolCode ?? undefined)
+          : row;
+    } catch (err) {
+      if (pedago) showToast(PEDAGO_NOTIFICATION_ACCESS_REVOKED_MESSAGE, "info");
+      else showToast(err instanceof Error ? err.message : "Échec de la lecture", "error");
+      return;
+    }
+    try {
       setRows((current) => current.map((item) => (item.id === row.id ? updated : item)));
       notifyInternalNotificationsChanged();
+      if (pedago && updated.accessRevoked) {
+        showToast(PEDAGO_NOTIFICATION_ACCESS_REVOKED_MESSAGE, "info");
+        if (!row.readAt) void refreshUnread();
+        return;
+      }
       const destination = resolveNotificationDestination(updated.navigationTarget);
-      if (destination) navigate(destination);
+      // Droits effectifs relus à l'ouverture (révocation possible depuis la distribution).
+      const allowed = pedagoNotificationAccess(updated.navigationTarget, {
+        canReadView: (view) => canReadView(permissionContext, view),
+      });
+      if (destination && allowed) navigate(destination);
+      else if (destination) showToast(PEDAGO_NOTIFICATION_ACCESS_REVOKED_MESSAGE, "info");
       else showToast("Cette notification ne renvoie vers aucune ressource consultable.", "info");
       if (!row.readAt) void refreshUnread();
     } catch (err) {
