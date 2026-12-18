@@ -201,6 +201,8 @@ jobs:
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
       NODE_ENV: test
+      # #1219 : seed démo explicitement autorisé (PostgreSQL jetable du job).
+      SOMAFRIK_DEMO_SEED_AUTHORIZED: "true"
       JWT_SECRET: ci-test-secret-with-enough-length-for-production-checks
       COMMUNICATION_NOTIFICATIONS_WORKER: disabled
     steps:
@@ -226,6 +228,8 @@ jobs:
           npm ci --prefix backend
           npm ci --prefix web
           npm ci --prefix Mobile
+      - name: Approve disposable test cluster for Demo bootstrap (read-only, #1219)
+        run: node backend/scripts/approve-disposable-test-cluster.js >> "$GITHUB_ENV"
       - name: Verify Lot I safety guards
         run: node --test backend/lib/schoolNotificationSafety.test.js
       - name: Verify finance Mobile notification navigation

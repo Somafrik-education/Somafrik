@@ -7,8 +7,10 @@
  * on lui fournit ici le builder public DRC réduit (1 école / 10 classes /
  * 200 élèves / 20 enseignants) au lieu du catalogue de charge bulk.
  *
- * Ce script n'est jamais utilisé par PROD/PREPROD et n'est invoqué que par
- * reset-demo-environment.js derrière les gardes destructives APP_ENV=demo.
+ * Ce script n'est jamais utilisé par PROD/PREPROD. #1219 / LOT B : il ne purge plus
+ * (--fresh refusé) ; la purge du dataset public Démo n'existe que dans demo:reset
+ * (reset-demo-environment.js, transaction unique). Sans --fresh : seed non destructif
+ * (base vierge à l'identité approuvée ou base démo marquée).
  */
 const { buildPublicDemoPlatformSeed, verifyPublicDemoSeed } = require("../lib/demoPublicPlatformSeed");
 
@@ -32,5 +34,7 @@ require.cache[bulkSeedModulePath] = {
   paths: [],
 };
 
+// #1219 / LOT B : signale au writer qu'il tourne pour le dataset public (refus de --fresh).
+process.env.SOMAFRIK_PUBLIC_DEMO_SEED_ADAPTER = "1";
 // Le writer n'exécute plus rien au simple require (SECURITY-TENANT-01 / H2) : appel explicite.
 require("./seed-platform-bulk").runCli();

@@ -82,9 +82,34 @@ async function waitForHealth(child, stderrRef) {
   throw new Error(`Backend health timeout\n${stderrRef.value}`);
 }
 
+/**
+ * #1219 (option 2 CTO) : le démarrage ne bootstrape une base vierge qu'avec une approbation
+ * indépendante. Ce banc démarre le serveur en NODE_ENV=development (hors approbation « cluster
+ * de test jetable », réservée à NODE_ENV=test) : approbation opérateur explicite de SA base
+ * jetable — endpoint exact, identifiant système du cluster et OID lus avant le démarrage.
+ */
+async function approvedBootstrapEnv(isolatedUrl) {
+  const parsed = new URL(isolatedUrl);
+  const pool = new Pool({ connectionString: isolatedUrl });
+  try {
+    const { rows } = await pool.query(
+      `SELECT (SELECT system_identifier::text FROM pg_control_system()) AS system_identifier,
+              (SELECT oid::text FROM pg_database WHERE datname = current_database()) AS database_oid`,
+    );
+    return {
+      SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_TARGET: `${parsed.hostname}:${parsed.port || "5432"}/${IT_DATABASE}`,
+      SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_SYSTEM_IDENTIFIER: rows[0].system_identifier,
+      SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_DATABASE_OID: rows[0].database_oid,
+    };
+  } finally {
+    await pool.end();
+  }
+}
+
 async function startServer(isolatedUrl) {
   const serverEnv = {
     ...process.env,
+    ...(await approvedBootstrapEnv(isolatedUrl)),
     NODE_ENV: "development",
     PORT: String(HTTP_PORT),
     DATABASE_URL: isolatedUrl,
