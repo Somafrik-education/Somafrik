@@ -360,6 +360,7 @@ async function runDemoResetTransaction({
     await writePlatformSeed(client, seed, {
       fresh: true,
       log,
+      approval,
       afterPurge: () => afterStep("purge", client),
     });
     await afterStep("seed", client);

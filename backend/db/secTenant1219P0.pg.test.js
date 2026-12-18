@@ -965,6 +965,13 @@ async function bootstrappedDemoDatabase(suffix) {
   const result = runCli("demo-bootstrap-database.js", [], await bootstrapEnv(name));
   assert.equal(result.status, 0, result.output.slice(-800));
   assert.match(result.output, new RegExp(`base vierge marquée ; ${identity}`));
+  // PEDAGO-DEMO-RESET-01 : rôle, approbation opérateur et transfert d'ownership HORS boot,
+  // après le marqueur (la base doit encore être vierge au bootstrap).
+  const grantee = new URL(DATABASE_URL).username || "postgres";
+  const provisioned = runCli("provision-pedago-demo-reset-role.js", [], cliEnv(name, {
+    SOMAFRIK_DEMO_RESET_PG_GRANTEE: decodeURIComponent(grantee),
+  }));
+  assert.equal(provisioned.status, 0, provisioned.output.slice(-1200));
   return name;
 }
 

@@ -194,6 +194,8 @@ class PostgresRepository {
     await this.runSchoolSettingsCanonicalBoot();
     await this.ensureSchoolSetupGuidedSchema();
     await this.runDocumentsExamsCanonicalBoot();
+    // PEDAGO-PROGRESSION-01 : après school_settings, school_courses et subjects ; aucune classe activée.
+    await this.ensurePedagogicalProgressSchema();
     // SECURITY-TENANT-01 / #1219 (P0) : seed démo refusé par défaut. Il exige
     // SOMAFRIK_DEMO_SEED_AUTHORIZED=true et reste interdit en production ou avec
     // SOMAFRIK_SKIP_DEMO_SEED=true. Toutes ses écritures passent par une seule transaction,
@@ -494,6 +496,32 @@ class PostgresRepository {
     );
     error.code = "LEGACY_BACKOFFICE_RUNTIME_MIGRATION_REMOVED";
     throw error;
+  }
+
+  // PEDAGO-PROGRESSION-01 / PR 1 : schéma additif du module de progression pédagogique.
+  async ensurePedagogicalProgressSchema() {
+    const { PEDAGOGICAL_PROGRESS_SCHEMA_SQL } = require("./pedagogicalProgressSchema");
+    // Après provisionnement opérateur, le runtime n'est plus propriétaire :
+    // réappliquer le SQL (CREATE OR REPLACE / DROP TRIGGER) échouerait et
+    // permettrait sinon de réécrire les protections. Superuser / propriétaire : apply.
+    const gate = await this.query(`
+      SELECT
+        current_setting('is_superuser') = 'on' AS is_super,
+        to_regclass('public.pedago_progress_events') IS NOT NULL AS events_exist,
+        EXISTS (
+          SELECT 1
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname = 'public'
+             AND c.relname = 'pedago_progress_events'
+             AND pg_get_userbyid(c.relowner) = current_user
+        ) AS owns_events
+    `);
+    const row = gate.rows[0] || {};
+    if (row.events_exist && !row.is_super && !row.owns_events) {
+      return;
+    }
+    await this.query(PEDAGOGICAL_PROGRESS_SCHEMA_SQL);
   }
 
   // CARTE-PR3-B : journal des appels validés (après attendance, classes et teachers).

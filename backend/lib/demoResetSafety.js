@@ -209,6 +209,7 @@ module.exports = {
   DEMO_RESET_AUTHORIZATION_ENV,
   assertDemoResetSafety,
   databaseEndpoint,
+  parseUnambiguousPostgresUrl,
   resolveDemoBootstrapApproval,
   scrubCredentialFields,
   hardenBackOfficeCredentials,

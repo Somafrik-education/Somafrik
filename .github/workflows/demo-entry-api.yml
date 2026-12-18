@@ -106,9 +106,10 @@ jobs:
           });
           NODE
       # SECURITY-TENANT-01 / #1219 : bootstrap NON destructif de la base vierge jetable (marqueur
-      # persistant de propriété démo), séparé du reset. L'identité (identifiant système du cluster
-      # de service jetable, nom, oid de la base) est lue en lecture seule, approuvée AVANT le
-      # bootstrap et son DDL, puis réutilisée comme identité approuvée du reset CI.
+      # persistant de propriété démo), séparé du reset. L'identité est lue en lecture seule et
+      # approuvée AVANT le bootstrap et son DDL, puis réutilisée comme identité approuvée du reset CI.
+      # PEDAGO-DEMO-RESET-01 / rév. 5 : le provisionnement du rôle et de l'approbation opérateur
+      # intervient APRÈS le marqueur (la base doit encore être vierge) et HORS boot.
       - name: Read disposable Demo database identity (read-only)
         env:
           DATABASE_URL: postgresql://postgres:${{ github.run_id }}@127.0.0.1:5432/somafrik_demo_ci
@@ -133,6 +134,13 @@ jobs:
           DATABASE_URL: postgresql://postgres:${{ github.run_id }}@127.0.0.1:5432/somafrik_demo_ci
           SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_TARGET: 127.0.0.1:5432/somafrik_demo_ci
         run: npm --prefix backend run -s demo:bootstrap
+      - name: Provision pedago demo reset role (operator, not boot)
+        env:
+          DATABASE_URL: postgresql://postgres:${{ github.run_id }}@127.0.0.1:5432/somafrik_demo_ci
+          SOMAFRIK_DEMO_RESET_PG_GRANTEE: postgres
+        run: npm --prefix backend run -s demo:provision-reset-role
+      # postgres CI est superuser : le verrouillage d'ownership est exercé
+      # par les contre-épreuves PG avec un rôle runtime non-superuser.
       - name: Verify full Demo reset on PostgreSQL 16
         env:
           APP_ENV: demo

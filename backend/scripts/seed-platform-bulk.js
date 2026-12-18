@@ -112,11 +112,35 @@ async function one(client, sql, params) {
   return result.rows[0];
 }
 
-async function wipeDatabase(pool) {
-  // #1219 : dans la transaction du seed ; TRUNCATE … CASCADE vide aussi les tables de provenance.
-  await pool.query(`TRUNCATE TABLE ${TABLES.join(", ")} RESTART IDENTITY CASCADE`);
+/**
+ * Purge métier du reset Démo, uniquement dans la transaction déjà ouverte de l'appelant.
+ *
+ * PEDAGO-DEMO-RESET-01 : identité live + rôle somafrik_pedago_demo_reset + approbation
+ * opérateur + ticket lié à pg_current_xact_id, AVANT tout TRUNCATE.
+ * SECURITY-TENANT-01 / #1219 : aucun BEGIN ni COMMIT ici. La purge et le seed
+ * restent dans la même transaction ; un échec annule les deux.
+ *
+ * `{ client: externalClient }` est obligatoire. Un appel sans client est refusé
+ * (DEMO_RESET_NOT_ATOMIC) : aucune purge fractionnée.
+ */
+async function wipeDatabase(pool, { client: externalClient = null, approval = null } = {}) {
+  if (!externalClient) {
+    const error = new Error(
+      "DEMO_RESET_NOT_ATOMIC : la purge Démo exige la transaction unique de l'appelant. Aucune purge, aucune écriture.",
+    );
+    error.code = "DEMO_RESET_NOT_ATOMIC";
+    throw error;
+  }
+  const { assertDemoResetSafety } = require("../lib/demoResetSafety");
+  const { authorizePedagoHistoryTruncate } = require("../db/pedagoDemoHistoryReset");
+  const resolvedApproval = approval || assertDemoResetSafety(process.env).approval;
+  const client = externalClient;
+  await authorizePedagoHistoryTruncate(client, resolvedApproval);
+  // #1219 : TRUNCATE … CASCADE vide aussi les marqueurs d'établissement et de compte ;
+  // le marqueur de propriété de la base (demo_seed_database) n'est pas dans TABLES.
+  await client.query(`TRUNCATE TABLE ${TABLES.join(", ")} RESTART IDENTITY CASCADE`);
   const payload = buildEmptyBackOfficeState();
-  await pool.query(
+  await client.query(
     `INSERT INTO backoffice_state (state_key, state_payload, updated_at)
      VALUES ('default', $1::jsonb, NOW())
      ON CONFLICT (state_key) DO UPDATE SET state_payload = EXCLUDED.state_payload, updated_at = NOW()`,
@@ -601,11 +625,11 @@ async function bootstrapSuperAdminOnly(client) {
 async function writePlatformSeed(
   client,
   seed,
-  { fresh = false, bootstrapOnly = false, log = console.log, afterPurge = async () => {} } = {},
+  { fresh = false, bootstrapOnly = false, log = console.log, afterPurge = async () => {}, approval = null } = {},
 ) {
   if (fresh) {
     log("Suppression des données existantes…");
-    await wipeDatabase(client);
+    await wipeDatabase(client, { client, approval });
     await afterPurge();
   } else {
     // #1219 : --force n'opère que sur une base dont tous les établissements sont des
@@ -712,6 +736,7 @@ async function main() {
       const written = await writePlatformSeed(client, seed, {
         fresh,
         bootstrapOnly: bootstrapOnly && process.argv.includes("--bootstrap"),
+        approval: fresh ? authorization.approval : null,
       });
       if (written.bootstrapCredentials) {
         console.log(
@@ -768,4 +793,4 @@ if (require.main === module) {
   runCli();
 }
 
-module.exports = { insertSchoolBundle, runCli, writePlatformSeed };
+module.exports = { insertSchoolBundle, runCli, writePlatformSeed, wipeDatabase };
