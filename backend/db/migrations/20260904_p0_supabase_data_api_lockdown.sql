@@ -1,5 +1,6 @@
 -- P0-1 — verrouillage Data API Supabase (anon / authenticated).
--- Idempotente. Ne touche pas service_role ni les schémas d'extensions.
+-- Idempotente. Conserve le contrat métier de service_role, hors objets
+-- internes d'autorisation du reset Démo. Ne touche pas les schémas d'extensions.
 -- INTERDIT : exécuter sur Somafrik-prod depuis Cursor. GO CTO obligatoire.
 --
 -- Cible : 0 privilège métier SELECT/INSERT/UPDATE/DELETE exploitable par
@@ -146,34 +147,79 @@ BEGIN
   -- service_role : ne pas casser le rôle interne Supabase (bypass RLS).
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
     GRANT USAGE ON SCHEMA public TO service_role;
-    IF is_super THEN
-      GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
-      GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO service_role;
-      GRANT ALL ON ALL FUNCTIONS IN SCHEMA public TO service_role;
-    ELSE
-      FOR obj IN
-        SELECT c.oid::regclass AS ident, c.relkind
-          FROM pg_class c
-          JOIN pg_namespace n ON n.oid = c.relnamespace
-         WHERE n.nspname = 'public'
-           AND pg_get_userbyid(c.relowner) = current_user
-           AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
-      LOOP
-        IF obj.relkind = 'S' THEN
-          EXECUTE format('GRANT ALL ON SEQUENCE %s TO service_role', obj.ident);
-        ELSE
-          EXECUTE format('GRANT ALL ON TABLE %s TO service_role', obj.ident);
-        END IF;
-      END LOOP;
-      FOR obj IN
-        SELECT p.oid::regprocedure AS ident
-          FROM pg_proc p
-          JOIN pg_namespace n ON n.oid = p.pronamespace
-         WHERE n.nspname = 'public'
-           AND pg_get_userbyid(p.proowner) = current_user
-      LOOP
-        EXECUTE format('GRANT ALL ON ROUTINE %s TO service_role', obj.ident);
-      END LOOP;
+    -- GRANT objet par objet : le contrat métier de service_role est conservé,
+    -- hors tables d'approbation / ticket et hors fonctions d'émission / validation.
+    FOR obj IN
+      SELECT c.oid::regclass AS ident, c.relkind
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public'
+         AND (is_super OR pg_get_userbyid(c.relowner) = current_user)
+         AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+         AND c.relname NOT IN ('pedago_demo_reset_approval', 'pedago_demo_reset_ticket')
+    LOOP
+      IF obj.relkind = 'S' THEN
+        EXECUTE format('GRANT ALL ON SEQUENCE %s TO service_role', obj.ident);
+      ELSE
+        EXECUTE format('GRANT ALL ON TABLE %s TO service_role', obj.ident);
+      END IF;
+    END LOOP;
+    FOR obj IN
+      SELECT p.oid::regprocedure AS ident
+        FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public'
+         AND (is_super OR pg_get_userbyid(p.proowner) = current_user)
+         AND p.proname NOT IN (
+           'pedago_issue_demo_history_reset_ticket',
+           'pedago_issue_demo_history_reset_ticket_inner',
+           'pedago_demo_history_reset_ticket_valid'
+         )
+    LOOP
+      EXECUTE format('GRANT ALL ON ROUTINE %s TO service_role', obj.ident);
+    END LOOP;
+
+    -- PEDAGO-DEMO-RESET-01 : service_role conserve le métier, pas l'autorisation
+    -- interne du reset (approbation, ticket, émission / validation).
+    IF to_regclass('public.pedago_demo_reset_approval') IS NOT NULL THEN
+      BEGIN
+        EXECUTE 'REVOKE ALL ON TABLE public.pedago_demo_reset_approval FROM service_role';
+      EXCEPTION
+        WHEN insufficient_privilege THEN
+          IF is_super THEN RAISE; END IF;
+      END;
+    END IF;
+    IF to_regclass('public.pedago_demo_reset_ticket') IS NOT NULL THEN
+      BEGIN
+        EXECUTE 'REVOKE ALL ON TABLE public.pedago_demo_reset_ticket FROM service_role';
+      EXCEPTION
+        WHEN insufficient_privilege THEN
+          IF is_super THEN RAISE; END IF;
+      END;
+    END IF;
+    IF to_regprocedure('public.pedago_issue_demo_history_reset_ticket()') IS NOT NULL THEN
+      BEGIN
+        EXECUTE 'REVOKE ALL ON FUNCTION public.pedago_issue_demo_history_reset_ticket() FROM service_role';
+      EXCEPTION
+        WHEN insufficient_privilege THEN
+          IF is_super THEN RAISE; END IF;
+      END;
+    END IF;
+    IF to_regprocedure('public.pedago_issue_demo_history_reset_ticket_inner()') IS NOT NULL THEN
+      BEGIN
+        EXECUTE 'REVOKE ALL ON FUNCTION public.pedago_issue_demo_history_reset_ticket_inner() FROM service_role';
+      EXCEPTION
+        WHEN insufficient_privilege THEN
+          IF is_super THEN RAISE; END IF;
+      END;
+    END IF;
+    IF to_regprocedure('public.pedago_demo_history_reset_ticket_valid()') IS NOT NULL THEN
+      BEGIN
+        EXECUTE 'REVOKE ALL ON FUNCTION public.pedago_demo_history_reset_ticket_valid() FROM service_role';
+      EXCEPTION
+        WHEN insufficient_privilege THEN
+          IF is_super THEN RAISE; END IF;
+      END;
     END IF;
   END IF;
 END $$;

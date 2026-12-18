@@ -1351,3 +1351,225 @@ test("PEDAGO-DEMO-RESET-01 validation finale : runtime non-superuser ne peut ni 
     await admin.end();
   }
 });
+
+async function assertServiceRoleResetIsolated(admin) {
+  const { rows } = await admin.query(`
+    SELECT
+      has_table_privilege('service_role', 'pedago_demo_reset_approval', 'INSERT') AS appr_ins,
+      has_table_privilege('service_role', 'pedago_demo_reset_approval', 'UPDATE') AS appr_upd,
+      has_table_privilege('service_role', 'pedago_demo_reset_approval', 'DELETE') AS appr_del,
+      has_table_privilege('service_role', 'pedago_demo_reset_approval', 'TRUNCATE') AS appr_trunc,
+      has_table_privilege('service_role', 'pedago_demo_reset_ticket', 'INSERT') AS tix_ins,
+      has_table_privilege('service_role', 'pedago_demo_reset_ticket', 'UPDATE') AS tix_upd,
+      has_table_privilege('service_role', 'pedago_demo_reset_ticket', 'DELETE') AS tix_del,
+      has_function_privilege('service_role', 'pedago_issue_demo_history_reset_ticket()', 'EXECUTE') AS wrap_exec,
+      has_function_privilege('service_role', 'pedago_issue_demo_history_reset_ticket_inner()', 'EXECUTE') AS inner_exec,
+      has_function_privilege('service_role', 'pedago_demo_history_reset_ticket_valid()', 'EXECUTE') AS valid_exec,
+      has_table_privilege('service_role', 'users', 'SELECT') AS users_sel,
+      has_table_privilege('service_role', 'pedago_progress_events', 'SELECT') AS events_sel
+  `);
+  const row = rows[0];
+  assert.equal(row.appr_ins, false);
+  assert.equal(row.appr_upd, false);
+  assert.equal(row.appr_del, false);
+  assert.equal(row.appr_trunc, false);
+  assert.equal(row.tix_ins, false);
+  assert.equal(row.tix_upd, false);
+  assert.equal(row.tix_del, false);
+  assert.equal(row.wrap_exec, false);
+  assert.equal(row.inner_exec, false);
+  assert.equal(row.valid_exec, false);
+  assert.equal(row.users_sel, true);
+  assert.equal(row.events_sel, true);
+}
+
+test("PEDAGO-DEMO-RESET-01 : service_role exclu des objets d'autorisation du reset", { skip }, async () => {
+  const name = await createDatabase("service_role_reset");
+  const adminUrl = withDatabase(DATABASE_URL, name);
+  const adminSetup = new Pool({ connectionString: adminUrl, max: 1 });
+  const roleName = `sr_${Date.now().toString(36)}`;
+  const password = "runtime-service-role-secret";
+  try {
+    await adminSetup.query(`
+      DO $roles$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+          CREATE ROLE service_role NOLOGIN BYPASSRLS;
+        END IF;
+      END
+      $roles$;
+    `);
+    await adminSetup.query(
+      `CREATE ROLE ${roleName} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE`,
+    );
+    await adminSetup.query(`GRANT CONNECT, CREATE ON DATABASE ${name} TO ${roleName}`);
+    await adminSetup.query(`GRANT ALL ON SCHEMA public TO ${roleName}`);
+    await adminSetup.query(`ALTER SCHEMA public OWNER TO ${roleName}`);
+    await adminSetup.query(`GRANT CONNECT ON DATABASE ${name} TO service_role`);
+  } finally {
+    await adminSetup.end();
+  }
+
+  const runtimeUrl = roleLoginUrl(adminUrl, roleName, password);
+  process.env.SOMAFRIK_SKIP_DEMO_SEED = "true";
+  const repo = createPostgresRepository(runtimeUrl);
+  try {
+    await repo.init();
+  } finally {
+    await repo.pool.end().catch(() => {});
+  }
+
+  const admin = new Pool({ connectionString: adminUrl, max: 1 });
+  const runtime = new Pool({ connectionString: runtimeUrl, max: 1 });
+  try {
+    // 1. Premier boot runtime.
+    await assertServiceRoleResetIsolated(admin);
+
+    await provisionResetRole({
+      DATABASE_URL: adminUrl,
+      SOMAFRIK_DEMO_RESET_PG_GRANTEE: roleName,
+    });
+    // 2. Provisionnement opérateur.
+    await assertServiceRoleResetIsolated(admin);
+
+    const { applySupabaseDataApiLockdown } = require("../db/supabaseDataApiLockdown");
+    await applySupabaseDataApiLockdown(admin);
+    // 3. Réapplication privilégiée du lockdown.
+    await assertServiceRoleResetIsolated(admin);
+
+    const { rows: acl } = await admin.query(`
+      SELECT c.relname, c.relacl::text AS acl
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public'
+         AND c.relname IN ('pedago_demo_reset_approval', 'pedago_demo_reset_ticket')
+    `);
+    for (const row of acl) {
+      assert.doesNotMatch(row.acl || "", /service_role=/);
+      assert.doesNotMatch(row.acl || "", /(^|,)anon=|(^|,)authenticated=/);
+    }
+    const { rows: fnAcl } = await admin.query(`
+      SELECT p.proname, p.proacl::text AS acl
+        FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public'
+         AND p.proname IN (
+           'pedago_issue_demo_history_reset_ticket',
+           'pedago_issue_demo_history_reset_ticket_inner',
+           'pedago_demo_history_reset_ticket_valid'
+         )
+    `);
+    for (const row of fnAcl) {
+      assert.doesNotMatch(row.acl || "", /service_role=/);
+      assert.doesNotMatch(row.acl || "", /(^|[,{])=X\//, `${row.proname} ne doit pas rester exécutable par PUBLIC`);
+    }
+    const { rows: inherited } = await admin.query(`
+      SELECT r.rolname
+        FROM pg_auth_members m
+        JOIN pg_roles r ON r.oid = m.roleid
+        JOIN pg_roles s ON s.oid = m.member
+       WHERE s.rolname = 'service_role'
+    `);
+    for (const row of inherited) {
+      const { rows: priv } = await admin.query(
+        `SELECT has_table_privilege($1, 'pedago_demo_reset_approval', 'UPDATE') AS appr,
+                has_table_privilege($1, 'pedago_demo_reset_ticket', 'INSERT') AS tix,
+                has_function_privilege($1, 'pedago_issue_demo_history_reset_ticket()', 'EXECUTE') AS wrap`,
+        [row.rolname],
+      );
+      assert.equal(priv[0].appr, false, `droit hérité via ${row.rolname}`);
+      assert.equal(priv[0].tix, false, `droit hérité via ${row.rolname}`);
+      assert.equal(priv[0].wrap, false, `droit hérité via ${row.rolname}`);
+    }
+    const { rows: defaults } = await admin.query(`
+      SELECT defaclobjtype, defaclacl::text AS acl
+        FROM pg_default_acl d
+        JOIN pg_namespace n ON n.oid = d.defaclnamespace
+       WHERE n.nspname = 'public'
+    `);
+    for (const row of defaults) {
+      assert.doesNotMatch(
+        row.acl || "",
+        /service_role=/,
+        `default privileges public ne doivent pas rouvrir service_role (${row.defaclobjtype})`,
+      );
+    }
+
+    const repo2 = createPostgresRepository(runtimeUrl);
+    try {
+      await repo2.init();
+    } finally {
+      await repo2.pool.end().catch(() => {});
+    }
+    // 4. Redémarrage runtime.
+    await assertServiceRoleResetIsolated(admin);
+
+    const service = await admin.connect();
+    try {
+      await service.query("SET ROLE service_role");
+      await assert.rejects(
+        service.query(
+          `INSERT INTO pedago_demo_reset_approval
+             (singleton, system_identifier, database_name, database_oid, approved_by)
+           VALUES (TRUE, 'forged', 'forged', 1, 'service_role')`,
+        ),
+        /permission denied/i,
+      );
+      await assert.rejects(
+        service.query(`UPDATE pedago_demo_reset_approval SET database_name = 'forged' WHERE singleton IS TRUE`),
+        /permission denied/i,
+      );
+      await assert.rejects(
+        service.query(`DELETE FROM pedago_demo_reset_approval`),
+        /permission denied/i,
+      );
+      await assert.rejects(
+        service.query(`TRUNCATE pedago_demo_reset_approval`),
+        /permission denied/i,
+      );
+      await assert.rejects(
+        service.query(
+          `INSERT INTO pedago_demo_reset_ticket
+             (backend_pid, tx_id, system_identifier, database_name, database_oid)
+           VALUES (pg_backend_pid(), pg_current_xact_id(), 'x', 'x', 1)`,
+        ),
+        /permission denied/i,
+      );
+      await assert.rejects(
+        service.query(`SELECT public.pedago_issue_demo_history_reset_ticket()`),
+        /permission denied/i,
+      );
+      await assert.rejects(
+        service.query(`SELECT public.pedago_issue_demo_history_reset_ticket_inner()`),
+        /permission denied/i,
+      );
+      await assert.rejects(
+        service.query(`SELECT public.pedago_demo_history_reset_ticket_valid()`),
+        /permission denied/i,
+      );
+      await service.query("SELECT count(*) FROM users");
+    } finally {
+      await service.query("RESET ROLE").catch(() => {});
+      service.release();
+    }
+
+    const live = await approvalForPool(admin);
+    await assert.rejects(
+      runtime.query(`UPDATE pedago_demo_reset_approval SET database_name = 'forged' WHERE singleton IS TRUE`),
+      /permission denied/i,
+    );
+    await seedNonEmptyHistory(runtime);
+    await withDedicatedTx(runtime, async (client) => {
+      await authorizePedagoHistoryTruncate(client, live);
+      await client.query(
+        "TRUNCATE pedago_validation_decisions, pedago_progress_events RESTART IDENTITY",
+      );
+    });
+  } finally {
+    await runtime.end();
+    await admin.query(`REASSIGN OWNED BY ${roleName} TO CURRENT_USER`).catch(() => {});
+    await admin.query(`DROP OWNED BY ${roleName}`).catch(() => {});
+    await admin.query(`DROP ROLE IF EXISTS ${roleName}`).catch(() => {});
+    await admin.end();
+  }
+});

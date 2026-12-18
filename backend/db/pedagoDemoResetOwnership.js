@@ -82,6 +82,19 @@ async function lockPedagoDemoResetOwnership(client, grantee) {
   await client.query(`REVOKE ALL ON TABLE public.pedago_demo_reset_ticket FROM PUBLIC`);
   await client.query(`REVOKE ALL ON TABLE public.pedago_demo_reset_approval FROM ${grantee}`);
   await client.query(`REVOKE ALL ON TABLE public.pedago_demo_reset_ticket FROM ${grantee}`);
+  await client.query(`
+    DO $service_role_reset$
+    BEGIN
+      IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+        REVOKE ALL ON TABLE public.pedago_demo_reset_approval FROM service_role;
+        REVOKE ALL ON TABLE public.pedago_demo_reset_ticket FROM service_role;
+        REVOKE ALL ON FUNCTION public.pedago_issue_demo_history_reset_ticket() FROM service_role;
+        REVOKE ALL ON FUNCTION public.pedago_issue_demo_history_reset_ticket_inner() FROM service_role;
+        REVOKE ALL ON FUNCTION public.pedago_demo_history_reset_ticket_valid() FROM service_role;
+      END IF;
+    END
+    $service_role_reset$;
+  `);
 
   await client.query(`
     GRANT SELECT, INSERT, UPDATE, TRUNCATE ON TABLE
