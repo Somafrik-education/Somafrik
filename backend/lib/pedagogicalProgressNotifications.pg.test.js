@@ -499,6 +499,9 @@ test("PR3-PG-11 : préférences utilisateur, Push générique sans destinataire 
       },
       mailer: { async sendMail() { throw new Error("aucun e-mail attendu"); } },
       env: { NODE_ENV: "test", APP_ENV: "preproduction" },
+      // `available_at` vient de NOW() PostgreSQL (µs) et `claimDue` compare à une Date JS (ms) :
+      // une livraison insérée dans la même milliseconde ne serait prise qu'au passage suivant.
+      now: () => Date.now() + 1000,
       logger: quiet,
     });
     // Parent 2 a coupé le Push : seul le parent 1 reçoit un Push (texte générique, écran verrouillé).
@@ -613,6 +616,9 @@ test("PR3-PG-13 : chaîne complète des six événements — destination propre 
       },
       mailer: { async sendMail() { throw new Error("aucun e-mail attendu"); } },
       env: { NODE_ENV: "test", APP_ENV: "preproduction" },
+      // `available_at` vient de NOW() PostgreSQL (µs) et `claimDue` compare à une Date JS (ms) :
+      // une livraison insérée dans la même milliseconde ne serait prise qu'au passage suivant.
+      now: () => Date.now() + 1000,
       logger: quiet,
     });
     return sent;
