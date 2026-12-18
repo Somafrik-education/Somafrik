@@ -102,15 +102,49 @@ async function one(client, sql, params) {
   return result.rows[0];
 }
 
-async function wipeDatabase(pool) {
-  await pool.query(`TRUNCATE TABLE ${TABLES.join(", ")} RESTART IDENTITY CASCADE`);
-  const payload = buildEmptyBackOfficeState();
-  await pool.query(
-    `INSERT INTO backoffice_state (state_key, state_payload, updated_at)
-     VALUES ('default', $1::jsonb, NOW())
-     ON CONFLICT (state_key) DO UPDATE SET state_payload = EXCLUDED.state_payload, updated_at = NOW()`,
-    [JSON.stringify(payload)],
-  );
+/**
+ * Purge métier du reset Démo.
+ *
+ * PEDAGO-DEMO-RESET-01 / rév. 5 — identité (#1222) + rôle + approbation
+ * opérateur en base (hors boot) + ticket lié à pg_current_xact_id.
+ *
+ * Fenêtre d'atomicité : ce COMMIT vide le métier avant le seed (processus
+ * séparés). Échec seed ⇒ base vide. Pour une TX unique wipe+seed (#1222),
+ * passer `{ client }` déjà en transaction.
+ */
+async function wipeDatabase(pool, { client: externalClient = null, approval = null } = {}) {
+  const { assertDemoResetSafety } = require("../lib/demoResetSafety");
+  const { authorizePedagoHistoryTruncate } = require("../db/pedagoDemoHistoryReset");
+  const resolvedApproval =
+    approval || assertDemoResetSafety(process.env).approval;
+
+  const ownsClient = !externalClient;
+  const client = externalClient || (await pool.connect());
+  const ownsTx = ownsClient;
+  try {
+    if (ownsTx) await client.query("BEGIN");
+    await authorizePedagoHistoryTruncate(client, resolvedApproval);
+    await client.query(`TRUNCATE TABLE ${TABLES.join(", ")} RESTART IDENTITY CASCADE`);
+    const payload = buildEmptyBackOfficeState();
+    await client.query(
+      `INSERT INTO backoffice_state (state_key, state_payload, updated_at)
+       VALUES ('default', $1::jsonb, NOW())
+       ON CONFLICT (state_key) DO UPDATE SET state_payload = EXCLUDED.state_payload, updated_at = NOW()`,
+      [JSON.stringify(payload)],
+    );
+    if (ownsTx) await client.query("COMMIT");
+  } catch (error) {
+    if (ownsTx) {
+      try {
+        await client.query("ROLLBACK");
+      } catch {
+        // ignore rollback errors after a failed wipe
+      }
+    }
+    throw error;
+  } finally {
+    if (ownsClient) client.release();
+  }
 }
 
 async function insertCountries(client, countries) {
