@@ -11,6 +11,7 @@
 
 const { test, after } = require("node:test");
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { Pool } = require("pg");
@@ -21,8 +22,21 @@ const DATABASE_URL = String(process.env.DATABASE_URL ?? "").trim();
 const skip = DATABASE_URL ? false : "DATABASE_URL absent";
 const DB_NAME = "somafrik_provenance_lock_it";
 const RUNTIME = "somafrik";
-const RUNTIME_PASSWORD = String(process.env.SOMAFRIK_RUNTIME_PASSWORD ?? "somafrik123");
 const BACKEND = path.join(__dirname, "..");
+let runtimePassword = "";
+
+function sqlLiteral(value) {
+  return `'${String(value).replace(/'/g, "''")}'`;
+}
+
+function databaseUrlUser() {
+  return decodeURIComponent(new URL(DATABASE_URL).username || "");
+}
+
+function databaseUrlPassword() {
+  const password = new URL(DATABASE_URL).password;
+  return password ? decodeURIComponent(password) : "";
+}
 
 function withDatabase(url, name, user, password) {
   const parsed = new URL(url);
@@ -37,7 +51,42 @@ function adminUrl(name = "postgres") {
 }
 
 function runtimeUrl() {
-  return withDatabase(DATABASE_URL, DB_NAME, RUNTIME, RUNTIME_PASSWORD);
+  return withDatabase(DATABASE_URL, DB_NAME, RUNTIME, runtimePassword);
+}
+
+async function prepareRuntimeLogin() {
+  if (databaseUrlUser() === RUNTIME) {
+    runtimePassword = databaseUrlPassword();
+    assert.ok(runtimePassword, "mot de passe du rôle runtime absent de DATABASE_URL");
+    return;
+  }
+
+  runtimePassword = crypto.randomBytes(24).toString("hex");
+  const admin = new Pool({ connectionString: adminUrl(), max: 1 });
+  try {
+    const me = await admin.query(`
+      SELECT current_setting('is_superuser') AS super, rolcreaterole
+        FROM pg_roles
+       WHERE rolname = current_user
+    `);
+    const existing = await admin.query(`SELECT rolsuper FROM pg_roles WHERE rolname = $1`, [RUNTIME]);
+    if (!existing.rowCount) {
+      assert.ok(
+        me.rows[0].super === "on" || me.rows[0].rolcreaterole,
+        "rôle runtime somafrik absent et CREATE ROLE impossible",
+      );
+      await admin.query(
+        `CREATE ROLE ${RUNTIME} LOGIN PASSWORD ${sqlLiteral(runtimePassword)} NOSUPERUSER NOCREATEDB NOCREATEROLE`,
+      );
+    } else {
+      assert.equal(existing.rows[0].rolsuper, false, "somafrik doit rester NOSUPERUSER");
+      assert.equal(me.rows[0].super, "on", "ALTER ROLE somafrik exige un administrateur du cluster de test");
+      await admin.query(`ALTER ROLE ${RUNTIME} LOGIN PASSWORD ${sqlLiteral(runtimePassword)}`);
+    }
+    await admin.query(`GRANT CONNECT ON DATABASE postgres TO ${RUNTIME}`);
+  } finally {
+    await admin.end();
+  }
 }
 
 async function adminQuery(text, params) {
@@ -156,7 +205,8 @@ after(async () => {
 });
 
 test("#1222 rév. 6 : somafrik et service_role NOSUPERUSER ne fabriquent pas la provenance", { skip }, async () => {
-  const runtimeLogin = new Pool({ connectionString: withDatabase(DATABASE_URL, "postgres", RUNTIME, RUNTIME_PASSWORD), max: 1 });
+  await prepareRuntimeLogin();
+  const runtimeLogin = new Pool({ connectionString: withDatabase(DATABASE_URL, "postgres", RUNTIME, runtimePassword), max: 1 });
   try {
     const who = await runtimeLogin.query(
       "SELECT current_user AS u, current_setting('is_superuser') AS super, rolcreaterole FROM pg_roles WHERE rolname = current_user",
