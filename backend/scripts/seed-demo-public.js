@@ -32,4 +32,5 @@ require.cache[bulkSeedModulePath] = {
   paths: [],
 };
 
-require("./seed-platform-bulk");
+// Le writer n'exécute plus rien au simple require (SECURITY-TENANT-01 / H2) : appel explicite.
+require("./seed-platform-bulk").runCli();

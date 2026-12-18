@@ -2,15 +2,15 @@ const { Pool } = require("pg");
 const { hashSecret } = require("../services/credentialService");
 const seedData = require("../data");
 const { resolveDatabaseUrl } = require("../db/connectionConfig");
+const { requireSameTenantRow } = require("../db/tenantSeedGuard");
 
-const databaseUrl = resolveDatabaseUrl();
-const pool = new Pool({ connectionString: databaseUrl });
 const defaultStudentPinHash = hashSecret("1234");
 const teacherPasswordHashes = new Map(
   seedData.teachers.map((teacher) => [teacher.id, hashSecret(teacher.password ?? "1234")])
 );
 
 async function main() {
+  const pool = new Pool({ connectionString: resolveDatabaseUrl() });
   try {
     const { rows: schools } = await pool.query("SELECT * FROM schools ORDER BY created_at, school_code");
     let migratedSchools = 0;
@@ -72,9 +72,10 @@ async function migrateSchool(client, school) {
       `INSERT INTO classes (school_id, academic_year_id, class_code, name, level, section, status)
        VALUES ($1, $2, $3, $4, $5, $6, 'active')
        ON CONFLICT (class_code) DO UPDATE SET name = EXCLUDED.name, level = EXCLUDED.level, section = EXCLUDED.section
+         WHERE classes.school_id = EXCLUDED.school_id
        RETURNING id`,
       [school.id, academicYear.id, classCode, schoolClass.name, schoolClass.level, schoolClass.track]
-    );
+    ).then((r) => requireSameTenantRow(r, { table: "classes", codeColumn: "class_code", code: classCode, schoolId: school.id }));
     classIds.set(schoolClass.id, row.id);
     classIds.set(schoolClass.name, row.id);
   }
@@ -117,9 +118,10 @@ async function migrateSchool(client, school) {
       `INSERT INTO teachers (school_id, user_id, teacher_code, speciality, hire_date, status)
        VALUES ($1, $2, $3, $4, '2025-09-01', 'active')
        ON CONFLICT (teacher_code) DO UPDATE SET speciality = EXCLUDED.speciality, user_id = EXCLUDED.user_id
+         WHERE teachers.school_id = EXCLUDED.school_id
        RETURNING id`,
       [school.id, user.id, teacherCode, teacher.mainSubject]
-    );
+    ).then((r) => requireSameTenantRow(r, { table: "teachers", codeColumn: "teacher_code", code: teacherCode, schoolId: school.id }));
     teacherIds.set(teacher.id, row.id);
     teacherIds.set(teacher.publicId, row.id);
   }
@@ -133,6 +135,7 @@ async function migrateSchool(client, school) {
       `INSERT INTO students (school_id, student_code, first_name, last_name, gender, birth_date, birth_place, photo_url, parent_phone, parent_email, status)
        VALUES ($1, $2, $3, $4, $5, $6, '', '', $7, $8, $9)
        ON CONFLICT (student_code) DO UPDATE SET first_name = EXCLUDED.first_name, last_name = EXCLUDED.last_name
+         WHERE students.school_id = EXCLUDED.school_id
        RETURNING id`,
       [
         school.id,
@@ -145,7 +148,7 @@ async function migrateSchool(client, school) {
         scopedEmail(school.school_code, student.parentEmail),
         student.archived ? "archived" : "active",
       ]
-    );
+    ).then((r) => requireSameTenantRow(r, { table: "students", codeColumn: "student_code", code: studentCode, schoolId: school.id }));
     studentIds.set(student.id, row.id);
     studentIds.set(student.matricule, row.id);
 
@@ -263,7 +266,11 @@ function scopedEmail(schoolCode, email) {
   return `${name}+${schoolCode.toLowerCase()}@${domain}`;
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}
+
+module.exports = { migrateSchool };
