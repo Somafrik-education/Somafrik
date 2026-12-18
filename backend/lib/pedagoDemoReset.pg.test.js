@@ -227,6 +227,10 @@ test("PEDAGO-DEMO-RESET-01 rév.5 : pas de GUC-auth, pas de GRANT/DROP boot, app
   assert.match(provisionSrc, /Ne jamais appeler depuis le boot applicatif/);
   assert.match(provisionSrc, /pedago_demo_reset_approval/);
   assert.match(provisionSrc, /pg_control_system/);
+  assert.match(provisionSrc, /lockPedagoDemoResetOwnership/);
+  const ownerSrc = fs.readFileSync(path.join(BACKEND, "db/pedagoDemoResetOwnership.js"), "utf8");
+  assert.match(ownerSrc, /somafrik_pedago_reset_owner/);
+  assert.match(ownerSrc, /OWNER TO/);
 });
 
 async function provisionGrantee(databaseUrl, grantee) {
@@ -1126,5 +1130,173 @@ test("PEDAGO-DEMO-RESET-01 rév.5 : démarrages concurrents + ticket expiré non
     });
   } finally {
     await pool.end();
+  }
+});
+
+test("PEDAGO-DEMO-RESET-01 validation finale : runtime non-superuser ne peut ni modifier l'approbation ni fabriquer un ticket", { skip }, async () => {
+  const name = await createDatabase("runtime_owner");
+  const adminUrl = withDatabase(DATABASE_URL, name);
+  const adminSetup = new Pool({ connectionString: adminUrl, max: 1 });
+  const roleName = `rt_${Date.now().toString(36)}`;
+  const password = "runtime-owner-secret";
+  try {
+    await adminSetup.query(
+      `CREATE ROLE ${roleName} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE`,
+    );
+    await adminSetup.query(`GRANT CONNECT, CREATE ON DATABASE ${name} TO ${roleName}`);
+    await adminSetup.query(`GRANT ALL ON SCHEMA public TO ${roleName}`);
+    await adminSetup.query(`ALTER SCHEMA public OWNER TO ${roleName}`);
+  } finally {
+    await adminSetup.end();
+  }
+
+  const runtimeUrl = roleLoginUrl(adminUrl, roleName, password);
+  process.env.SOMAFRIK_SKIP_DEMO_SEED = "true";
+  const repo = createPostgresRepository(runtimeUrl);
+  try {
+    await repo.init();
+  } finally {
+    await repo.pool.end().catch(() => {});
+  }
+
+  const admin = new Pool({ connectionString: adminUrl, max: 1 });
+  const runtime = new Pool({ connectionString: runtimeUrl, max: 1 });
+  try {
+    const { rows: ownersBefore } = await admin.query(
+      `SELECT c.relname, pg_get_userbyid(c.relowner) AS owner
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relname IN ('pedago_demo_reset_approval', 'pedago_demo_reset_ticket')
+        ORDER BY 1`,
+    );
+    assert.equal(ownersBefore.length, 2);
+    for (const row of ownersBefore) {
+      assert.equal(row.owner, roleName, "avant provision : le runtime qui a booté est propriétaire");
+    }
+
+    await provisionResetRole({
+      DATABASE_URL: adminUrl,
+      SOMAFRIK_DEMO_RESET_PG_GRANTEE: roleName,
+    });
+
+    const { rows: ownersAfter } = await admin.query(
+      `SELECT c.relname, pg_get_userbyid(c.relowner) AS owner, c.relacl::text AS acl
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relname IN ('pedago_demo_reset_approval', 'pedago_demo_reset_ticket')
+        ORDER BY 1`,
+    );
+    for (const row of ownersAfter) {
+      assert.equal(row.owner, "somafrik_pedago_reset_owner");
+      assert.notEqual(row.owner, roleName);
+    }
+
+    const { rows: attrs } = await runtime.query(
+      `SELECT rolsuper, rolcreaterole,
+              pg_has_role(current_user, 'somafrik_pedago_reset_owner', 'MEMBER') AS member_owner,
+              pg_has_role(current_user, 'somafrik_pedago_demo_reset', 'MEMBER') AS member_reset,
+              pg_has_role(current_user, 'somafrik_pedago_demo_reset', 'USAGE') AS inherit_reset,
+              has_table_privilege(current_user, 'pedago_demo_reset_approval', 'UPDATE') AS appr_update,
+              has_table_privilege(current_user, 'pedago_demo_reset_approval', 'INSERT') AS appr_insert,
+              has_table_privilege(current_user, 'pedago_demo_reset_ticket', 'INSERT') AS tix_insert,
+              has_function_privilege(current_user, 'pedago_issue_demo_history_reset_ticket_inner()', 'EXECUTE') AS inner_exec
+         FROM pg_roles WHERE rolname = current_user`,
+    );
+    assert.equal(attrs[0].rolsuper, false);
+    assert.equal(attrs[0].rolcreaterole, false);
+    assert.equal(attrs[0].member_owner, false);
+    assert.equal(attrs[0].member_reset, true);
+    assert.equal(attrs[0].inherit_reset, false, "INHERIT FALSE");
+    assert.equal(attrs[0].appr_update, false);
+    assert.equal(attrs[0].appr_insert, false);
+    assert.equal(attrs[0].tix_insert, false);
+    assert.equal(attrs[0].inner_exec, false);
+
+    const live = await approvalForPool(admin);
+    await assert.rejects(
+      runtime.query(
+        `UPDATE pedago_demo_reset_approval SET database_name = 'forged' WHERE singleton IS TRUE`,
+      ),
+      /permission denied/i,
+    );
+    await assert.rejects(
+      runtime.query(
+        `INSERT INTO pedago_demo_reset_ticket
+           (backend_pid, tx_id, system_identifier, database_name, database_oid)
+         VALUES (pg_backend_pid(), pg_current_xact_id(), $1, $2, $3::oid)`,
+        [live.systemIdentifier, live.database, live.databaseOid],
+      ),
+      /permission denied/i,
+    );
+    await assert.rejects(
+      runtime.query(`SELECT public.pedago_issue_demo_history_reset_ticket_inner()`),
+      /permission denied/i,
+    );
+    await assert.rejects(
+      runtime.query("ALTER TABLE pedago_progress_events DISABLE TRIGGER trg_pedago_progress_events_no_truncate"),
+      /must be owner|permission denied/i,
+    );
+    await assert.rejects(
+      runtime.query("DROP TRIGGER trg_pedago_progress_events_no_truncate ON pedago_progress_events"),
+      /must be owner|permission denied/i,
+    );
+    await assert.rejects(
+      runtime.query(`
+        CREATE OR REPLACE FUNCTION pedago_reject_history_mutation()
+        RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END; $$
+      `),
+      /must be owner|permission denied/i,
+    );
+    await assert.rejects(
+      runtime.query("DROP TABLE pedago_demo_reset_approval"),
+      /must be owner|permission denied/i,
+    );
+    await assert.rejects(
+      runtime.query("DROP TABLE pedago_demo_reset_ticket"),
+      /must be owner|permission denied/i,
+    );
+    await assert.rejects(
+      runtime.query("DROP FUNCTION public.pedago_reject_history_mutation() CASCADE"),
+      /must be owner|permission denied/i,
+    );
+    await assert.rejects(
+      runtime.query("DROP SCHEMA public CASCADE"),
+      /must be owner|permission denied/i,
+    );
+    const { rows: schemaOwner } = await admin.query(
+      `SELECT pg_get_userbyid(nspowner) AS owner FROM pg_namespace WHERE nspname = 'public'`,
+    );
+    assert.equal(schemaOwner[0].owner, "somafrik_pedago_reset_owner");
+
+    await seedNonEmptyHistory(runtime);
+    await withDedicatedTx(runtime, async (client) => {
+      await authorizePedagoHistoryTruncate(client, live);
+      await client.query(
+        "TRUNCATE pedago_validation_decisions, pedago_progress_events RESTART IDENTITY",
+      );
+    });
+
+    // Boot runtime ultérieur : schéma + lockdown + search_path sans être propriétaire.
+    const repo2 = createPostgresRepository(runtimeUrl);
+    try {
+      await repo2.init();
+    } finally {
+      await repo2.pool.end().catch(() => {});
+    }
+    const { rows: ownersBoot } = await admin.query(
+      `SELECT pg_get_userbyid(c.relowner) AS owner
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relname = 'pedago_demo_reset_approval'`,
+    );
+    assert.equal(ownersBoot[0].owner, "somafrik_pedago_reset_owner");
+  } finally {
+    await runtime.end();
+    await admin.query(`REASSIGN OWNED BY ${roleName} TO CURRENT_USER`).catch(() => {});
+    await admin.query(`DROP OWNED BY ${roleName}`).catch(() => {});
+    await admin.query(`DROP ROLE IF EXISTS ${roleName}`).catch(() => {});
+    await admin.end();
   }
 });

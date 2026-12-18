@@ -123,6 +123,8 @@ jobs:
           DATABASE_URL: postgresql://postgres:${{ github.run_id }}@127.0.0.1:5432/somafrik_demo_ci
           SOMAFRIK_DEMO_RESET_PG_GRANTEE: postgres
         run: npm --prefix backend run -s demo:provision-reset-role
+      # postgres CI est superuser : le verrouillage d'ownership est exercé
+      # par les contre-épreuves PG avec un rôle runtime non-superuser.
       - name: Verify full Demo reset on PostgreSQL 16
         env:
           APP_ENV: demo

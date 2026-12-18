@@ -6,16 +6,21 @@
  * 1. Crée le rôle NOLOGIN somafrik_pedago_demo_reset (si absent) et l'attribue
  *    à un grantee explicite avec INHERIT FALSE (SET ROLE requis).
  * 2. Enregistre l'approbation opérateur pour CETTE base : identité LIVE lue
- *    depuis PostgreSQL (system_identifier / current_database / oid) — jamais
- *    depuis des paramètres appelant ou des variables d'environnement d'identité.
+ *    depuis PostgreSQL (system_identifier / current_database / oid).
+ * 3. Transfère la propriété des objets de reset / pedago protégés et du
+ *    schéma public vers somafrik_pedago_reset_owner (NOLOGIN, jamais membre
+ *    du runtime) et révoque les droits du grantee sur l'approbation et le ticket.
  *
  * Usage (opérateur / CI jetable uniquement) :
  *   DATABASE_URL=… SOMAFRIK_DEMO_RESET_PG_GRANTEE=demo_reset_operator \
  *     node backend/scripts/provision-pedago-demo-reset-role.js
  *
  * Ne jamais appeler depuis le boot applicatif.
+ * DATABASE_URL doit être un rôle capable de CREATE ROLE / ALTER OWNER
+ * (opérateur), distinct du runtime si celui-ci n'est pas superuser.
  */
 const { Pool } = require("pg");
+const { lockPedagoDemoResetOwnership } = require("../db/pedagoDemoResetOwnership");
 
 const ROLE = "somafrik_pedago_demo_reset";
 
@@ -46,7 +51,6 @@ async function main(env = process.env) {
       END
       $prov$;
     `);
-    // REVOKE optionnel (membre absent) : SAVEPOINT pour ne pas avorter la TX.
     await client.query("SAVEPOINT prov_revoke");
     try {
       await client.query(`REVOKE ${ROLE} FROM ${grantee}`);
@@ -56,7 +60,6 @@ async function main(env = process.env) {
     }
     await client.query(`GRANT ${ROLE} TO ${grantee} WITH INHERIT FALSE`);
 
-    // Approbation : identité LIVE uniquement (indépendante de l'appelant).
     await client.query(`
       CREATE TABLE IF NOT EXISTS public.pedago_demo_reset_approval (
         singleton boolean PRIMARY KEY DEFAULT TRUE CHECK (singleton),
@@ -100,13 +103,15 @@ async function main(env = process.env) {
       `);
       await client.query("RELEASE SAVEPOINT prov_fn_grants");
     } catch {
-      // Fonctions absentes si schéma pedago pas encore appliqué : le GRANT sera rejoué au boot SQL.
       await client.query("ROLLBACK TO SAVEPOINT prov_fn_grants");
     }
+
+    await lockPedagoDemoResetOwnership(client, grantee);
+
     await client.query("COMMIT");
     console.log(
       `provision-pedago-demo-reset-role : ${ROLE} prêt ; GRANT … TO ${grantee} WITH INHERIT FALSE ; ` +
-        `approbation ${live.database_name} oid=${live.database_oid}`,
+        `approbation ${live.database_name} oid=${live.database_oid} ; ownership → somafrik_pedago_reset_owner`,
     );
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
