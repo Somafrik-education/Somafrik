@@ -35,6 +35,13 @@ const PROTECTED_FUNCTIONS = Object.freeze([
   "public.pedago_issue_demo_history_reset_ticket_inner()",
   "public.pedago_issue_demo_history_reset_ticket()",
   "public.pedago_reject_history_mutation()",
+  "public.pedago_raise(text, text)",
+  "public.pedago_assert_class_settings_scope()",
+  "public.pedago_assert_program_scope()",
+  "public.pedago_assert_chapter_shape()",
+  "public.pedago_assert_event_scope()",
+  "public.pedago_assert_decision_scope()",
+  "public.pedago_guard_parent_rebinding()",
 ]);
 
 async function lockPedagoDemoResetOwnership(client, grantee) {
@@ -103,6 +110,15 @@ async function lockPedagoDemoResetOwnership(client, grantee) {
     GRANT EXECUTE ON FUNCTION public.pedago_assert_chapter_shape() TO ${OWNER_ROLE};
     GRANT EXECUTE ON FUNCTION public.pedago_assert_event_scope() TO ${OWNER_ROLE};
     GRANT EXECUTE ON FUNCTION public.pedago_assert_decision_scope() TO ${OWNER_ROLE};
+    GRANT EXECUTE ON FUNCTION public.pedago_guard_parent_rebinding() TO ${OWNER_ROLE};
+    -- Triggers INVOKER s'exécutent sous le runtime : EXECUTE requis après transfert.
+    GRANT EXECUTE ON FUNCTION public.pedago_raise(TEXT, TEXT) TO ${grantee};
+    GRANT EXECUTE ON FUNCTION public.pedago_assert_class_settings_scope() TO ${grantee};
+    GRANT EXECUTE ON FUNCTION public.pedago_assert_program_scope() TO ${grantee};
+    GRANT EXECUTE ON FUNCTION public.pedago_assert_chapter_shape() TO ${grantee};
+    GRANT EXECUTE ON FUNCTION public.pedago_assert_event_scope() TO ${grantee};
+    GRANT EXECUTE ON FUNCTION public.pedago_assert_decision_scope() TO ${grantee};
+    GRANT EXECUTE ON FUNCTION public.pedago_guard_parent_rebinding() TO ${grantee};
     GRANT SELECT ON TABLE public.schools, public.users TO ${OWNER_ROLE};
     GRANT SELECT, UPDATE ON TABLE
       public.classes,

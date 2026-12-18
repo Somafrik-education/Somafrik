@@ -23,7 +23,8 @@
  * Le GUC somafrik.demo_destructive_reset n'est PAS une autorisation.
  * Le runtime applicatif n'écrit JAMAIS `pedago_demo_reset_approval`.
  * Après provisionnement, le runtime n'est plus propriétaire des tables
- * d'approbation / ticket, des fonctions de protection, ni du schéma public
+ * d'approbation / ticket, des fonctions de protection (y compris
+ * `pedago_raise` et les fonctions auxiliaires), ni du schéma public
  * (`somafrik_pedago_reset_owner`, NOLOGIN, hors runtime).
  *
  * ---------------------------------------------------------------------------

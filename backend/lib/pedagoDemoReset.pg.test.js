@@ -1265,6 +1265,57 @@ test("PEDAGO-DEMO-RESET-01 validation finale : runtime non-superuser ne peut ni 
       runtime.query("DROP SCHEMA public CASCADE"),
       /must be owner|permission denied/i,
     );
+    await assert.rejects(
+      runtime.query(`
+        CREATE OR REPLACE FUNCTION pedago_raise(p_code TEXT, p_message TEXT)
+        RETURNS VOID LANGUAGE plpgsql AS $$ BEGIN RETURN; END; $$
+      `),
+      /must be owner|permission denied/i,
+    );
+    await assert.rejects(
+      runtime.query("DROP FUNCTION public.pedago_raise(text, text)"),
+      /must be owner|permission denied/i,
+    );
+    for (const fn of [
+      "pedago_assert_class_settings_scope",
+      "pedago_assert_program_scope",
+      "pedago_assert_chapter_shape",
+      "pedago_assert_event_scope",
+      "pedago_assert_decision_scope",
+      "pedago_guard_parent_rebinding",
+    ]) {
+      await assert.rejects(
+        runtime.query(`
+          CREATE OR REPLACE FUNCTION ${fn}()
+          RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$
+        `),
+        /must be owner|permission denied/i,
+      );
+      await assert.rejects(
+        runtime.query(`DROP FUNCTION public.${fn}() CASCADE`),
+        /must be owner|permission denied/i,
+      );
+    }
+    const { rows: auxOwners } = await admin.query(
+      `SELECT p.proname, pg_get_userbyid(p.proowner) AS owner
+         FROM pg_proc p
+         JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public'
+          AND p.proname IN (
+            'pedago_raise',
+            'pedago_assert_class_settings_scope',
+            'pedago_assert_program_scope',
+            'pedago_assert_chapter_shape',
+            'pedago_assert_event_scope',
+            'pedago_assert_decision_scope',
+            'pedago_guard_parent_rebinding'
+          )
+        ORDER BY 1`,
+    );
+    assert.equal(auxOwners.length, 7);
+    for (const row of auxOwners) {
+      assert.equal(row.owner, "somafrik_pedago_reset_owner", row.proname);
+    }
     const { rows: schemaOwner } = await admin.query(
       `SELECT pg_get_userbyid(nspowner) AS owner FROM pg_namespace WHERE nspname = 'public'`,
     );
