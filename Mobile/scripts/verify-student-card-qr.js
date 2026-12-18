@@ -115,7 +115,7 @@ function main() {
   assert.match(authorIdentity, /ne pas forger teacherId/);
   assert.doesNotMatch(attendance, /CameraView/);
   assert.doesNotMatch(attendance, /navigate\(["']StudentCardScan["']/);
-  assert.match(outbox, /OUTBOX_ALLOWED_DOMAINS = \["messages", "presences", "notes"\]/);
+  assert.match(outbox, /OUTBOX_ALLOWED_DOMAINS = \["messages", "presences", "notes", "pedagogical_progress"\]/);
   assert.doesNotMatch(outbox, /student-cards\/scan/);
 
   for (const source of [modal, nfcModal, nfcPolicy, nfcNative, api, attendance, policy]) {

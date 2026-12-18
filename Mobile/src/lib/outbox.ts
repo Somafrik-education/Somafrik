@@ -7,12 +7,14 @@ import { getConnectivityState, isOfflineContext } from "./connectivity";
 import { classifyMutationFailure, createIdempotencyKey, executeMutation, type MutationFailureKind } from "./networkResilience";
 import { safeLogger } from "../services/safeLogger";
 
-export const OUTBOX_ALLOWED_DOMAINS = ["messages", "presences", "notes"] as const;
+export const OUTBOX_ALLOWED_DOMAINS = ["messages", "presences", "notes", "pedagogical_progress"] as const;
 export type OutboxDomain = (typeof OUTBOX_ALLOWED_DOMAINS)[number];
 
 export const OUTBOX_PERSIST_FAILED = "OUTBOX_PERSIST_FAILED";
 export const OUTBOX_READ_FAILED = "OUTBOX_READ_FAILED";
 export const OUTBOX_INTENTION_SENDING = "OUTBOX_INTENTION_SENDING";
+/** Intention dont un envoi a déjà été tenté (résultat incertain) : corps et clé figés. */
+export const OUTBOX_INTENTION_FROZEN = "OUTBOX_INTENTION_FROZEN";
 
 export type OutboxStatus =
   | "pending"
@@ -34,8 +36,17 @@ export type OutboxEntry = {
   attemptCount: number;
   status: OutboxStatus;
   lastError: string | null;
+  /** Nature du dernier échec (ex. `conflict` = 409) : la liste de synchronisation distingue les conflits. */
+  lastErrorKind?: MutationFailureKind | null;
+  /** Code métier stable du dernier échec (ex. PEDAGO_VERSION_CONFLICT), jamais un message brut. */
+  lastErrorCode?: string | null;
   userId: string;
   schoolScope: string;
+  /**
+   * Un envoi a été tenté (immédiat ou rejeu) sans confirmation : le serveur a peut-être enregistré
+   * la mutation. Renseigné uniquement pour les domaines qui l'activent (`freezeAfterAttempt`).
+   */
+  sendAttempted?: boolean;
 };
 
 export type OutboxSession = {
@@ -96,6 +107,35 @@ export function isOutboxReadFailure(error: unknown) {
 
 export function isOutboxSendingLock(error: unknown) {
   return hasErrorCode(error, OUTBOX_INTENTION_SENDING);
+}
+
+export function isOutboxIntentionFrozen(error: unknown) {
+  return hasErrorCode(error, OUTBOX_INTENTION_FROZEN);
+}
+
+function frozenIntentionError() {
+  return codedError(
+    OUTBOX_INTENTION_FROZEN,
+    undefined,
+    "Un envoi de cette saisie a déjà été tenté. Elle sera rejouée à l'identique ; rechargez l'état avant une nouvelle déclaration.",
+  );
+}
+
+/** Un envoi a été tenté : le corps et la clé de l'intention ne doivent plus changer. */
+export function outboxEntryAttempted(entry: Pick<OutboxEntry, "attemptCount" | "sendAttempted">): boolean {
+  return entry.sendAttempted === true || Number(entry.attemptCount ?? 0) > 0;
+}
+
+function normalizedScope(scope?: OutboxSession | null): OutboxSession | null {
+  if (!scope) return null;
+  return {
+    userId: String(scope.userId ?? "").trim(),
+    schoolScope: String(scope.schoolScope ?? "").trim().toUpperCase(),
+  };
+}
+
+function inScope(entry: OutboxEntry, scope: OutboxSession | null) {
+  return !scope || (entry.userId === scope.userId && entry.schoolScope === scope.schoolScope);
 }
 
 const memoryStorage: OutboxStorage = {
@@ -224,33 +264,49 @@ export async function countPendingOutbox(session?: OutboxSession): Promise<numbe
   return countPendingIn(await loadEntries(), session);
 }
 
-function findReusableEntry(entries: OutboxEntry[], input: { idempotencyKey: string; intentionId?: string }) {
+/**
+ * Entrée réutilisable pour une saisie. Sans `scope` : comportement historique (tous comptes).
+ * Avec `scope` : seules les entrées du même acteur et du même établissement sont réutilisées
+ * (par intention comme par clé) — aucune intention ni clé n'est partagée entre deux comptes.
+ */
+function findReusableEntry(
+  entries: OutboxEntry[],
+  input: { idempotencyKey: string; intentionId?: string },
+  scope: OutboxSession | null = null,
+) {
   const intentionId = String(input.intentionId ?? "").trim();
   if (intentionId) {
     const byIntention = entries.find(
       (entry) =>
         entry.intentionId === intentionId &&
-        (entry.status === "pending" || entry.status === "sending"),
+        (entry.status === "pending" || entry.status === "sending") &&
+        inScope(entry, scope),
     );
     if (byIntention) return byIntention;
   }
-  return entries.find((entry) => entry.idempotencyKey === input.idempotencyKey);
+  return entries.find((entry) => entry.idempotencyKey === input.idempotencyKey && inScope(entry, scope));
 }
 
-export async function resolveOutboxIntentionKey(intentionId: string): Promise<string> {
+export async function resolveOutboxIntentionKey(intentionId: string, scope?: OutboxSession | null): Promise<string> {
   const id = String(intentionId ?? "").trim();
   if (!id) return createIdempotencyKey();
-  const existing = await findActiveOutboxIntention(id);
+  const existing = await findActiveOutboxIntention(id, scope);
   return existing?.idempotencyKey ?? createIdempotencyKey();
 }
 
-export async function findActiveOutboxIntention(intentionId: string): Promise<OutboxEntry | undefined> {
+export async function findActiveOutboxIntention(
+  intentionId: string,
+  scope?: OutboxSession | null,
+): Promise<OutboxEntry | undefined> {
   const id = String(intentionId ?? "").trim();
   if (!id) return undefined;
+  const wanted = normalizedScope(scope);
   const entries = await loadEntries();
   return entries.find(
     (entry) =>
-      entry.intentionId === id && (entry.status === "pending" || entry.status === "sending"),
+      entry.intentionId === id &&
+      (entry.status === "pending" || entry.status === "sending") &&
+      inScope(entry, wanted),
   );
 }
 
@@ -264,6 +320,10 @@ export async function enqueueOutbox(input: {
   userId: string;
   schoolScope: string;
   replacePendingPayload?: boolean;
+  /** Réutilisation limitée au même acteur et au même établissement (opt-in, domaine pédagogique). */
+  scopeIntentionToSession?: boolean;
+  /** Après une tentative d'envoi, le corps n'est plus remplaçable (opt-in, domaine pédagogique). */
+  freezeAfterAttempt?: boolean;
 }): Promise<OutboxEntry> {
   if (!isOutboxDomain(input.domain)) {
     throw new Error("OUTBOX_DOMAIN_FORBIDDEN");
@@ -271,11 +331,16 @@ export async function enqueueOutbox(input: {
   const payload = freezePayload(input.payload);
   assertNoSecrets(payload);
   const entries = await loadEntries();
-  const existing = findReusableEntry(entries, input);
+  const scope = input.scopeIntentionToSession ? normalizedScope(input) : null;
+  const existing = findReusableEntry(entries, input, scope);
   if (existing) {
     if (existing.status === "sending") {
       if (payloadsEquivalent(existing.payload, payload)) return existing;
       throw sendingLockError();
+    }
+    if (input.freezeAfterAttempt && outboxEntryAttempted(existing) && existing.status !== "sent") {
+      if (payloadsEquivalent(existing.payload, payload)) return existing;
+      throw frozenIntentionError();
     }
     if (
       input.replacePendingPayload &&
@@ -328,6 +393,18 @@ export async function patchOutbox(idempotencyKey: string, patch: Partial<OutboxE
   await saveEntries(next);
 }
 
+/**
+ * Retire une intention définitivement en échec (conflit 409, refus) après lecture par l'utilisateur.
+ * Jamais une intention en attente ou en cours d'envoi : celles-ci restent rejouables.
+ */
+export async function dismissFailedOutboxEntry(idempotencyKey: string): Promise<boolean> {
+  const entries = await loadEntries();
+  const target = entries.find((entry) => entry.idempotencyKey === idempotencyKey);
+  if (!target || target.status !== "failed") return false;
+  await saveEntries(entries.filter((entry) => entry.idempotencyKey !== idempotencyKey));
+  return true;
+}
+
 export async function blockOutboxOnLogout(): Promise<void> {
   const entries = await loadEntries();
   await saveEntries(
@@ -366,8 +443,18 @@ export type ProtectedMutationOutcome<T> =
       queuedReason: "offline_skip" | "retryable" | "unknown";
     }
   | { outcome: "in_flight"; entry: OutboxEntry; error?: unknown }
-  | { outcome: "blocked_sending"; error: unknown }
+  /**
+   * `reason: "frozen"` (domaines avec `freezeAfterAttempt` uniquement) : intention déjà tentée au
+   * résultat incertain ; la nouvelle saisie n'a rien modifié ni envoyé.
+   */
+  | { outcome: "blocked_sending"; error: unknown; reason?: "sending" | "frozen" }
   | { outcome: "failed"; error: unknown; persistFailed?: boolean; failureKind?: MutationFailureKind };
+
+function failureCodeOf(error: unknown): string | null {
+  if (!error || typeof error !== "object" || !("code" in error)) return null;
+  const code = String((error as { code?: unknown }).code ?? "").trim();
+  return /^[A-Z0-9_]{2,80}$/.test(code) ? code : null;
+}
 
 function isPersistFailure(error: unknown) {
   return hasErrorCode(error, OUTBOX_PERSIST_FAILED);
@@ -426,6 +513,8 @@ export async function submitProtectedMutation<T>(input: {
   idempotencyKey: string;
   intentionId?: string;
   replacePendingPayload?: boolean;
+  scopeIntentionToSession?: boolean;
+  freezeAfterAttempt?: boolean;
   userId: string;
   schoolScope: string;
   request: () => Promise<T>;
@@ -455,9 +544,21 @@ export async function submitProtectedMutation<T>(input: {
         userId: input.userId,
         schoolScope: input.schoolScope,
         replacePendingPayload: input.replacePendingPayload,
+        scopeIntentionToSession: input.scopeIntentionToSession,
+        freezeAfterAttempt: input.freezeAfterAttempt,
       });
       queued = true;
     } catch (error) {
+      if (isOutboxIntentionFrozen(error)) {
+        auditProtectedMutation({
+          ...auditBase,
+          outcome: "blocked_frozen",
+          error,
+          outbox: false,
+          retry: false,
+        });
+        return { outcome: "blocked_sending", error, reason: "frozen" };
+      }
       if (isOutboxSendingLock(error)) {
         auditProtectedMutation({
           ...auditBase,
@@ -518,6 +619,11 @@ export async function submitProtectedMutation<T>(input: {
     };
   }
 
+  if (queued && input.freezeAfterAttempt && enqueued && !enqueued.sendAttempted) {
+    // Marqué AVANT l'envoi : si la réponse se perd, l'intention est figée (corps + clé).
+    await patchOutbox(enqueued.idempotencyKey, { sendAttempted: true });
+  }
+
   try {
     const result = await executeMutation({ request: input.request });
     if (queued) {
@@ -549,7 +655,12 @@ export async function submitProtectedMutation<T>(input: {
       return { outcome: "queued", error, failureKind: kind, queuedReason };
     }
     if (queued) {
-      await patchOutbox(input.idempotencyKey, { status: "failed", lastError: message });
+      await patchOutbox(input.idempotencyKey, {
+        status: "failed",
+        lastError: message,
+        lastErrorKind: kind,
+        lastErrorCode: failureCodeOf(error),
+      });
     }
     auditProtectedMutation({
       ...auditBase,
@@ -596,7 +707,7 @@ export async function processOutbox(
     await patchOutbox(entry.idempotencyKey, { status: "sending", attemptCount: entry.attemptCount + 1 });
     try {
       await dispatch(entry);
-      await patchOutbox(entry.idempotencyKey, { status: "sent", lastError: null });
+      await patchOutbox(entry.idempotencyKey, { status: "sent", lastError: null, lastErrorKind: null, lastErrorCode: null });
       sent += 1;
     } catch (error) {
       const kind = classifyMutationFailure(error);
@@ -610,7 +721,12 @@ export async function processOutbox(
       } else if (kind === "retryable" || kind === "unknown") {
         await patchOutbox(entry.idempotencyKey, { status: "pending", lastError: message });
       } else {
-        await patchOutbox(entry.idempotencyKey, { status: "failed", lastError: message });
+        await patchOutbox(entry.idempotencyKey, {
+          status: "failed",
+          lastError: message,
+          lastErrorKind: kind,
+          lastErrorCode: failureCodeOf(error),
+        });
         failed += 1;
       }
     }
