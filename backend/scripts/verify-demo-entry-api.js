@@ -217,13 +217,19 @@ async function main() {
 
   const resetEnv = {
     APP_ENV: "demo",
+    NODE_ENV: "test",
     SOMAFRIK_SKIP_DEMO_SEED: "true",
     SOMAFRIK_DEMO_RESET_CONFIRM: "RESET_DEMO_DATA",
     DATABASE_URL: "postgresql://localhost:5432/somafrik_demo",
     SOMAFRIK_DEMO_DATABASE_URL_MARKER: "somafrik_demo",
+    SOMAFRIK_DEMO_RESET_AUTHORIZED: "true",
+    SOMAFRIK_DEMO_RESET_APPROVED_TARGET: "localhost:5432/somafrik_demo",
+    SOMAFRIK_DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER: "1234567890123456789",
+    SOMAFRIK_DEMO_RESET_APPROVED_DATABASE_OID: "16384",
     DEMO_INTERNAL_SEED_PIN: "ci-demo-internal-credential-7F32",
   };
   assert.equal(assertDemoResetSafety(resetEnv).marker, "somafrik_demo");
+  assert.equal(assertDemoResetSafety(resetEnv).approval.databaseOid, "16384");
   assert.throws(
     () => assertDemoResetSafety({ ...resetEnv, APP_ENV: "preproduction" }),
     /APP_ENV=demo requis/,
@@ -231,6 +237,26 @@ async function main() {
   assert.throws(
     () => assertDemoResetSafety({ ...resetEnv, DATABASE_URL: "postgresql://localhost:5432/somafrik" }),
     /ne contient pas le marqueur/,
+  );
+  assert.throws(
+    () => assertDemoResetSafety({ ...resetEnv, SOMAFRIK_DEMO_RESET_AUTHORIZED: "false" }),
+    /SOMAFRIK_DEMO_RESET_AUTHORIZED=true requis/,
+  );
+  assert.throws(
+    () =>
+      assertDemoResetSafety({
+        ...resetEnv,
+        SOMAFRIK_DEMO_RESET_APPROVED_TARGET: "localhost:5432/somafrik_demo_lookalike",
+      }),
+    /endpoint approuvé/,
+  );
+  assert.throws(
+    () =>
+      assertDemoResetSafety({
+        ...resetEnv,
+        SOMAFRIK_DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER: "1",
+      }),
+    /SYSTEM_IDENTIFIER/,
   );
 
   const seed = buildBulkPlatformSeed();

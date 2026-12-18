@@ -87,7 +87,12 @@ test("migration additive : 5 tables, colonnes établissement FALSE, aucune class
   const tables = await pool.query(
     "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name LIKE 'pedago\\_%' ORDER BY 1",
   );
-  assert.deepEqual(tables.rows.map((row) => row.table_name).sort(), [...PEDAGOGICAL_PROGRESS_TABLES].sort());
+  // Tables d'autorisation reset Démo (rév. 5), hors module métier.
+  const metaTables = new Set(["pedago_demo_reset_ticket", "pedago_demo_reset_approval"]);
+  assert.deepEqual(
+    tables.rows.map((row) => row.table_name).filter((name) => !metaTables.has(name)).sort(),
+    [...PEDAGOGICAL_PROGRESS_TABLES].sort(),
+  );
   const flags = await pool.query("SELECT bool_or(pedagogical_progress_enabled) AS any_on FROM school_settings");
   assert.equal(flags.rows[0].any_on, false);
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM pedago_class_settings")).rows[0].n, 0);
@@ -185,6 +190,72 @@ test("journal et décisions : rattachement cohérent, note interne jamais publiq
   await expectPgError(pool.query("DELETE FROM pedago_progress_events WHERE id = $1", [eventId]), /PEDAGO_HISTORY_IMMUTABLE/);
   await expectPgError(pool.query("TRUNCATE pedago_progress_events CASCADE"), /PEDAGO_HISTORY_IMMUTABLE/);
 
+  // PEDAGO-DEMO-RESET-01 / rév. 4 : UPDATE/DELETE refusés même sous ticket ;
+  // TRUNCATE seul toléré. Provisionnement du rôle HORS boot (opérateur / CI).
+  // GUC seul ne suffit plus. SAVEPOINT pour ne pas avorter la TX après un refus.
+  {
+    const { readLiveDatabaseIdentity, authorizePedagoHistoryTruncate } = require("../db/pedagoDemoHistoryReset");
+    const { main: provisionResetRole } = require("../scripts/provision-pedago-demo-reset-role");
+    const { rows: loginRows } = await pool.query("SELECT session_user AS u");
+    const provisionUrl = (() => {
+      const parsed = new URL(DATABASE_URL);
+      parsed.pathname = `/${IT_DATABASE}`;
+      return parsed.toString();
+    })();
+    await provisionResetRole({
+      DATABASE_URL: provisionUrl,
+      SOMAFRIK_DEMO_RESET_PG_GRANTEE: loginRows[0].u,
+    });
+    const expectOnClient = async (client, runQuery, pattern) => {
+      await client.query("SAVEPOINT pedago_schema_expect");
+      try {
+        await expectPgError(Promise.resolve().then(() => runQuery()), pattern);
+        await client.query("ROLLBACK TO SAVEPOINT pedago_schema_expect");
+      } catch (error) {
+        await client.query("ROLLBACK TO SAVEPOINT pedago_schema_expect").catch(() => {});
+        throw error;
+      }
+    };
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        "SELECT set_config('somafrik.demo_destructive_reset', 'RESET_DEMO_DATA', true)",
+      );
+      await expectOnClient(
+        client,
+        () => client.query("TRUNCATE pedago_progress_events CASCADE"),
+        /PEDAGO_HISTORY_IMMUTABLE/,
+      );
+      const live = await readLiveDatabaseIdentity(client);
+      await authorizePedagoHistoryTruncate(client, live);
+      await expectOnClient(
+        client,
+        () => client.query("UPDATE pedago_progress_events SET chapter_title = 'x' WHERE id = $1", [eventId]),
+        /PEDAGO_HISTORY_IMMUTABLE/,
+      );
+      await expectOnClient(
+        client,
+        () => client.query("DELETE FROM pedago_progress_events WHERE id = $1", [eventId]),
+        /PEDAGO_HISTORY_IMMUTABLE/,
+      );
+      await client.query("TRUNCATE pedago_validation_decisions, pedago_progress_events RESTART IDENTITY");
+      assert.equal((await client.query("SELECT count(*)::int AS n FROM pedago_progress_events")).rows[0].n, 0);
+      await client.query("ROLLBACK");
+    } catch (error) {
+      try {
+        await client.query("ROLLBACK");
+      } catch {
+        // ignore
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM pedago_progress_events WHERE id = $1", [eventId])).rows[0].n, 1,
+    "ROLLBACK restaure l'événement après TRUNCATE autorisé de test");
+
   const otherChapter = await newChapter(programId, { title: "Autre" });
   const insertDecision = (chapter, decision = "validated", reason = null) => pool.query(
     `INSERT INTO pedago_validation_decisions (school_id, chapter_id, program_id, event_id, decision, validated_percent,
@@ -235,7 +306,11 @@ test("rollback : refusé tant que le module contient des données ; base vide �
     );
     assert.equal(column.rowCount, 0);
     await emptyPool.query(PEDAGOGICAL_PROGRESS_SCHEMA_SQL);
-    const back = await emptyPool.query("SELECT count(*)::int AS n FROM information_schema.tables WHERE table_name LIKE 'pedago\\_%'");
+    const back = await emptyPool.query(
+      `SELECT count(*)::int AS n FROM information_schema.tables
+        WHERE table_name LIKE 'pedago\\_%'
+          AND table_name NOT IN ('pedago_demo_reset_ticket', 'pedago_demo_reset_approval')`,
+    );
     assert.equal(back.rows[0].n, PEDAGOGICAL_PROGRESS_TABLES.length);
   } finally {
     await emptyPool.end();

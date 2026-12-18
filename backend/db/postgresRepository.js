@@ -491,6 +491,26 @@ class PostgresRepository {
   // PEDAGO-PROGRESSION-01 / PR 1 : schéma additif du module de progression pédagogique.
   async ensurePedagogicalProgressSchema() {
     const { PEDAGOGICAL_PROGRESS_SCHEMA_SQL } = require("./pedagogicalProgressSchema");
+    // Après provisionnement opérateur, le runtime n'est plus propriétaire :
+    // réappliquer le SQL (CREATE OR REPLACE / DROP TRIGGER) échouerait et
+    // permettrait sinon de réécrire les protections. Superuser / propriétaire : apply.
+    const gate = await this.query(`
+      SELECT
+        current_setting('is_superuser') = 'on' AS is_super,
+        to_regclass('public.pedago_progress_events') IS NOT NULL AS events_exist,
+        EXISTS (
+          SELECT 1
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname = 'public'
+             AND c.relname = 'pedago_progress_events'
+             AND pg_get_userbyid(c.relowner) = current_user
+        ) AS owns_events
+    `);
+    const row = gate.rows[0] || {};
+    if (row.events_exist && !row.is_super && !row.owns_events) {
+      return;
+    }
     await this.query(PEDAGOGICAL_PROGRESS_SCHEMA_SQL);
   }
 

@@ -59,12 +59,54 @@ DROP TABLE IF EXISTS pedago_class_settings;
 
 DROP FUNCTION IF EXISTS pedago_guard_parent_rebinding();
 DROP FUNCTION IF EXISTS pedago_reject_history_mutation();
+DROP FUNCTION IF EXISTS public.pedago_issue_demo_history_reset_ticket();
+DROP FUNCTION IF EXISTS public.pedago_issue_demo_history_reset_ticket_inner();
+DROP FUNCTION IF EXISTS public.pedago_issue_demo_history_reset_ticket(text, text, oid);
+DROP FUNCTION IF EXISTS public.pedago_issue_demo_history_reset_ticket_inner(text, text, oid);
+DROP FUNCTION IF EXISTS public.pedago_demo_history_reset_ticket_valid();
+DROP TABLE IF EXISTS public.pedago_demo_reset_ticket;
+DROP TABLE IF EXISTS public.pedago_demo_reset_approval;
+
+-- Restaurer le propriétaire par défaut PG 15+ avant DROP ROLE owner.
+DO $pedago_demo_reset_schema_owner$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_namespace
+     WHERE nspname = 'public'
+       AND pg_get_userbyid(nspowner) = 'somafrik_pedago_reset_owner'
+  ) THEN
+    EXECUTE 'ALTER SCHEMA public OWNER TO pg_database_owner';
+  END IF;
+END
+$pedago_demo_reset_schema_owner$;
 DROP FUNCTION IF EXISTS pedago_assert_decision_scope();
 DROP FUNCTION IF EXISTS pedago_assert_event_scope();
 DROP FUNCTION IF EXISTS pedago_assert_chapter_shape();
 DROP FUNCTION IF EXISTS pedago_assert_program_scope();
 DROP FUNCTION IF EXISTS pedago_assert_class_settings_scope();
 DROP FUNCTION IF EXISTS pedago_raise(TEXT, TEXT);
+
+DO $pedago_demo_reset_role_drop$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'somafrik_pedago_demo_reset') THEN
+    EXECUTE 'DROP ROLE somafrik_pedago_demo_reset';
+  END IF;
+EXCEPTION
+  WHEN dependent_objects_still_exist THEN
+    RAISE NOTICE 'PEDAGO-DEMO-RESET-01 rollback : rôle somafrik_pedago_demo_reset conservé (membres restants)';
+END
+$pedago_demo_reset_role_drop$;
+
+DO $pedago_demo_reset_owner_drop$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'somafrik_pedago_reset_owner') THEN
+    EXECUTE 'DROP ROLE somafrik_pedago_reset_owner';
+  END IF;
+EXCEPTION
+  WHEN dependent_objects_still_exist THEN
+    RAISE NOTICE 'PEDAGO-DEMO-RESET-01 rollback : rôle somafrik_pedago_reset_owner conservé (objets restants)';
+END
+$pedago_demo_reset_owner_drop$;
 
 ALTER TABLE school_settings DROP COLUMN IF EXISTS pedagogical_progress_families_validated_only;
 ALTER TABLE school_settings DROP COLUMN IF EXISTS pedagogical_progress_enabled;
