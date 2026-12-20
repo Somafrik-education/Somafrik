@@ -32,6 +32,9 @@ test("P0-1 : migration idempotente révoque anon / authenticated / PUBLIC", () =
   assert.match(sql, /REVOKE ALL ON FUNCTION public\.pedago_issue_demo_history_reset_ticket\(\) FROM service_role/);
   assert.match(sql, /REVOKE ALL ON FUNCTION public\.pedago_issue_demo_history_reset_ticket_inner\(\) FROM service_role/);
   assert.match(sql, /REVOKE ALL ON FUNCTION public\.pedago_demo_history_reset_ticket_valid\(\) FROM service_role/);
+  assert.match(sql, /demo_seed_database/);
+  assert.match(sql, /seed_account_provenance/);
+  assert.match(sql, /somafrik_record_seed_account_provenance/);
   assert.doesNotMatch(sql, /REVOKE ALL ON ALL TABLES IN SCHEMA public FROM service_role/);
 });
 

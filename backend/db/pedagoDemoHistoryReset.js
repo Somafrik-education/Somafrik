@@ -28,17 +28,15 @@
  * (`somafrik_pedago_reset_owner`, NOLOGIN, hors runtime).
  *
  * ---------------------------------------------------------------------------
- * Atomicité wipe → seed (P1-01) — fenêtre documentée
+ * Atomicité wipe → seed (#1222)
  * ---------------------------------------------------------------------------
- * `wipeDatabase` COMMIT la purge métier dans sa propre transaction, puis le
- * seed public (`seed-demo-public` / étapes suivantes de `demo:reset`) s'exécute
- * dans d'autres connexions/processus. Entre le COMMIT du wipe et la fin du
- * seed réussi, la base Démo est **vide de données métier** (backoffice_state
- * minimal). Un échec du seed laisse cet état vide — pas de demi-dataset.
+ * `wipeDatabase` n'émet ni BEGIN ni COMMIT. Le ticket, la purge et le seed
+ * public restent dans la transaction unique de `runDemoResetTransaction`.
+ * Un échec avant COMMIT annule aussi la purge : la base revient à l'état
+ * antérieur, elle ne reste pas vide.
  *
- * Compatibilité #1222 : passer `{ client }` à `wipeDatabase` pour composer le
- * wipe dans `runDemoResetTransaction` (même TX que le seed). Aucune dépendance
- * structurelle au marqueur `demo_seed_*` : pas d'arbitrage CTO requis.
+ * Compatibilité #1222 : passer `{ client }` à `wipeDatabase`. Un appel sans
+ * client externe est refusé (DEMO_RESET_NOT_ATOMIC).
  */
 
 const ADVISORY_LOCK_KEY = "somafrik:pedago-demo-history-reset";

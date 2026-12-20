@@ -297,7 +297,7 @@ test("PEDAGO-DEMO-RESET-01 rév.2 : base non-démo / gardes process refusées", 
       encoding: "utf8",
     });
     assert.notEqual(run.status, 0);
-    assert.match(`${run.stdout}\n${run.stderr}`, /Reset Démo refusé/);
+    assert.match(`${run.stdout}\n${run.stderr}`, /Reset Démo refusé|seed-platform-bulk --fresh refusé|DEMO_RESET_NOT_ATOMIC/);
     assert.equal(
       (await pool.query("SELECT count(*)::int AS n FROM pedago_progress_events")).rows[0].n,
       hist.eventsBefore,
@@ -332,7 +332,7 @@ test("PEDAGO-DEMO-RESET-01 rév.2 : nom trompeur n'autorise pas le wipe", { skip
       encoding: "utf8",
     });
     assert.notEqual(run.status, 0);
-    assert.match(`${run.stdout}\n${run.stderr}`, /Reset Démo refusé|endpoint approuvé/);
+    assert.match(`${run.stdout}\n${run.stderr}`, /Reset Démo refusé|endpoint approuvé|seed-platform-bulk --fresh refusé|DEMO_RESET_NOT_ATOMIC/);
     assert.equal(
       (await pool.query("SELECT count(*)::int AS n FROM pedago_progress_events")).rows[0].n,
       hist.eventsBefore,
@@ -537,8 +537,43 @@ test("PEDAGO-DEMO-RESET-01 rév.2 : échec seed après COMMIT wipe → base vide
 
 test("PEDAGO-DEMO-RESET-01 rév.2 : demo:reset complet PostgreSQL 16 sous autorisation", { skip }, async () => {
   const name = await createDatabase("authorized");
-  await boot(name);
+  // Marqueur #1219 sur base encore vierge, puis provisionnement #1229, puis historique.
+  await boot(name, { provision: false });
   const url = withDatabase(DATABASE_URL, name);
+  const identityPool = new Pool({ connectionString: url, max: 1 });
+  let liveIdentity;
+  try {
+    liveIdentity = await approvalForPool(identityPool);
+  } finally {
+    await identityPool.end();
+  }
+  const bootEnv = {
+    ...process.env,
+    NODE_ENV: "test",
+    SOMAFRIK_SKIP_DEMO_SEED: "false",
+    SOMAFRIK_DEMO_SEED_AUTHORIZED: "true",
+    DATABASE_URL: url,
+    SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_TARGET: databaseEndpoint(
+      parseUnambiguousPostgresUrl(url, (message) => {
+        throw new Error(message);
+      }),
+    ),
+    SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_SYSTEM_IDENTIFIER: liveIdentity.systemIdentifier,
+    SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_DATABASE_OID: liveIdentity.databaseOid,
+  };
+  const marked = spawnSync(process.execPath, ["scripts/demo-bootstrap-database.js"], {
+    cwd: BACKEND,
+    env: bootEnv,
+    encoding: "utf8",
+  });
+  assert.equal(marked.status, 0, `${marked.stdout}\n${marked.stderr}`);
+  const granteePool = new Pool({ connectionString: url, max: 1 });
+  try {
+    const { rows } = await granteePool.query("SELECT session_user AS u");
+    await provisionGrantee(url, rows[0].u);
+  } finally {
+    await granteePool.end();
+  }
   const pool = new Pool({ connectionString: url });
   let env;
   try {

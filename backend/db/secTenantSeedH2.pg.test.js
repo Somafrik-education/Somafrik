@@ -23,6 +23,7 @@
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { Pool } = require("pg");
+const { currentDatabaseIdentity, openDemoSeedScope } = require("./demoSeedProvenance");
 const { createPostgresRepository } = require("./repositoryFactory");
 const { TENANT_SEED_CODE_COLLISION } = require("./tenantSeedGuard");
 const seedData = require("../data");
@@ -75,6 +76,24 @@ async function bootedDatabase(suffix) {
   } finally {
     await repo.pool.end().catch(() => {});
   }
+  // #1219 : base de test vierge marquée comme base démo par le bootstrap non destructif,
+  // avant toute fixture (une base non vierge sans marqueur n'est jamais qualifiée). L'identité
+  // de la base jetable créée ci-dessus est l'identité approuvée du bootstrap.
+  const client = await pool(name).connect();
+  try {
+    await client.query("BEGIN");
+    const identity = await currentDatabaseIdentity(client);
+    const approval = {
+      systemIdentifier: identity.systemIdentifier,
+      database: identity.databaseName,
+      databaseOid: identity.databaseOid,
+    };
+    const scope = await openDemoSeedScope(client, { mode: "seed", approval, source: "test:h2" });
+    assert.equal(scope.status, "bootstrapped");
+    await client.query("COMMIT");
+  } finally {
+    client.release();
+  }
   return name;
 }
 
@@ -126,6 +145,15 @@ async function inSeedTransaction(name, fn) {
   try {
     await client.query("BEGIN");
     try {
+      // #1219 : les seeds n'écrivent que dans un établissement de démonstration. A joue
+      // l'établissement créé par le seed (marqué dans la transaction) ; B reste non démo.
+      await openDemoSeedScope(client);
+      await client.query(
+        `INSERT INTO demo_seed_schools (school_id, source)
+         SELECT id, 'test:h2' FROM schools WHERE school_code = $1
+         ON CONFLICT (school_id) DO NOTHING`,
+        [SCHOOL_CODES.A],
+      );
       await fn(client);
       await client.query("COMMIT");
       return null;
@@ -358,5 +386,14 @@ test("H2 non-régression : seed-demo-public exécute toujours le writer bulk ; u
   const refs = execFileSync("git", ["grep", "-n", "-E", "require\\([\"'][./]*(scripts/)?(seed-platform-bulk|migrate-test-data)[\"']\\)", "--", "backend", "scripts"],
     { cwd: path.resolve(__dirname, "../.."), encoding: "utf8" }).trim().split("\n").filter(Boolean)
     .filter((l) => !l.startsWith("backend/db/secTenantSeedH2.pg.test.js"));
-  assert.deepEqual(refs.map((l) => l.split(":")[0]), ["backend/scripts/seed-demo-public.js"]);
+  // #1219 / LOT B : le reset Démo (transaction unique) importe le writer et l'appelle
+  // explicitement (writePlatformSeed) ; il ne dépend d'aucun effet de bord au require.
+  assert.deepEqual(refs.map((l) => l.split(":")[0]), [
+    "backend/scripts/reset-demo-environment.js",
+    "backend/scripts/seed-demo-public.js",
+  ]);
+  assert.equal(typeof bulk.writePlatformSeed, "function");
+  const reset = fs.readFileSync(path.resolve(__dirname, "../scripts/reset-demo-environment.js"), "utf8");
+  assert.match(reset, /const \{ writePlatformSeed \} = require\("\.\/seed-platform-bulk"\);/);
+  assert.match(reset, /await writePlatformSeed\(client, seed, \{/);
 });

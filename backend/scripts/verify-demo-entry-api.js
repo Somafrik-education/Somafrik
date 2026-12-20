@@ -217,19 +217,37 @@ async function main() {
 
   const resetEnv = {
     APP_ENV: "demo",
-    NODE_ENV: "test",
     SOMAFRIK_SKIP_DEMO_SEED: "true",
     SOMAFRIK_DEMO_RESET_CONFIRM: "RESET_DEMO_DATA",
     DATABASE_URL: "postgresql://localhost:5432/somafrik_demo",
     SOMAFRIK_DEMO_DATABASE_URL_MARKER: "somafrik_demo",
     SOMAFRIK_DEMO_RESET_AUTHORIZED: "true",
     SOMAFRIK_DEMO_RESET_APPROVED_TARGET: "localhost:5432/somafrik_demo",
-    SOMAFRIK_DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER: "1234567890123456789",
+    SOMAFRIK_DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER: "7000000000000000001",
     SOMAFRIK_DEMO_RESET_APPROVED_DATABASE_OID: "16384",
     DEMO_INTERNAL_SEED_PIN: "ci-demo-internal-credential-7F32",
   };
   assert.equal(assertDemoResetSafety(resetEnv).marker, "somafrik_demo");
-  assert.equal(assertDemoResetSafety(resetEnv).approval.databaseOid, "16384");
+  assert.deepEqual(assertDemoResetSafety(resetEnv).approval, {
+    systemIdentifier: "7000000000000000001",
+    database: "somafrik_demo",
+    databaseOid: "16384",
+  });
+  // #1219 (arbitrage CTO 7582347981) : APP_ENV + confirmation + sous-chaîne d'URL ne suffisent plus.
+  for (const [override, pattern] of [
+    [{ SOMAFRIK_DEMO_RESET_AUTHORIZED: undefined }, /SOMAFRIK_DEMO_RESET_AUTHORIZED=true requis/],
+    [{ SOMAFRIK_DEMO_RESET_APPROVED_TARGET: undefined }, /APPROVED_TARGET/],
+    [{ SOMAFRIK_DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER: undefined }, /APPROVED_SYSTEM_IDENTIFIER/],
+    [{ SOMAFRIK_DEMO_RESET_APPROVED_DATABASE_OID: undefined }, /APPROVED_DATABASE_OID/],
+    [{ SOMAFRIK_DEMO_RESET_APPROVED_DATABASE_OID: "x16384" }, /APPROVED_DATABASE_OID/],
+    [{ NODE_ENV: "production" }, /NODE_ENV=production/],
+    // faux marqueur d'URL : la sous-chaîne est présente mais l'endpoint n'est pas l'endpoint approuvé
+    [{ DATABASE_URL: "postgresql://evil.example:5432/prod?x=somafrik_demo" }, /endpoint approuvé/],
+    [{ DATABASE_URL: "postgresql://localhost:5433/somafrik_demo" }, /endpoint approuvé/],
+    [{ DATABASE_URL: "postgresql://localhost:5432/somafrik_demo?host=prod.example" }, /paramètre d'URL/],
+  ]) {
+    assert.throws(() => assertDemoResetSafety({ ...resetEnv, ...override }), pattern);
+  }
   assert.throws(
     () => assertDemoResetSafety({ ...resetEnv, APP_ENV: "preproduction" }),
     /APP_ENV=demo requis/,
@@ -237,26 +255,6 @@ async function main() {
   assert.throws(
     () => assertDemoResetSafety({ ...resetEnv, DATABASE_URL: "postgresql://localhost:5432/somafrik" }),
     /ne contient pas le marqueur/,
-  );
-  assert.throws(
-    () => assertDemoResetSafety({ ...resetEnv, SOMAFRIK_DEMO_RESET_AUTHORIZED: "false" }),
-    /SOMAFRIK_DEMO_RESET_AUTHORIZED=true requis/,
-  );
-  assert.throws(
-    () =>
-      assertDemoResetSafety({
-        ...resetEnv,
-        SOMAFRIK_DEMO_RESET_APPROVED_TARGET: "localhost:5432/somafrik_demo_lookalike",
-      }),
-    /endpoint approuvé/,
-  );
-  assert.throws(
-    () =>
-      assertDemoResetSafety({
-        ...resetEnv,
-        SOMAFRIK_DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER: "1",
-      }),
-    /SYSTEM_IDENTIFIER/,
   );
 
   const seed = buildBulkPlatformSeed();
