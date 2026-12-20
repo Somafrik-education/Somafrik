@@ -1344,9 +1344,21 @@ test("#1219 qualification public : un objet homonyme d'un autre schéma en tête
 
 test("#1219 reset Démo refusé AVANT toute purge : faux marqueur d'URL, mauvais endpoint, base non démo, copie, production, cluster ou oid non approuvé", { skip }, async () => {
   const demo = await bootstrappedDemoDatabase("reset_refusal");
+  // R7: une base déjà verrouillée ne peut plus être alimentée par le seed
+  // public sans ticket. Prouver le refus et le rollback AVANT de créer le
+  // dataset témoin par le véritable reset atomique autorisé.
+  const emptyBefore = await fullState(demo);
   await releasePool(demo);
   const seeded = runCli("seed-demo-public.js", [], cliEnv(demo, { SOMAFRIK_DEMO_SEED_AUTHORIZED: "true" }));
-  assert.equal(seeded.status, 0, seeded.output.slice(-800));
+  assert.notEqual(seeded.status, 0, "seed hors ticket refusé après provisionnement");
+  assert.match(seeded.output, /SEED_PROVENANCE_WRITE_FORBIDDEN/, seeded.output.slice(-800));
+  await releasePool(demo);
+  assert.deepEqual(await fullState(demo), emptyBefore, "seed sans ticket : aucun changement");
+  await releasePool(demo);
+  const reset = runCli("reset-demo-environment.js", [], await resetEnv(demo));
+  assert.equal(reset.status, 0, reset.output.slice(-2000));
+  const state = await markerState(demo);
+  assert.ok(state.schools > 0 && state.users > 0, "dataset témoin non vide après reset autorisé");
   const demoBefore = await fullState(demo);
 
   // Base réelle (non vierge, non marquée) sur le même cluster, dont l'URL contient le marqueur.
