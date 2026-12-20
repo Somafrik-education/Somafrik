@@ -191,3 +191,14 @@ Sécurité de la destination :
   non-régression C4 (37 fichiers + red tests) 0 échec ; Web 346 fichiers / 2006 tests ; Mobile `tsc`,
   nav pédago 11/11, 17 suites notifications / Push et gardes OK.
 - Quatre P1 de #1232 préservés : aucun fichier P1 modifié.
+
+
+## Correctifs CTO résiduels — Push seul et marquage lu
+
+- Le mode `purpose=pedago-push-open` des points d'accès existants GET / PATCH read est limité aux notifications pédagogiques d'un destinataire du tenant authentifié ayant une livraison PUSH envoyée, le canal PUSH encore autorisé et les droits pédagogiques actuels. Il ne renvoie que `id`, `schoolCode`, la cible sanitizée et, pour le PATCH, `readAt` ; aucun texte ni métadonnée IN_APP. Le GET ordinaire conserve le filtre IN_APP.
+- Le marquage interne vérifie les droits et la cible avant UPDATE/audit ; le Web relit avant de demander le marquage. La réautorisation après UPDATE empêche de valider une transaction si le droit a été perdu.
+- Mobile relit la session active lorsque la réponse arrive ; une session remplacée ne déclenche ni navigation ni marquage.
+- Régressions ajoutées : PR3-PG-17/18, PR3-WEB-09, PEDAGO-NAV-12/13. Web-08 adapté au GET préalable.
+- Replay local isolé du service JavaScript (adaptateurs SQL, politique et RBAC simulés) : 5 refus/échecs sur le code précédent, 7/7 scénarios verts sur le correctif (Push seul école/utilisateur, envoi absent, autre compte/tenant, marquage autorisé, refus après révocation Push et IN_APP). Ce replay ne constitue pas un test PostgreSQL réel.
+- L'environnement CTO ne fournit pas de clone authentifié ni PostgreSQL ; les suites réelles doivent être validées par CI. Aucun Push réel, aucun changement de verrou, aucun merge.
+

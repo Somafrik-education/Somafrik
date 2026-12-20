@@ -402,10 +402,49 @@ async function list(store, principal, query = {}) {
   };
 }
 
+// Un tap Push ne donne pas accès au contenu IN_APP. Ce mode ne sert que le pointeur
+// pédagogique d'une livraison effectivement envoyée au destinataire courant.
+const PEDAGO_PUSH_OPEN = "pedago-push-open";
+
+async function pedagoPushTarget(tx, school, userId, row, schoolCode) {
+  if (!isPedagoOutboxEventType(row.event_type) || !row.recipient_user_id || row.recipient_archived_at) throw notFound();
+  const [current] = await withCurrentPedagoAccess(tx, school.id, userId, [row]);
+  if (current.pedago_access_revoked) throw notFound();
+  const enabled = await enabledChannelsForUser(tx, { userId, schoolId: school.id });
+  const schoolPolicy = await getSchoolPolicyEventsBySchoolId(tx, school.id);
+  const categories = await resolveUserRecipientCategories(tx, { userId, schoolId: school.id });
+  const allowed = resolveAllowedChannels({
+    eventType: row.event_type,
+    recipient: row.recipient_kind,
+    recipientCategories: rowPolicyCategories(current, categories),
+    schoolPolicy,
+    userPreferences: { IN_APP: enabled.includes("IN_APP"), PUSH: enabled.includes("PUSH"), EMAIL: false },
+  });
+  if (!allowed.includes("PUSH")) throw notFound();
+  const delivery = await tx.one(
+    `SELECT id FROM communication_channel_deliveries
+      WHERE notification_id = $1::uuid AND school_id = $2::uuid AND user_id = $3::uuid
+        AND channel = 'PUSH' AND status = 'sent' LIMIT 1`,
+    [row.id, school.id, userId],
+  );
+  if (!delivery) throw notFound();
+  const [result] = await sanitizeNavigationTargets(tx, school.id, [{
+    id: row.id,
+    schoolCode: row.school_code ?? schoolCode,
+    navigationTarget: recipientNavigationTarget(current),
+  }]);
+  if (!Object.keys(result.navigationTarget ?? {}).length) throw notFound();
+  return result;
+}
+
 async function get(store, notificationId, principal, query = {}) {
   const userId = actorUserId(principal);
   if (!userId) throw createClientsError(403, "Non authentifié.", CLIENTS_ERROR.FORBIDDEN);
   const { school, schoolCode, tx } = await requireSchool(store, principal, query);
+  if (query.purpose === PEDAGO_PUSH_OPEN) {
+    const row = await loadVisible(tx, notificationId, school.id, userId);
+    return pedagoPushTarget(tx, school, userId, row, schoolCode);
+  }
   if (!(await isInAppVisible(tx, { userId, schoolId: school.id }))) throw notFound();
   const row = await loadVisible(tx, notificationId, school.id, userId);
   const viewerCategories = await resolveUserRecipientCategories(tx, { userId, schoolId: school.id });
@@ -449,6 +488,22 @@ async function markRead(store, notificationId, principal, auditMeta, query = {})
   if (!userId) throw createClientsError(403, "Non authentifié.", CLIENTS_ERROR.FORBIDDEN);
   const { school, schoolCode } = await requireSchool(store, principal, query);
   return store.withTransaction(async (tx) => {
+    const before = await loadVisible(tx, notificationId, school.id, userId);
+    const pushOpen = query.purpose === PEDAGO_PUSH_OPEN;
+    if (pushOpen) {
+      await pedagoPushTarget(tx, school, userId, before, schoolCode);
+    } else if (isPedagoOutboxEventType(before.event_type)) {
+      const userVisible = await isInAppVisible(tx, { userId, schoolId: school.id });
+      const categories = await resolveUserRecipientCategories(tx, { userId, schoolId: school.id });
+      if (!(await allowsInAppForRow(tx, school.id, before, userVisible, categories))) throw notFound();
+      const [current] = await withCurrentPedagoAccess(tx, school.id, userId, [before]);
+      const [item] = await sanitizeNavigationTargets(tx, school.id, [mapNotification(current, { schoolCode })]);
+      // Le refus doit précéder l'UPDATE et l'audit : une notification inaccessible reste non lue.
+      if (current.pedago_access_revoked || !Object.keys(item.navigationTarget ?? {}).length) {
+        if (before.recipient_archived_at) throw notFound();
+        return item;
+      }
+    }
     const recipient = await tx.one(
       `UPDATE notification_recipients
        SET read_at = COALESCE(read_at, NOW())
@@ -469,13 +524,20 @@ async function markRead(store, notificationId, principal, auditMeta, query = {})
         userAgent: auditMeta.userAgent,
       });
     }
+    if (pushOpen) {
+      const row = await loadVisible(tx, notificationId, school.id, userId);
+      // Réautorisation après UPDATE : une perte d'accès annule toute la transaction.
+      return { ...await pedagoPushTarget(tx, school, userId, row, schoolCode), readAt: isoOf(recipient.read_at) };
+    }
     const row = await loadVisible(tx, notificationId, school.id, userId, false);
     const userVisible = await isInAppVisible(tx, { userId, schoolId: school.id });
     const viewerCategories = await resolveUserRecipientCategories(tx, { userId, schoolId: school.id });
     if (!(await allowsInAppForRow(tx, school.id, row, userVisible, viewerCategories))) throw notFound();
     const [current] = await withCurrentPedagoAccess(tx, school.id, userId, [row]);
+    if (current.pedago_access_revoked) throw notFound();
     const attachments = (await hydrateAttachments(tx, [row.id])).get(String(row.id)) ?? [];
     const [item] = await sanitizeNavigationTargets(tx, school.id, [mapNotification(current, { schoolCode, attachments })]);
+    if (isPedagoOutboxEventType(row.event_type) && !Object.keys(item.navigationTarget ?? {}).length) throw notFound();
     return item;
   });
 }

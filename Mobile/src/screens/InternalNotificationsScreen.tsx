@@ -1,6 +1,6 @@
 import { formatDateTimeForDisplay } from "../lib/dates";
 import FormField from "../components/FormField";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -55,6 +55,8 @@ function hasPermission(session: any, permission: string) {
 export default function InternalNotificationsScreen() {
   const { session, setSelectedStudentId } = useAuth();
   const { activeSchoolCode, requiresSchoolSelection } = useAdminData();
+  const notificationScope = useRef({ session, activeSchoolCode });
+  notificationScope.current = { session, activeSchoolCode };
   const [rows, setRows] = useState<InternalNotificationRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -158,12 +160,14 @@ export default function InternalNotificationsScreen() {
 
   /** Même résolveur et mêmes contrôles que le Push (NOTIF-MOBILE-NAV). */
   async function openNavigationTarget(row: InternalNotificationRecord) {
+    const current = () => notificationScope.current.session === session && notificationScope.current.activeSchoolCode === activeSchoolCode;
     const decision = await openNotificationWithServerCheck(
       resolveNotificationRecord(row),
       session,
       {
         navigation: navigationRef,
         schoolCode: activeSchoolCode,
+        getCurrentSession: () => current() ? session : null,
         // Le centre marque lu avec mise à jour locale de la ligne et du compteur.
         markRead: row.readAt ? undefined : () => markRead(row),
         selectStudent: setSelectedStudentId,
@@ -171,12 +175,13 @@ export default function InternalNotificationsScreen() {
         // l'accès est perdu).
         verifyNotification: async (notificationId, schoolCode) => {
           const fresh = await getInternalNotification(notificationId, schoolCode);
-          setRows((current) => current.map((item) => (item.id === row.id ? { ...item, ...fresh } : item)));
+          if (current()) setRows((rows) => rows.map((item) => (item.id === row.id ? { ...item, ...fresh } : item)));
           return fresh;
         },
       },
       { onRefused: "stay" },
     );
+    if (!current()) return;
     if (!decision.ok) {
       Alert.alert(
         "Ouverture impossible",

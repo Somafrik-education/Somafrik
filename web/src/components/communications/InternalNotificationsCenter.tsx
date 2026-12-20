@@ -1,5 +1,5 @@
 import { formatDateTimeForDisplay } from "../../lib/dates";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useActiveSchool } from "../../context/ActiveSchoolContext";
 import { useFeaturePermissions, usePermissionContext } from "../../lib/usePermissionContext";
@@ -41,6 +41,8 @@ export function InternalNotificationsCenter() {
   const { activeSchoolCode } = useActiveSchool();
   const { canCreate } = useFeaturePermissions("Notifications");
   const permissionContext = usePermissionContext();
+  const notificationScope = useRef({ user: permissionContext.user, school: activeSchoolCode });
+  notificationScope.current = { user: permissionContext.user, school: activeSchoolCode };
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [rows, setRows] = useState<InternalNotificationRecord[]>([]);
@@ -120,39 +122,48 @@ export function InternalNotificationsCenter() {
 
   async function openNotification(row: InternalNotificationRecord) {
     const pedago = isPedagoNotificationRecord(row);
-    let updated: InternalNotificationRecord;
-    try {
-      // Pédagogie : la session locale peut être obsolète ; seule la notification relue sur le
-      // serveur (réautorisée à l'instant : droit, affectation, rattachement, module) fait foi.
-      updated = !row.readAt
-        ? await internalNotificationsApi.markRead(row.id, activeSchoolCode ?? undefined)
-        : pedago
-          ? await internalNotificationsApi.get(row.id, activeSchoolCode ?? undefined)
-          : row;
-    } catch (err) {
-      if (pedago) showToast(PEDAGO_NOTIFICATION_ACCESS_REVOKED_MESSAGE, "info");
-      else showToast(err instanceof Error ? err.message : "Échec de la lecture", "error");
-      return;
-    }
-    try {
-      setRows((current) => current.map((item) => (item.id === row.id ? updated : item)));
-      notifyInternalNotificationsChanged();
-      if (pedago && updated.accessRevoked) {
-        showToast(PEDAGO_NOTIFICATION_ACCESS_REVOKED_MESSAGE, "info");
-        if (!row.readAt) void refreshUnread();
-        return;
-      }
-      const destination = resolveNotificationDestination(updated.navigationTarget);
-      // Droits effectifs relus à l'ouverture (révocation possible depuis la distribution).
-      const allowed = pedagoNotificationAccess(updated.navigationTarget, {
+    const current = () => notificationScope.current.user === permissionContext.user
+      && notificationScope.current.school === activeSchoolCode;
+    const display = (updated: InternalNotificationRecord) =>
+      setRows((rows) => rows.map((item) => item.id === row.id ? updated : item));
+    const allowed = (updated: InternalNotificationRecord) =>
+      pedagoNotificationAccess(updated.navigationTarget, {
         canReadView: (view) => canReadView(permissionContext, view),
       });
-      if (destination && allowed) navigate(destination);
+    try {
+      let updated = pedago
+        ? await internalNotificationsApi.get(row.id, activeSchoolCode ?? undefined)
+        : !row.readAt
+          ? await internalNotificationsApi.markRead(row.id, activeSchoolCode ?? undefined)
+          : row;
+      if (pedago && !current()) return;
+      display(updated);
+      if (pedago && (updated.accessRevoked || !allowed(updated))) {
+        showToast(updated.accessRevoked || resolveNotificationDestination(updated.navigationTarget)
+          ? PEDAGO_NOTIFICATION_ACCESS_REVOKED_MESSAGE
+          : "Cette notification ne renvoie vers aucune ressource consultable.", "info");
+        return;
+      }
+      // Ne demander le marquage qu'après une relecture autorisée et une destination ouvrable.
+      if (pedago && !row.readAt && resolveNotificationDestination(updated.navigationTarget)) {
+        updated = await internalNotificationsApi.markRead(row.id, activeSchoolCode ?? undefined);
+        if (!current()) return;
+        display(updated);
+        if (updated.accessRevoked || !allowed(updated)) {
+          showToast(PEDAGO_NOTIFICATION_ACCESS_REVOKED_MESSAGE, "info");
+          return;
+        }
+      }
+      notifyInternalNotificationsChanged();
+      const destination = resolveNotificationDestination(updated.navigationTarget);
+      if (destination && allowed(updated)) navigate(destination);
       else if (destination) showToast(PEDAGO_NOTIFICATION_ACCESS_REVOKED_MESSAGE, "info");
       else showToast("Cette notification ne renvoie vers aucune ressource consultable.", "info");
       if (!row.readAt) void refreshUnread();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Échec de la lecture", "error");
+      if (pedago && !current()) return;
+      if (pedago) showToast(PEDAGO_NOTIFICATION_ACCESS_REVOKED_MESSAGE, "info");
+      else showToast(err instanceof Error ? err.message : "Échec de la lecture", "error");
     }
   }
 

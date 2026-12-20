@@ -976,3 +976,88 @@ test("PR3-PG-16 : Push réautorisé avant envoi — rattachement révoqué entre
     await pool.query("UPDATE contact_relations SET status = 'active' WHERE contact_id = ANY($1::uuid[]) AND student_id = $2", [[c1.id, c2.id], fx.students.s3]);
   }
 });
+
+
+test("PR3-PG-17 : Push seul (politique école ou préférence utilisateur), relecture minimale et refus après révocation", { skip }, async () => {
+  await drain();
+  const purpose = { purpose: "pedago-push-open" };
+  const principal = PRINCIPAL_OF.parent2;
+  const token = "ExponentPushToken[pp-test-parent2]";
+  await registerDevice(USERS.parent2, token);
+  for (const mode of ["school", "user"]) {
+    if (mode === "school") {
+      await pool.query(
+        `INSERT INTO school_notification_settings (school_id, event_key, recipient_category, channel, enabled)
+          VALUES ($1, 'PEDAGO_CHAPTER_STARTED', 'PARENT', 'IN_APP', FALSE),
+                 ($1, 'PEDAGO_CHAPTER_STARTED', 'PARENT', 'PUSH', TRUE)`,
+        [fx.schoolA],
+      );
+    } else {
+      await pool.query(
+        `INSERT INTO user_communication_preferences (user_id, school_id, channel, enabled)
+          VALUES ($1, $2, 'IN_APP', FALSE), ($1, $2, 'PUSH', TRUE)`,
+        [USERS.parent2, fx.schoolA],
+      );
+    }
+    try {
+      const chapterId = await freshChapter("Push seul");
+      const key = keyOf(await act("teacher1", "start", chapterId), "chapter_started");
+      const processed = await drain();
+      const id = await notificationIdOf(key);
+      assert.ok(id);
+      const sent = await pushesFor(processed);
+      assert.ok(sent.some((row) => row.token === token && row.data.notificationId === id), mode);
+      const denied = (error) => error.status === 404 || error.statusCode === 404;
+      await assert.rejects(() => getNotification(store, id, principal, {}), denied);
+      assert.equal((await listNotifications(store, principal, {})).items.some((row) => row.id === id), false);
+      const opened = await getNotification(store, id, principal, purpose);
+      assert.deepEqual(Object.keys(opened).sort(), ["id", "navigationTarget", "schoolCode"]);
+      assert.equal(opened.navigationTarget.chapterId, chapterId);
+      assert.equal(opened.navigationTarget.studentId, fx.students.s3);
+      assert.equal(opened.navigationTarget.view, "family");
+      const stranger = { ...principal, sub: USERS.teacher1 };
+      await assert.rejects(() => getNotification(store, id, stranger, purpose));
+      const foreign = { ...principal, schoolCode: LOGIN_B };
+      await assert.rejects(() => getNotification(store, id, foreign, purpose));
+      const read = await markNotificationRead(store, id, principal, null, purpose);
+      assert.ok(read.readAt);
+      assert.equal("body" in read, false);
+      await pool.query("UPDATE notification_recipients SET read_at = NULL WHERE notification_id = $1 AND user_id = $2", [id, principal.sub]);
+      const contact = await one("SELECT id FROM contacts WHERE user_id = $1", [principal.sub]);
+      await pool.query("UPDATE contact_relations SET status = 'revoked' WHERE contact_id = $1 AND student_id = $2", [contact.id, fx.students.s3]);
+      try {
+        await assert.rejects(() => getNotification(store, id, principal, purpose), denied);
+        await assert.rejects(() => markNotificationRead(store, id, principal, null, purpose), denied);
+        assert.equal((await one("SELECT read_at FROM notification_recipients WHERE notification_id = $1 AND user_id = $2", [id, principal.sub])).read_at, null);
+      } finally {
+        await pool.query("UPDATE contact_relations SET status = 'active' WHERE contact_id = $1 AND student_id = $2", [contact.id, fx.students.s3]);
+      }
+    } finally {
+      if (mode === "school") {
+        await pool.query("DELETE FROM school_notification_settings WHERE school_id = $1 AND event_key = 'PEDAGO_CHAPTER_STARTED' AND recipient_category = 'PARENT'", [fx.schoolA]);
+      } else {
+        await pool.query("DELETE FROM user_communication_preferences WHERE school_id = $1 AND user_id = $2 AND channel IN ('IN_APP', 'PUSH')", [fx.schoolA, USERS.parent2]);
+      }
+    }
+  }
+});
+
+test("PR3-PG-18 : marquage interne refusé après révocation, read_at reste NULL", { skip }, async () => {
+  await drain();
+  const chapterId = await freshChapter("Lecture refusée");
+  const key = keyOf(await act("teacher1", "start", chapterId), "chapter_started");
+  await drain();
+  const id = await notificationIdOf(key);
+  const principal = PRINCIPAL_OF.parent2;
+  const contact = await one("SELECT id FROM contacts WHERE user_id = $1", [principal.sub]);
+  await pool.query("UPDATE contact_relations SET status = 'revoked' WHERE contact_id = $1 AND student_id = $2", [contact.id, fx.students.s3]);
+  try {
+    const result = await markNotificationRead(store, id, principal, null, {});
+    assertMasked(result, "marquage refusé", { chapterId });
+    assert.equal(result.readAt, "");
+    assert.equal((await one("SELECT read_at FROM notification_recipients WHERE notification_id = $1 AND user_id = $2", [id, principal.sub])).read_at, null);
+  } finally {
+    await pool.query("UPDATE contact_relations SET status = 'active' WHERE contact_id = $1 AND student_id = $2", [contact.id, fx.students.s3]);
+  }
+  assert.ok((await markNotificationRead(store, id, principal, null, {})).readAt);
+});

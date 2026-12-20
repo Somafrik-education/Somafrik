@@ -68,6 +68,20 @@ export function getInternalNotification(id: string, schoolCode?: string) {
   );
 }
 
+/** Seulement le pointeur pédagogique d'un Push envoyé au compte courant (pas de contenu IN_APP). */
+export function verifyPedagoPushNotification(id: string, schoolCode?: string) {
+  return httpRequest<Pick<InternalNotificationRecord, "id" | "schoolCode" | "navigationTarget">>(
+    scoped(`/backoffice/internal-notifications/${encodeURIComponent(id)}?purpose=pedago-push-open`, schoolCode),
+  );
+}
+
+export function markPedagoPushNotificationRead(id: string, schoolCode?: string) {
+  return httpRequest<{ id: string; readAt: string }>(
+    scoped(`/backoffice/internal-notifications/${encodeURIComponent(id)}/read?purpose=pedago-push-open`, schoolCode),
+    { method: "PATCH", body: JSON.stringify({}) },
+  );
+}
+
 export async function getInternalNotificationsUnreadCount(schoolCode?: string): Promise<number> {
   const data = await httpRequest<{ count?: number }>(
     scoped("/backoffice/internal-notifications/unread-count", schoolCode),

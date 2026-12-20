@@ -136,6 +136,8 @@ export type NotificationOpenDeps = {
   markRead?: (notificationId: string, schoolCode: string) => Promise<unknown>;
   /** L'identité compte doit isoler la déduplication entre deux sessions. */
   accountId?: string | null;
+  /** Relit la session active après la requête (logout/changement de compte). */
+  getCurrentSession?: () => SessionLike;
   onReadChanged?: () => void;
   selectStudent?: (studentId: string) => void;
   /** Diagnostic sans données personnelles : destination/résultat uniquement. */
@@ -261,12 +263,16 @@ export async function openNotificationWithServerCheck(
   if (!notificationId || !schoolCode || typeof deps.verifyNotification !== "function") {
     return refuseOpen(resolved, deps, callerOptions, "access_revoked");
   }
+  const sessionIsCurrent = () => !deps.getCurrentSession || deps.getCurrentSession() === session;
   let record: unknown;
   try {
     record = await deps.verifyNotification(notificationId, schoolCode);
   } catch {
+    if (!sessionIsCurrent()) return { ok: false, reason: "access_revoked" };
     return refuseOpen(resolved, deps, callerOptions, "access_revoked");
   }
+  // Ne pas naviguer (même vers Home) et ne pas marquer lu pour une session remplacée.
+  if (!sessionIsCurrent()) return { ok: false, reason: "access_revoked" };
   const raw = (record ?? {}) as { id?: unknown; accessRevoked?: unknown };
   if (raw.accessRevoked === true || String(raw.id ?? "") !== notificationId) {
     return refuseOpen(resolved, deps, callerOptions, "access_revoked");

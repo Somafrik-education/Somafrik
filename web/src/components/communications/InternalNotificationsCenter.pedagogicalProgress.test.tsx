@@ -237,13 +237,26 @@ describe("PR3-WEB — notifications de progression pédagogique", () => {
     allowedViews.current = new Set(Object.values(PERMISSION_VIEW));
     const OTHER_CHILD = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd";
     listSpy.mockResolvedValue({ items: [{ ...pedagoNotification(TARGETS.family), readAt: "", status: "Non lu" }], nextCursor: null });
+    getSpy.mockResolvedValue({ ...pedagoNotification(TARGETS.family), readAt: "", status: "Non lu" });
     markReadSpy.mockResolvedValue(pedagoNotification({ ...TARGETS.family, studentId: OTHER_CHILD }));
     render(<InternalNotificationsCenter />);
     await openFirst();
     await waitFor(() =>
       expect(navigateSpy).toHaveBeenCalledWith(`/journal-de-classe?studentId=${OTHER_CHILD}&chapterId=${CHAPTER_ID}`),
     );
-    expect(getSpy).not.toHaveBeenCalled();
+    expect(getSpy).toHaveBeenCalledWith("note-pedago", "SCH-001");
+    expect(markReadSpy).toHaveBeenCalledWith("note-pedago", "SCH-001");
+  });
+
+  it("PR3-WEB-09 — une notification non lue révoquée ne déclenche aucun marquage", async () => {
+    allowedViews.current = new Set(Object.values(PERMISSION_VIEW));
+    listSpy.mockResolvedValue({ items: [{ ...pedagoNotification(TARGETS.course), readAt: "", status: "Non lu" }], nextCursor: null });
+    getSpy.mockResolvedValue({ ...pedagoNotification({}), readAt: "", status: "Non lu", accessRevoked: true });
+    render(<InternalNotificationsCenter />);
+    await openFirst();
+    await waitFor(() => expect(toastSpy).toHaveBeenCalledWith(PEDAGO_NOTIFICATION_ACCESS_REVOKED_MESSAGE, "info"));
+    expect(markReadSpy).not.toHaveBeenCalled();
+    expect(navigateSpy).not.toHaveBeenCalled();
   });
 
   it("PR3-WEB-05 — rattachement familial : élève non rattaché refusé quand la liste est connue", () => {

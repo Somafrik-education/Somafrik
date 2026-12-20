@@ -317,6 +317,46 @@ const cases: Array<{ id: string; run: () => void | Promise<void> }> = [
       assert.deepEqual(mismatch, { ok: false, reason: "access_revoked" });
     },
   },
+  {
+    id: "PEDAGO-NAV-12 changement de compte pendant la relecture : aucun effet de l'ancienne session",
+    async run() {
+      resetNotificationOpenStateForTests();
+      const { ref, calls } = makeRef(ROUTES);
+      const marked: string[] = [];
+      let active = teacher;
+      let release!: (record: unknown) => void;
+      const pending = openNotificationWithServerCheck(resolveNotificationPushData(push("course")), teacher, {
+        navigation: ref,
+        getCurrentSession: () => active,
+        markRead: async (id: string) => { marked.push(id); },
+        verifyNotification: () => new Promise((resolve) => { release = resolve; }),
+      });
+      active = validator;
+      release(serverRecord("course"));
+      assert.deepEqual(await pending, { ok: false, reason: "access_revoked" });
+      assert.deepEqual(calls, []);
+      assert.deepEqual(marked, []);
+    },
+  },
+  {
+    id: "PEDAGO-NAV-13 réponse Push minimale sans contenu IN_APP",
+    async run() {
+      resetNotificationOpenStateForTests();
+      const { ref, calls } = makeRef(ROUTES);
+      const marked: string[] = [];
+      const record = serverRecord("course");
+      const decision = await openNotificationWithServerCheck(resolveNotificationPushData(push("course")), teacher, {
+        navigation: ref,
+        getCurrentSession: () => teacher,
+        markRead: async (id: string) => { marked.push(id); },
+        verifyNotification: async () => ({ id: record.id, schoolCode: record.schoolCode, navigationTarget: record.navigationTarget }),
+      });
+      assert.equal(decision.ok, true);
+      assert.deepEqual(calls, [["ChapterProgress", { schoolCourseId: COURSE, chapterId: CHAPTER }]]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert.deepEqual(marked, [NOTIF]);
+    },
+  },
 ];
 
 async function main() {
