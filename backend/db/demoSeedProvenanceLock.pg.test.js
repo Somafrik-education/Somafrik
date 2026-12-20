@@ -24,6 +24,7 @@ const DB_NAME = "somafrik_provenance_lock_it";
 const RUNTIME = "somafrik";
 const BACKEND = path.join(__dirname, "..");
 let runtimePassword = "";
+let createdByTest = false;
 
 function sqlLiteral(value) {
   return `'${String(value).replace(/'/g, "''")}'`;
@@ -199,12 +200,108 @@ async function attackProvenance(pool, label) {
   assert.deepEqual(await provenanceSnapshot(pool), before, `${label} : provenance inchangée`);
 }
 
+// Exercise the reachable NOLOGIN role, not only the session's inherited ACL.
+// The transactions are always rolled back, including the positive ticket case.
+async function attackIndirect(runtime, label) {
+  const before = await provenanceSnapshot(runtime);
+  const client = await runtime.connect();
+  try {
+    // Ordinary insertions stay unmarked; create real unmarked witnesses that
+    // predate the update transaction. A duplicate marked row would hide the bug.
+    const school = (await client.query(
+      "SELECT school_id FROM demo_seed_schools LIMIT 1",
+    )).rows[0];
+    const code = "USR-PROV-R7-" + crypto.randomBytes(4).toString("hex");
+    const user = (await client.query(
+      `INSERT INTO public.users (school_id, user_code, first_name, last_name, email, phone, role, status)
+       VALUES ($1, $2, 'R7', 'Témoin', $3, '', 'TEACHER', 'active') RETURNING id`,
+      [school.school_id, code, code.toLowerCase() + "@example.invalid"],
+    )).rows[0];
+    // Use an existing country and the same normal school creation path used by the seed.
+    const foreignSchool = (await client.query(
+      `INSERT INTO public.schools (country_id, school_code, login_code, short_code, name, status)
+       SELECT country_id, 'CD-2026-9891', 'CD-R7A-26-991', 'R7A', 'Témoin R7 non démo', 'active'
+       FROM public.schools WHERE id = $1 RETURNING id`,
+      [school.school_id],
+    )).rows[0];
+    try {
+      const marker = await client.query(
+        `SELECT EXISTS (SELECT 1 FROM public.seed_account_provenance WHERE user_id = $1) AS account,
+                EXISTS (SELECT 1 FROM public.demo_seed_schools WHERE school_id = $2) AS school`,
+        [user.id, foreignSchool.id],
+      );
+      assert.deepEqual(marker.rows[0], { account: false, school: false }, label);
+      const attempts = [
+        ["TRUNCATE public.seed_account_provenance", []],
+        ["TRUNCATE public.demo_seed_schools", []],
+        ["TRUNCATE public.sessions", []],
+        ["SELECT public.somafrik_wipe_demo_dataset()", []],
+        ["SELECT public.somafrik_record_seed_account_provenance($1::uuid, 'forged')", [user.id]],
+        ["SELECT public.somafrik_record_demo_seed_school($1::uuid, 'forged')", [foreignSchool.id]],
+      ];
+      for (const [sql, params] of attempts) {
+        await client.query("BEGIN");
+        try {
+          await client.query("SET LOCAL ROLE somafrik_pedago_demo_reset");
+          await expectDenied(client, sql, params, label + " sans ticket");
+        } finally {
+          await client.query("ROLLBACK");
+        }
+      }
+      // A valid ticket still does not turn an UPDATE into an INSERT.
+      for (const [sql, params] of attempts.slice(-2)) {
+        await client.query("BEGIN");
+        try {
+          await client.query("SET LOCAL ROLE somafrik_pedago_demo_reset");
+          await client.query("SELECT public.pedago_issue_demo_history_reset_ticket()");
+          await client.query("RESET ROLE");
+          await client.query("UPDATE public.users SET first_name = first_name WHERE id = $1", [user.id]);
+          await client.query("UPDATE public.schools SET name = name WHERE id = $1", [foreignSchool.id]);
+          const marked = await client.query(
+            `SELECT EXISTS (SELECT 1 FROM public.seed_account_provenance WHERE user_id = $1) AS account,
+                    EXISTS (SELECT 1 FROM public.demo_seed_schools WHERE school_id = $2) AS school`,
+            [user.id, foreignSchool.id],
+          );
+          assert.deepEqual(marked.rows[0], { account: false, school: false }, label + " : ticket + UPDATE");
+          await client.query("SET LOCAL ROLE somafrik_pedago_demo_reset");
+          await expectDenied(client, sql, params, label + " : ticket puis UPDATE");
+        } finally {
+          await client.query("ROLLBACK");
+        }
+      }
+      // No direct ACL even with an issued ticket.
+      await client.query("BEGIN");
+      try {
+        await client.query("SET LOCAL ROLE somafrik_pedago_demo_reset");
+        await client.query("SELECT public.pedago_issue_demo_history_reset_ticket()");
+        await expectDenied(client, "TRUNCATE public.seed_account_provenance", [], label);
+      } finally {
+        await client.query("ROLLBACK");
+      }
+    } finally {
+      await client.query("DELETE FROM public.users WHERE id = $1", [user.id]);
+      await client.query("DELETE FROM public.schools WHERE id = $1", [foreignSchool.id]);
+    }
+  } finally {
+    client.release();
+  }
+  assert.deepEqual(await provenanceSnapshot(runtime), before, label + " : provenance inchangée");
+}
+
 after(async () => {
-  if (skip) return;
-  await adminQuery(`DROP DATABASE IF EXISTS ${DB_NAME} WITH (FORCE)`).catch(() => {});
+  if (!createdByTest) return;
+  await adminQuery(`DROP DATABASE IF EXISTS ${DB_NAME} WITH (FORCE)`);
 });
 
-test("#1222 rév. 6 : somafrik et service_role NOSUPERUSER ne fabriquent pas la provenance", { skip }, async () => {
+test("#1222 rév. 7 : provenance et purge sous rôles directs et indirects NOSUPERUSER", { skip }, async () => {
+  assert.ok(["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL(DATABASE_URL).hostname),
+    "cluster de test local uniquement");
+  const approvedCluster = process.env.SOMAFRIK_TEST_DISPOSABLE_CLUSTER_SYSTEM_IDENTIFIER;
+  assert.ok(approvedCluster, "approbation indépendante du cluster jetable requise");
+  const liveCluster = await adminQuery("SELECT system_identifier::text FROM pg_catalog.pg_control_system()");
+  assert.equal(liveCluster.rows[0].system_identifier, approvedCluster, "cluster jetable approuvé");
+  const existingDb = await adminQuery("SELECT 1 FROM pg_database WHERE datname = $1", [DB_NAME]);
+  assert.equal(existingDb.rowCount, 0, "base homonyme existante : aucune suppression");
   await prepareRuntimeLogin();
   const runtimeLogin = new Pool({ connectionString: withDatabase(DATABASE_URL, "postgres", RUNTIME, runtimePassword), max: 1 });
   try {
@@ -218,8 +315,8 @@ test("#1222 rév. 6 : somafrik et service_role NOSUPERUSER ne fabriquent pas la 
     await runtimeLogin.end();
   }
 
-  await adminQuery(`DROP DATABASE IF EXISTS ${DB_NAME} WITH (FORCE)`);
   await adminQuery(`CREATE DATABASE ${DB_NAME}`);
+  createdByTest = true;
   const setup = new Pool({ connectionString: adminUrl(DB_NAME), max: 1 });
   try {
     await setup.query(`
@@ -286,6 +383,22 @@ test("#1222 rév. 6 : somafrik et service_role NOSUPERUSER ne fabriquent pas la 
     assert.equal(provisioned.status, 0, provisioned.output.slice(-1200));
 
     await applySupabaseDataApiLockdown(admin);
+    const roleAcl = await admin.query(`
+      SELECT pg_has_role('somafrik', 'somafrik_pedago_demo_reset', 'SET') AS runtime_set,
+             pg_has_role('service_role', 'somafrik_pedago_demo_reset', 'SET') AS service_set,
+             has_function_privilege('service_role','public.somafrik_wipe_demo_dataset()', 'EXECUTE') AS service_wipe,
+             has_function_privilege('service_role','public.somafrik_capture_seed_insert()', 'EXECUTE') AS service_capture,
+             has_function_privilege('somafrik_pedago_demo_reset','public.somafrik_record_seed_account_provenance(uuid,text)', 'EXECUTE') AS reset_writer,
+             has_function_privilege('somafrik_pedago_demo_reset','public.somafrik_wipe_demo_dataset()', 'EXECUTE') AS reset_wipe
+    `);
+    assert.deepEqual(roleAcl.rows[0], { runtime_set: true, service_set: false, service_wipe: false,
+      service_capture: false, reset_writer: false, reset_wipe: true });
+    const rawTruncate = await admin.query(`
+      SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind IN ('r','p')
+        AND has_table_privilege('somafrik_pedago_demo_reset', c.oid, 'TRUNCATE')
+    `);
+    assert.deepEqual(rawTruncate.rows, [], "aucun TRUNCATE brut pour le rôle de reset");
 
     const owners = await admin.query(`
       SELECT c.relname, pg_get_userbyid(c.relowner) AS owner
@@ -304,6 +417,7 @@ test("#1222 rév. 6 : somafrik et service_role NOSUPERUSER ne fabriquent pas la 
       assert.equal(session.rows[0].u, RUNTIME);
       assert.equal(session.rows[0].super, "off");
       await attackProvenance(runtime, "somafrik après provision et lockdown");
+      await attackIndirect(runtime, "rôle reset après provision et lockdown");
 
       const privileges = await admin.query(`
         SELECT has_table_privilege('somafrik', 'demo_seed_schools', 'SELECT') AS runtime_select,
@@ -356,6 +470,7 @@ test("#1222 rév. 6 : somafrik et service_role NOSUPERUSER ne fabriquent pas la 
         "service_role après provision et lockdown",
       );
       void asService;
+      await expectDenied(service, "SELECT public.somafrik_wipe_demo_dataset()", [], "service_role : wipe");
       await service.query("SELECT count(*) FROM demo_seed_database");
     } finally {
       await service.query("RESET ROLE").catch(() => {});
@@ -399,6 +514,39 @@ test("#1222 rév. 6 : somafrik et service_role NOSUPERUSER ne fabriquent pas la 
     assert.equal(afterReset.markers, 1);
     assert.ok(afterReset.schools > 0);
     assert.ok(afterReset.accounts > 0);
+    const totals = (await admin.query(`SELECT (SELECT count(*)::int FROM public.users) AS users,
+      (SELECT count(*)::int FROM public.schools) AS schools`)).rows[0];
+    assert.equal(afterReset.accounts, totals.users, "tous les comptes réellement insérés portent la provenance");
+    assert.equal(afterReset.schools, totals.schools, "toutes les écoles réellement insérées portent la provenance");
+
+    // Exact table-state rollback in the actual NOSUPERUSER path, not merely
+    // the privileged fixture path used elsewhere in the baseline.
+    const { runDemoResetTransaction } = require("../scripts/reset-demo-environment");
+    const fingerprint = async () => {
+      const tables = (await admin.query(`
+        SELECT format('%I.%I', n.nspname, c.relname) AS ident
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relkind = 'r' ORDER BY c.relname
+      `)).rows;
+      const state = {};
+      for (const { ident } of tables) {
+        state[ident] = (await admin.query(`SELECT count(*)::int AS n,
+          md5(coalesce(string_agg(to_jsonb(t)::text, '|' ORDER BY to_jsonb(t)::text), '')) AS digest
+          FROM ${ident} t`)).rows[0];
+      }
+      return state;
+    };
+    const prior = await fingerprint();
+    for (const at of ["purge", "seed", "validation"]) {
+      await assert.rejects(runDemoResetTransaction({
+        databaseUrl: runtimeUrl(),
+        approval: { systemIdentifier: live.system_identifier, database: live.database_name, databaseOid: live.database_oid },
+        internalSeedPin: "CI_DEMO_RESET_TEST_VALUE_1234567890",
+        log: () => {},
+        hooks: { afterStep: async (step) => { if (step === at) throw new Error("R7_ROLLBACK:" + at); } },
+      }), new RegExp("R7_ROLLBACK:" + at));
+      assert.deepEqual(await fingerprint(), prior, "rollback NOSUPERUSER : " + at);
+    }
 
     const restartEnv = {
       NODE_ENV: process.env.NODE_ENV,
@@ -431,6 +579,7 @@ test("#1222 rév. 6 : somafrik et service_role NOSUPERUSER ne fabriquent pas la 
     const runtimeAgain = new Pool({ connectionString: runtimeUrl(), max: 2 });
     try {
       await attackProvenance(runtimeAgain, "somafrik après redémarrage runtime");
+      await attackIndirect(runtimeAgain, "rôle reset après redémarrage");
     } finally {
       await runtimeAgain.end();
     }
@@ -438,3 +587,4 @@ test("#1222 rév. 6 : somafrik et service_role NOSUPERUSER ne fabriquent pas la 
     await admin.end();
   }
 });
+

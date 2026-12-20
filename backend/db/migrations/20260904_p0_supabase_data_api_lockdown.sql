@@ -182,7 +182,9 @@ BEGIN
            'pedago_demo_history_reset_ticket_valid',
            'somafrik_record_demo_seed_database',
            'somafrik_record_demo_seed_school',
-           'somafrik_record_seed_account_provenance'
+           'somafrik_record_seed_account_provenance',
+           'somafrik_capture_seed_insert',
+           'somafrik_wipe_demo_dataset'
          )
     LOOP
       EXECUTE format('GRANT ALL ON ROUTINE %s TO service_role', obj.ident);
@@ -254,7 +256,19 @@ BEGIN
           IF is_super THEN RAISE; END IF;
       END;
     END IF;
+    -- #1222 rév. 7 : la capture INSERT et la purge par ticket ne sont jamais
+    -- exposées à service_role, même après réapplication privilégiée du lockdown.
+    FOR obj IN
+      SELECT p.oid::regprocedure AS ident
+        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public'
+         AND p.proname IN ('somafrik_capture_seed_insert', 'somafrik_wipe_demo_dataset')
+         AND (is_super OR pg_get_userbyid(p.proowner) = current_user)
+    LOOP
+      EXECUTE format('REVOKE ALL ON ROUTINE %s FROM service_role', obj.ident);
+    END LOOP;
   END IF;
 END $$;
 
 COMMIT;
+

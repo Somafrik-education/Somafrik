@@ -108,8 +108,8 @@ async function main(env = process.env) {
     }
 
     await lockPedagoDemoResetOwnership(client, grantee);
-    await grantDemoResetWipePrivileges(client, grantee);
     await lockDemoSeedProvenance(client, grantee);
+    await grantDemoResetWipePrivileges(client, grantee);
 
     await client.query("COMMIT");
     console.log(
@@ -133,3 +133,4 @@ if (require.main === module) {
 }
 
 module.exports = { main, ROLE };
+

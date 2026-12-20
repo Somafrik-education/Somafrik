@@ -99,7 +99,13 @@ test("#1219 écritures des tables de provenance et du marqueur : module de prove
   );
   assert.deepEqual(writers, ["backend/db/demoSeedProvenance.js"]);
   const provenance = read(PROVENANCE_MODULE);
-  assert.match(provenance, /SET ROLE somafrik_pedago_demo_reset/);
+  assert.match(provenance, /AFTER INSERT ON public\.schools/);
+  assert.match(provenance, /AFTER INSERT ON public\.users/);
+  assert.match(provenance, /pedago_demo_history_reset_ticket_valid\(\)/);
+  assert.doesNotMatch(provenance, /\.xmin\s*=/);
+  assert.match(read("backend/db/demoSeedProvenanceLock.js"), /REVOKE TRUNCATE ON ALL TABLES/);
+  assert.doesNotMatch(read("backend/db/demoSeedProvenanceLock.js"), /GRANT TRUNCATE ON ALL TABLES/);
+  assert.match(read("backend/db/demoSeedProvenanceLock.js"), /DEMO_RESET_WIPE_TICKET_REQUIRED/);
   assert.match(read("backend/db/demoSeedProvenanceLock.js"), /REVOKE ALL ON FUNCTION \$\{fn\} FROM \$\{grantee\}/);
   const repo = read("backend/db/postgresRepository.js");
   assert.match(repo, /recordSeedAccountProvenance\(this, row\.id, "boot:ensureStudentUsers"\)/);
@@ -117,3 +123,4 @@ test("#1219 aucune route, aucun service, aucun serveur ne référence la provena
     assert.doesNotMatch(read(file), /\.query\(/, `${file} n'exécute aucune requête`);
   }
 });
+

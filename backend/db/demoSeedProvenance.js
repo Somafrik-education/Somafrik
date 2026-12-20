@@ -27,8 +27,7 @@
  *     (GUC locale et verrou consultatif) : fenêtre de bootstrap uniquement ;
  *   - après provisionnement, les tables et la fonction de garde appartiennent au rôle NOLOGIN
  *     somafrik_pedago_reset_owner. Le runtime n'a plus INSERT / UPDATE / DELETE. L'écriture passe
- *     uniquement par les fonctions SECURITY DEFINER, qui exigent le marqueur, l'approbation
- *     opérateur et une ligne créée dans la transaction courante. La GUC et le verrou ne suffisent plus ;
+ *     uniquement par la capture AFTER INSERT SECURITY DEFINER, avec marqueur et ticket valide. La GUC et le verrou ne suffisent plus ;
  *   - un compte existant n'est jamais modifié : s'il porte la provenance seed, le même
  *     établissement (school_id IS NOT DISTINCT FROM, comptes plateforme compris) et le même
  *     rôle, il est réutilisé tel quel ; sinon le seed échoue (TENANT_SEED_USER_CODE_COLLISION)
@@ -86,6 +85,7 @@ const PROVENANCE_OWNER_ROLE = "somafrik_pedago_reset_owner";
 const RECORD_DATABASE_FUNCTION = "somafrik_record_demo_seed_database";
 const RECORD_SCHOOL_FUNCTION = "somafrik_record_demo_seed_school";
 const RECORD_ACCOUNT_FUNCTION = "somafrik_record_seed_account_provenance";
+const INSERT_PROVENANCE_FUNCTION = "somafrik_capture_seed_insert";
 
 const GUARD_FUNCTION_BODY = `
 DECLARE
@@ -119,45 +119,66 @@ BEGIN
 END
 `;
 
-const WRITER_AUTHORIZATION_SQL = `
+// An AFTER INSERT event, not xmin (which also changes on UPDATE), is the
+// evidence of creation. In the protected phase the transaction ticket is the
+// only write authorization; the bootstrap phase still uses the trusted owner.
+const INSERT_PROVENANCE_BODY = `
+DECLARE
+  protected boolean;
+  k bigint := pg_catalog.hashtextextended('${DEMO_SEED_LOCK_KEY}', 0);
   live_system text;
   live_name text;
   live_oid oid;
-  marker_ok boolean;
-  owner_name text;
+  provenance_source text;
 BEGIN
+  IF TG_OP <> 'INSERT' OR TG_WHEN <> 'AFTER' OR TG_LEVEL <> 'ROW'
+     OR TG_RELID NOT IN ('public.schools'::pg_catalog.regclass, 'public.users'::pg_catalog.regclass) THEN
+    RAISE EXCEPTION 'SEED_PROVENANCE_WRITE_FORBIDDEN: événement de création invalide' USING ERRCODE = '42501';
+  END IF;
+  SELECT pg_catalog.pg_get_userbyid(c.relowner) = '${PROVENANCE_OWNER_ROLE}' INTO protected
+    FROM pg_catalog.pg_class c WHERE c.oid = 'public.demo_seed_database'::pg_catalog.regclass;
+  IF protected THEN
+    IF NOT public.pedago_demo_history_reset_ticket_valid() THEN
+      RETURN NEW;
+    END IF;
+    provenance_source := 'reset:insert';
+  ELSE
+    IF COALESCE(pg_catalog.current_setting('somafrik.seed_writer', true), '') <> 'on'
+       OR NOT EXISTS (
+         SELECT 1 FROM pg_catalog.pg_locks l
+         WHERE l.locktype = 'advisory' AND l.pid = pg_catalog.pg_backend_pid()
+           AND l.granted AND l.classid = ((k >> 32) & 4294967295)::oid
+           AND l.objid = (k & 4294967295)::oid AND l.objsubid = 1
+       ) THEN
+      RETURN NEW;
+    END IF;
+    provenance_source := 'seed:insert';
+  END IF;
   SELECT (SELECT system_identifier::text FROM pg_catalog.pg_control_system()),
          pg_catalog.current_database(),
          (SELECT oid FROM pg_catalog.pg_database WHERE datname = pg_catalog.current_database())
     INTO live_system, live_name, live_oid;
-  SELECT EXISTS (
+  IF NOT EXISTS (
     SELECT 1 FROM public.demo_seed_database m
-     WHERE m.system_identifier = live_system
-       AND m.database_name = live_name
-       AND m.database_oid = live_oid
-  ) INTO marker_ok;
-  IF NOT marker_ok THEN
-    RAISE EXCEPTION 'SEED_PROVENANCE_WRITE_FORBIDDEN: marqueur de base absent ou identité distincte'
-      USING ERRCODE = '42501';
+     WHERE m.system_identifier = live_system AND m.database_name = live_name AND m.database_oid = live_oid
+  ) THEN
+    RAISE EXCEPTION 'SEED_PROVENANCE_WRITE_FORBIDDEN: identité du marqueur invalide' USING ERRCODE = '42501';
   END IF;
-  SELECT pg_catalog.pg_get_userbyid(c.relowner) INTO owner_name
-    FROM pg_catalog.pg_class c
-    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
-   WHERE c.relname = 'demo_seed_database';
-  IF owner_name = '${PROVENANCE_OWNER_ROLE}' THEN
-    IF pg_catalog.to_regclass('public.pedago_demo_reset_approval') IS NULL
-       OR NOT EXISTS (
-         SELECT 1 FROM public.pedago_demo_reset_approval a
-          WHERE a.system_identifier = live_system
-            AND a.database_name = live_name
-            AND a.database_oid = live_oid
-       ) THEN
-      RAISE EXCEPTION 'SEED_PROVENANCE_WRITE_FORBIDDEN: approbation opérateur absente ou distincte'
-        USING ERRCODE = '42501';
+  IF TG_RELID = 'public.schools'::pg_catalog.regclass THEN
+    INSERT INTO public.demo_seed_schools (school_id, source) VALUES (NEW.id, provenance_source);
+  ELSE
+    IF NEW.school_id IS NULL THEN
+      IF NEW.role IS NULL OR NEW.role NOT IN ('SUPER_ADMIN', 'COUNTRY_ADMIN') THEN
+        RAISE EXCEPTION 'SEED_PROVENANCE_WRITE_FORBIDDEN: compte plateforme hors rôle seed' USING ERRCODE = '42501';
+      END IF;
+    ELSIF NOT EXISTS (SELECT 1 FROM public.demo_seed_schools d WHERE d.school_id = NEW.school_id) THEN
+      RAISE EXCEPTION 'SEED_PROVENANCE_WRITE_FORBIDDEN: établissement non marqué démo' USING ERRCODE = '42501';
     END IF;
+    INSERT INTO public.seed_account_provenance (user_id, source) VALUES (NEW.id, provenance_source);
   END IF;
+  RETURN NEW;
+END
 `;
-
 /** nom:type:NN (NOT NULL) — forme exacte attendue, ordre des colonnes compris. */
 const EXPECTED_COLUMNS = Object.freeze({
   demo_seed_database:
@@ -245,20 +266,10 @@ BEGIN
     INTO live_system, live_name, live_oid;
   IF EXISTS (
     SELECT 1 FROM pg_catalog.pg_class c
-    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
-    WHERE c.relname = 'demo_seed_database'
+    WHERE c.oid = 'public.demo_seed_database'::pg_catalog.regclass
       AND pg_catalog.pg_get_userbyid(c.relowner) = '${PROVENANCE_OWNER_ROLE}'
   ) THEN
-    IF pg_catalog.to_regclass('public.pedago_demo_reset_approval') IS NULL
-       OR NOT EXISTS (
-         SELECT 1 FROM public.pedago_demo_reset_approval a
-          WHERE a.system_identifier = live_system
-            AND a.database_name = live_name
-            AND a.database_oid = live_oid
-       ) THEN
-      RAISE EXCEPTION 'SEED_PROVENANCE_WRITE_FORBIDDEN: approbation opérateur absente ou distincte'
-        USING ERRCODE = '42501';
-    END IF;
+    RAISE EXCEPTION 'SEED_PROVENANCE_WRITE_FORBIDDEN: marqueur verrouillé' USING ERRCODE = '42501';
   END IF;
   INSERT INTO public.demo_seed_database (system_identifier, database_name, database_oid, source)
   VALUES (live_system, live_name, live_oid, p_source);
@@ -266,61 +277,28 @@ END
 $fn$;
 
 CREATE FUNCTION public.${RECORD_SCHOOL_FUNCTION}(p_school_id uuid, p_source text)
-RETURNS void
-LANGUAGE plpgsql
-SECURITY DEFINER
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER
 SET search_path TO pg_catalog, public, pg_temp
-AS $fn$
-DECLARE
-${WRITER_AUTHORIZATION_SQL}
-  IF p_school_id IS NULL OR p_source IS NULL OR length(p_source) = 0 THEN
-    RAISE EXCEPTION 'SEED_PROVENANCE_WRITE_FORBIDDEN: établissement ou source absent' USING ERRCODE = '42501';
-  END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM public.schools s
-     WHERE s.id = p_school_id
-       AND s.xmin = pg_catalog.pg_current_xact_id()::pg_catalog.xid
-  ) THEN
-    RAISE EXCEPTION 'SEED_PROVENANCE_WRITE_FORBIDDEN: établissement non créé dans la transaction courante'
-      USING ERRCODE = '42501';
-  END IF;
-  INSERT INTO public.demo_seed_schools (school_id, source) VALUES (p_school_id, p_source);
-END
-$fn$;
+AS $fn$ BEGIN
+  RAISE EXCEPTION 'SEED_PROVENANCE_WRITE_FORBIDDEN: provenance uniquement par INSERT réel' USING ERRCODE = '42501';
+END $fn$;
 
 CREATE FUNCTION public.${RECORD_ACCOUNT_FUNCTION}(p_user_id uuid, p_source text)
-RETURNS void
-LANGUAGE plpgsql
-SECURITY DEFINER
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER
 SET search_path TO pg_catalog, public, pg_temp
-AS $fn$
-DECLARE
-  account_school uuid;
-  account_role text;
-${WRITER_AUTHORIZATION_SQL}
-  IF p_user_id IS NULL OR p_source IS NULL OR length(p_source) = 0 THEN
-    RAISE EXCEPTION 'SEED_PROVENANCE_WRITE_FORBIDDEN: compte ou source absent' USING ERRCODE = '42501';
-  END IF;
-  SELECT u.school_id, u.role INTO account_school, account_role
-    FROM public.users u
-   WHERE u.id = p_user_id
-     AND u.xmin = pg_catalog.pg_current_xact_id()::pg_catalog.xid;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'SEED_PROVENANCE_WRITE_FORBIDDEN: compte non créé dans la transaction courante'
-      USING ERRCODE = '42501';
-  END IF;
-  IF account_school IS NULL THEN
-    IF account_role NOT IN ('SUPER_ADMIN', 'COUNTRY_ADMIN') THEN
-      RAISE EXCEPTION 'SEED_PROVENANCE_WRITE_FORBIDDEN: compte plateforme hors rôle seed'
-        USING ERRCODE = '42501';
-    END IF;
-  ELSIF NOT EXISTS (SELECT 1 FROM public.demo_seed_schools d WHERE d.school_id = account_school) THEN
-    RAISE EXCEPTION 'SEED_PROVENANCE_WRITE_FORBIDDEN: établissement non marqué démo'
-      USING ERRCODE = '42501';
-  END IF;
-  INSERT INTO public.seed_account_provenance (user_id, source) VALUES (p_user_id, p_source);
-END
-$fn$;
+AS $fn$ BEGIN
+  RAISE EXCEPTION 'SEED_PROVENANCE_WRITE_FORBIDDEN: provenance uniquement par INSERT réel' USING ERRCODE = '42501';
+END $fn$;
+
+CREATE FUNCTION public.${INSERT_PROVENANCE_FUNCTION}()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+SET search_path TO pg_catalog, public, pg_temp
+AS $fn$${INSERT_PROVENANCE_BODY}$fn$;
+REVOKE ALL ON FUNCTION public.${INSERT_PROVENANCE_FUNCTION}() FROM PUBLIC;
+CREATE TRIGGER trg_demo_provenance_capture_school
+  AFTER INSERT ON public.schools FOR EACH ROW EXECUTE FUNCTION public.${INSERT_PROVENANCE_FUNCTION}();
+CREATE TRIGGER trg_demo_provenance_capture_user
+  AFTER INSERT ON public.users FOR EACH ROW EXECUTE FUNCTION public.${INSERT_PROVENANCE_FUNCTION}();
 
 REVOKE ALL ON FUNCTION public.${RECORD_DATABASE_FUNCTION}(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.${RECORD_SCHOOL_FUNCTION}(uuid, text) FROM PUBLIC;
@@ -492,6 +470,37 @@ async function verifyDemoSeedSchema(client) {
     if (writer.owner !== expectedOwner) problems.push(`${writer.proname} : propriétaire inattendu`);
     if (JSON.stringify(writer.proconfig ?? []) !== JSON.stringify(["search_path=pg_catalog, public, pg_temp"])) {
       problems.push(`${writer.proname} : search_path`);
+    }
+  }
+  const capture = await client.query(
+    `SELECT p.oid::text AS oid, p.prosrc, p.prosecdef, p.proowner::text AS owner,
+            p.proconfig, p.pronargs, p.prorettype = 'pg_catalog.trigger'::regtype AS returns_trigger,
+            l.lanname
+       FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+       JOIN pg_catalog.pg_language l ON l.oid = p.prolang
+      WHERE n.nspname = 'public' AND p.proname = $1`,
+    [INSERT_PROVENANCE_FUNCTION],
+  );
+  const captureFn = capture.rows[0];
+  if (capture.rows.length !== 1 || captureFn?.prosrc !== INSERT_PROVENANCE_BODY ||
+      !captureFn?.prosecdef || captureFn.owner !== expectedOwner ||
+      captureFn.lanname !== "plpgsql" || Number(captureFn.pronargs) !== 0 ||
+      !captureFn.returns_trigger ||
+      JSON.stringify(captureFn.proconfig) !== JSON.stringify(["search_path=pg_catalog, public, pg_temp"])) {
+    problems.push("fonction de capture INSERT non conforme");
+  }
+  const captureTriggers = await client.query(
+    `SELECT c.relname, t.tgname, t.tgenabled, t.tgtype, t.tgfoid::text AS fn
+       FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND t.tgname IN
+        ('trg_demo_provenance_capture_school', 'trg_demo_provenance_capture_user')`,
+  );
+  for (const [table, name] of [["schools", "trg_demo_provenance_capture_school"], ["users", "trg_demo_provenance_capture_user"]]) {
+    const matches = captureTriggers.rows.filter((r) => r.relname === table && r.tgname === name);
+    if (matches.length !== 1 || matches[0].tgenabled !== "O" ||
+        Number(matches[0].tgtype) !== 5 || matches[0].fn !== captureFn?.oid) {
+      problems.push(`capture INSERT ${table} absente ou altérée`);
     }
   }
   const triggers = await client.query(
@@ -684,76 +693,25 @@ async function openDemoSeedScope(client, { mode = "seed", approval = null, sourc
   return { status: "demo", identity, identityMatches: true };
 }
 
-async function provenanceWriterReady(client) {
-  const row = (
-    await client.query(`SELECT to_regprocedure('public.${RECORD_ACCOUNT_FUNCTION}(uuid,text)') IS NOT NULL AS ready`)
-  ).rows[0];
-  return Boolean(row?.ready);
-}
-
-async function provenanceLocked(client) {
-  const row = (
-    await client.query(
-      `SELECT pg_catalog.pg_get_userbyid(c.relowner) AS owner
-         FROM pg_catalog.pg_class c
-         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
-        WHERE c.relname = 'demo_seed_database'`,
-    )
-  ).rows[0];
-  return row?.owner === PROVENANCE_OWNER_ROLE;
-}
-
-/**
- * Après provisionnement, le runtime n'a plus EXECUTE sur les fonctions d'écriture.
- * Le canal autorisé est SET ROLE somafrik_pedago_demo_reset, puis RESET ROLE.
- * Avant provisionnement, le propriétaire bootstrap appelle encore la fonction.
- */
-async function withProvenanceWriteChannel(client, fn) {
-  if (!(await provenanceLocked(client))) return fn();
-  await client.query("SET ROLE somafrik_pedago_demo_reset");
-  try {
-    return await fn();
-  } catch (error) {
-    await client.query("RESET ROLE").catch(() => {});
-    throw error;
-  } finally {
-    await client.query("RESET ROLE").catch(() => {});
-  }
-}
-
+// Bootstrap is the only caller allowed to create the database marker.
 async function recordDemoSeedDatabase(client, source) {
-  if (await provenanceWriterReady(client)) {
-    await withProvenanceWriteChannel(client, () =>
-      client.query(`SELECT public.${RECORD_DATABASE_FUNCTION}($1)`, [source]),
-    );
-    return;
-  }
-  const identity = await currentDatabaseIdentity(client);
-  await client.query(
-    `INSERT INTO public.demo_seed_database (system_identifier, database_name, database_oid, source)
-     VALUES ($1, $2, $3::oid, $4)`,
-    [identity.systemIdentifier, identity.databaseName, identity.databaseOid, source],
+  await client.query(`SELECT public.${RECORD_DATABASE_FUNCTION}($1)`, [source]);
+}
+
+// The AFTER INSERT trigger has already recorded the new row. Never insert a
+// marker here (including on retry). Missing capture aborts the seed.
+async function recordDemoSeedSchool(client, schoolId, source) {
+  const result = await client.query("SELECT 1 FROM public.demo_seed_schools WHERE school_id = $1", [schoolId]);
+  if (!result.rowCount) throw scopeError(
+    `capture INSERT absente pour ${source}`, "SEED_PROVENANCE_WRITE_FORBIDDEN",
   );
 }
 
-async function recordDemoSeedSchool(client, schoolId, source) {
-  if (await provenanceWriterReady(client)) {
-    await withProvenanceWriteChannel(client, () =>
-      client.query(`SELECT public.${RECORD_SCHOOL_FUNCTION}($1::uuid, $2)`, [schoolId, source]),
-    );
-    return;
-  }
-  await client.query("INSERT INTO public.demo_seed_schools (school_id, source) VALUES ($1, $2)", [schoolId, source]);
-}
-
 async function recordSeedAccountProvenance(client, userId, source) {
-  if (await provenanceWriterReady(client)) {
-    await withProvenanceWriteChannel(client, () =>
-      client.query(`SELECT public.${RECORD_ACCOUNT_FUNCTION}($1::uuid, $2)`, [userId, source]),
-    );
-    return;
-  }
-  await client.query("INSERT INTO public.seed_account_provenance (user_id, source) VALUES ($1, $2)", [userId, source]);
+  const result = await client.query("SELECT 1 FROM public.seed_account_provenance WHERE user_id = $1", [userId]);
+  if (!result.rowCount) throw scopeError(
+    `capture INSERT absente pour ${source}`, "SEED_PROVENANCE_WRITE_FORBIDDEN",
+  );
 }
 
 /** Lève si la portée n'autorise aucune écriture. */
@@ -965,3 +923,4 @@ module.exports = {
   seedProvenanceScopeSql,
   upsertSeedUser,
 };
+

@@ -43,33 +43,7 @@ const ROLE_TO_DB = {
   Surveillant: "SUPERVISOR",
 };
 
-const TABLES = [
-  "sessions",
-  "audit_logs",
-  "backoffice_state",
-  "notifications",
-  "announcements",
-  "payments",
-  "attendance",
-  "promotion_decisions",
-  "student_documents",
-  "exam_results",
-  "exams",
-  "grades",
-  "teacher_assignments",
-  "enrollments",
-  "students",
-  "teachers",
-  "subject_class_assignments",
-  "subjects",
-  "classes",
-  "terms",
-  "academic_years",
-  "users",
-  "subscriptions",
-  "schools",
-  "countries",
-];
+
 
 function resolveDatabaseUrl() {
   if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
@@ -136,14 +110,13 @@ async function wipeDatabase(pool, { client: externalClient = null, approval = nu
   const client = externalClient;
   await authorizePedagoHistoryTruncate(client, resolvedApproval);
   // #1219 : TRUNCATE … CASCADE vide aussi les marqueurs d'établissement et de compte ;
-  // le marqueur de propriété de la base (demo_seed_database) n'est pas dans TABLES.
-  // Après provisionnement, le runtime n'a plus TRUNCATE sur la provenance : le rôle de reset
-  // l'a reçu, et le ticket de cette transaction a déjà été émis.
+  // le marqueur de propriété de la base (demo_seed_database) n'est pas dans les racines.
+  // Le rôle de reset n'a plus TRUNCATE brut : le wipe SQL interne vérifie le ticket.
   await client.query("SET LOCAL ROLE somafrik_pedago_demo_reset");
   try {
     // CONTINUE IDENTITY : RESTART IDENTITY exige d'être propriétaire des séquences,
     // qui restent au runtime. Le rôle de reset tronque sans les réattribuer.
-    await client.query(`TRUNCATE TABLE ${TABLES.join(", ")} CONTINUE IDENTITY CASCADE`);
+    await client.query("SELECT public.somafrik_wipe_demo_dataset()");
   } catch (error) {
     await client.query("RESET ROLE").catch(() => {});
     throw error;
@@ -802,3 +775,4 @@ if (require.main === module) {
 }
 
 module.exports = { insertSchoolBundle, runCli, writePlatformSeed, wipeDatabase };
+
