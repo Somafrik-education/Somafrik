@@ -550,7 +550,7 @@ test("RED-PD-15 — non-régression PAYMENT_RECEIVED", async () => {
   });
 });
 
-test("RED-PD-16 — matrice Lot I 9/9 inclut PAYMENT_DUE et TEACHER_REPLACEMENT", () => {
+test("RED-PD-16 — matrice Lot I 15/15 inclut PAYMENT_DUE et TEACHER_REPLACEMENT", () => {
   const schema = read("backend/db/communicationsNotificationsSchema.js");
   const teacherOutbox = read("backend/db/teacherReplacementOutbox.sql");
   const sweep = read("backend/lib/communicationsPaymentDueSweep.js");
@@ -558,10 +558,13 @@ test("RED-PD-16 — matrice Lot I 9/9 inclut PAYMENT_DUE et TEACHER_REPLACEMENT"
     .matchAll(/v_event_type(?:\s+TEXT)?\s*:=\s*'([^']+)'/g)].map((m) => m[1]);
   const teacherTypes = [...teacherOutbox.matchAll(/v_event_type(?:\s+TEXT)?\s*:=\s*'([^']+)'/g)].map((m) => m[1]);
   const sweepTypes = [...sweep.matchAll(/PD_EVENT = "([^"]+)"/g)].map((m) => m[1]);
-  const wired = [...new Set([...triggerTypes, ...teacherTypes, ...sweepTypes])];
+  // PEDAGO-PROGRESSION-01 / PR 3 : producteur applicatif (même transaction que la mutation).
+  const pedagoTypes = [...read("backend/lib/pedagogicalProgressNotifications.js")
+    .matchAll(/: "(pedagogy\.(?:chapter|progress)\.[a-z_]+)"/g)].map((m) => m[1]);
+  const wired = [...new Set([...triggerTypes, ...teacherTypes, ...sweepTypes, ...pedagoTypes])];
   const mapped = wired.map((eventType) => mapDispatcherEventToLotI(eventType)).filter(Boolean).sort();
-  assert.equal(LOT_I_EVENTS.length, 9);
-  assert.equal(mapped.length, 9);
+  assert.equal(LOT_I_EVENTS.length, 15);
+  assert.equal(mapped.length, 15);
   assert.ok(mapped.includes("PAYMENT_DUE"));
   assert.ok(mapped.includes("PAYMENT_RECEIVED"));
   assert.ok(mapped.includes("TIMETABLE_CHANGED"));
