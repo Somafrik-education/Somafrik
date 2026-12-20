@@ -22,12 +22,19 @@ export const ALLOWED_PUSH_DESTINATIONS = [
   "ReportCards",
   "Timetable",
   "InternalNotifications",
+  // PEDAGO-PROGRESSION-01 / PR 3 : écrans livrés par la PR 2 (#1232). Enregistrés seulement si la
+  // session y a droit (`canReadRoute`) ; `decideNotificationOpen` revérifie les droits effectifs.
+  "ValidationDetail",
+  "ChapterProgress",
+  "ClassJournal",
 ] as const;
 export type AllowedPushDestination = (typeof ALLOWED_PUSH_DESTINATIONS)[number];
 export type AllowedPushNavigationParams = {
   studentId?: string;
   conversationId?: string;
   announcementId?: string;
+  chapterId?: string;
+  schoolCourseId?: string;
 };
 
 /** Contexte de la notification ouverte : jamais une autorisation. */
@@ -65,7 +72,40 @@ const TARGET_DESTINATIONS: Readonly<
   report_card: { destination: "ReportCards", param: "studentId" },
   timetable: { destination: "Timetable" },
   teacher_replacement: { destination: "Timetable" },
+  // Destination choisie par la vue du destinataire : voir `resolvePedagoTarget`.
+  pedagogical_progress: { destination: "ClassJournal" },
 });
+
+/** Vues d'arrivée pédagogiques (liste fermée, miroir de `PEDAGO_NAVIGATION_VIEWS` côté serveur). */
+export const PEDAGO_NOTIFICATION_VIEWS = ["validation", "course", "family", "student"] as const;
+export type PedagoNotificationView = (typeof PEDAGO_NOTIFICATION_VIEWS)[number];
+
+/**
+ * PEDAGO-PROGRESSION-01 / PR 3 — cible pédagogique → écran de la PR 2, selon la vue calculée
+ * pour CE destinataire : valideur → soumission ; enseignant / direction → chapitre du cours ;
+ * parent → journal de l'enfant (initialise le sélecteur, P1-01) ; élève → son journal.
+ * Vue inconnue ou identifiant manquant ⇒ non ouvrable.
+ */
+function resolvePedagoTarget(target: Record<string, unknown>): Pick<ResolvedNotificationNavigation, "destination" | "params"> | null {
+  const chapterId = readResourceUuid(target.chapterId);
+  const view = typeof target.view === "string" ? target.view.trim() : "";
+  if (!chapterId || !(PEDAGO_NOTIFICATION_VIEWS as readonly string[]).includes(view)) return null;
+  if (view === "validation") return { destination: "ValidationDetail", params: { chapterId } };
+  if (view === "course") {
+    const schoolCourseId = readResourceUuid(target.schoolCourseId);
+    return schoolCourseId ? { destination: "ChapterProgress", params: { chapterId, schoolCourseId } } : null;
+  }
+  const studentId = readResourceUuid(target.studentId);
+  return studentId ? { destination: "ClassJournal", params: { studentId, chapterId } } : null;
+}
+
+/** Vue pédagogique portée par la cible (`null` hors pédagogie). */
+export function pedagoNotificationView(target: unknown): PedagoNotificationView | null {
+  const record = asRecord(target);
+  if (record.type !== "pedagogical_progress") return null;
+  const view = typeof record.view === "string" ? record.view.trim() : "";
+  return (PEDAGO_NOTIFICATION_VIEWS as readonly string[]).includes(view) ? (view as PedagoNotificationView) : null;
+}
 
 /** Anciennes clés Push (avant #1090), toujours émises par le backend. */
 const LEGACY_DESTINATION_PARAMS: Readonly<Partial<Record<AllowedPushDestination, { param: ParamKey; key: string }>>> =
@@ -121,6 +161,7 @@ function fallback(meta: NotificationNavigationMeta): ResolvedNotificationNavigat
 function resolveTarget(target: Record<string, unknown>): Pick<ResolvedNotificationNavigation, "destination" | "params"> | null {
   const type = typeof target.type === "string" ? target.type.trim() : "";
   if (!type || !Object.prototype.hasOwnProperty.call(TARGET_DESTINATIONS, type)) return null;
+  if (type === "pedagogical_progress") return resolvePedagoTarget(target);
   const spec = TARGET_DESTINATIONS[type];
   if (!spec.param) return { destination: spec.destination };
   const id = readResourceUuid(target[spec.param]);
@@ -181,6 +222,7 @@ export function resolveNotificationPushData(data: unknown): ResolvedNotification
       attendance: "attendanceId", grade: "gradeId", report_card: "reportCardId",
       payment: "paymentId", finance_obligation: "obligationId",
       timetable: "weeklySlotId", teacher_replacement: "replacementId",
+      pedagogical_progress: "chapterId",
     };
     if (primaryId && readResourceUuid(record[primaryByType[type]]) !== primaryId) return fallback(meta);
     target = resolved;

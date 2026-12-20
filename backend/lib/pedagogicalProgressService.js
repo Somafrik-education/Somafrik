@@ -9,6 +9,7 @@
  */
 
 const crypto = require("node:crypto");
+const notifications = require("./pedagogicalProgressNotifications");
 const store = require("../db/pedagogicalProgressPgStore");
 const access = require("./pedagogicalProgressAccess");
 const { PROGRESS, VALIDATION, SETTINGS } = require("./pedagogicalProgressRbacPolicy");
@@ -25,6 +26,25 @@ const {
 
 /** Garde d'activation : tant que les écrans (PR 2) et notifications (PR 3) n'existent pas, aucune activation. */
 const ACTIVATION_ENV = "SOMAFRIK_PEDAGO_PROGRESS_ACTIVATION";
+
+/** Contexte de distribution propre à chaque événement (jamais de note interne ni de motif). */
+function notificationExtra(planned, before, chapter, actor) {
+  switch (planned.eventType) {
+    case "submitted":
+      return { submittedBy: actor.userId };
+    case "validated":
+      return { submittedBy: before.submittedBy ?? null, validatedPercent: planned.validatedPercent ?? chapter.validatedPercent ?? null };
+    case "correction_requested":
+      return { submittedBy: before.submittedBy ?? null };
+    case "chapter_reopened":
+      return {
+        previousValidated: planned.details?.previousValidatedPercent !== null && planned.details?.previousValidatedPercent !== undefined,
+        submissionInvalidated: Boolean(planned.details?.submissionInvalidated),
+      };
+    default:
+      return {};
+  }
+}
 
 function activationAllowed() {
   return String(process.env[ACTIVATION_ENV] ?? "").trim().toLowerCase() === "allowed";
@@ -1083,6 +1103,16 @@ function createPedagogicalProgressService({ repository }) {
           clientMutationFingerprint: index === 0 ? fingerprint : null,
         });
         events.push({ id: row.id, eventType: planned.eventType, visibility: planned.visibility, notificationKey: planned.notificationKey ?? null });
+        // PR 3 : événement de notification C4, dans la même transaction que la mutation.
+        await notifications.enqueuePedagoNotification(tx, {
+          schoolId: actor.schoolId,
+          actorUserId: actor.userId,
+          pedagoEvent: { ...planned, id: row.id },
+          chapter,
+          program,
+          course: ctx.course,
+          extra: notificationExtra(planned, before, chapter, actor),
+        });
       }
       if (plan.decision) {
         await store.insertDecision(tx, {
