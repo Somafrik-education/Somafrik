@@ -7,7 +7,8 @@
  */
 import { api } from "../api/client";
 
-const BASE = "/api/v2/pedagogical-progress";
+// The shared HTTP client already prefixes all paths with /api.
+const BASE = "/v2/pedagogical-progress";
 
 export type WeightingMethod = "equal" | "weight" | "hours";
 export type TeachingStatus = "not_started" | "in_progress" | "completed";
