@@ -34,7 +34,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("Pedagogical progress — actual HTTP URL contract", () => {
   it.each(cases)("%s %s", async (method, path, send) => {
-    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
+    const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () =>
       new Response("{}", { status: 200 }),
     );
     vi.stubGlobal("fetch", fetchMock);
