@@ -853,6 +853,8 @@ jobs:
           --health-retries 5
     env:
       NODE_ENV: test
+      # #1219 : seed démo explicitement autorisé (PostgreSQL jetable du job).
+      SOMAFRIK_DEMO_SEED_AUTHORIZED: "true"
       SOMAFRIK_TEST_PG_URL: postgres://postgres:postgres@localhost:5432/somafrik_disposable_test_cluster
       JWT_SECRET: ci-test-secret-with-enough-length-for-production-checks
     steps:

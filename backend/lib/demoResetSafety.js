@@ -1,20 +1,10 @@
-"use strict";
-
-/**
- * Gardes du canal reset Démo.
- *
- * PEDAGO-DEMO-RESET-01 / rév. 2 — aligné sur les mécanismes d'identité de
- * SECURITY-TENANT-01 / #1222 (sans importer le schéma de provenance) :
- *   - APP_ENV / confirmation / marqueur d'URL restent exigés mais ne suffisent plus ;
- *   - autorisation explicite distincte (SOMAFRIK_DEMO_RESET_AUTHORIZED=true) ;
- *   - identité approuvée {endpoint host:port/base, system_identifier, database_oid}
- *     vérifiée ensuite côté serveur (live) avant toute purge pédagogique.
- */
-
 const DEMO_RESET_AUTHORIZATION_ENV = "SOMAFRIK_DEMO_RESET_AUTHORIZED";
 const DEMO_RESET_APPROVED_TARGET_ENV = "SOMAFRIK_DEMO_RESET_APPROVED_TARGET";
 const DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER_ENV = "SOMAFRIK_DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER";
 const DEMO_RESET_APPROVED_DATABASE_OID_ENV = "SOMAFRIK_DEMO_RESET_APPROVED_DATABASE_OID";
+const DEMO_BOOTSTRAP_APPROVED_TARGET_ENV = "SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_TARGET";
+const DEMO_BOOTSTRAP_APPROVED_SYSTEM_IDENTIFIER_ENV = "SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_SYSTEM_IDENTIFIER";
+const DEMO_BOOTSTRAP_APPROVED_DATABASE_OID_ENV = "SOMAFRIK_DEMO_BOOTSTRAP_APPROVED_DATABASE_OID";
 
 function resetRefusal(message) {
   const error = new Error(`Reset Démo refusé : ${message}`);
@@ -22,6 +12,7 @@ function resetRefusal(message) {
   return error;
 }
 
+/** Endpoint exact host:port/base d'une URL PostgreSQL (port 5432 par défaut). */
 function databaseEndpoint(parsed) {
   const host = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
   const port = parsed.port || "5432";
@@ -34,51 +25,17 @@ function databaseEndpoint(parsed) {
   return `${host}:${port}/${database}`;
 }
 
-function parseUnambiguousPostgresUrl(databaseUrl, refusal) {
-  let parsed;
-  try {
-    parsed = new URL(databaseUrl);
-  } catch {
-    throw refusal("DATABASE_URL invalide.");
-  }
-  if (!/^postgres(ql)?:$/.test(parsed.protocol)) {
-    throw refusal("seule une URL PostgreSQL est acceptée.");
-  }
-  for (const key of parsed.searchParams.keys()) {
-    if (["host", "hostaddr", "port", "dbname", "service"].includes(key.toLowerCase())) {
-      throw refusal(`paramètre d'URL « ${key} » interdit (endpoint ambigu).`);
-    }
-  }
-  return parsed;
-}
-
-function readApprovedIdentity(env, parsed, refusal) {
-  const endpoint = databaseEndpoint(parsed);
-  const approvedTarget = String(env[DEMO_RESET_APPROVED_TARGET_ENV] ?? "").trim().toLowerCase();
-  if (!approvedTarget) {
-    throw refusal(`${DEMO_RESET_APPROVED_TARGET_ENV}=<host:port/base> approuvé requis.`);
-  }
-  if (approvedTarget !== endpoint) {
-    throw refusal(`DATABASE_URL ne désigne pas l'endpoint approuvé (${DEMO_RESET_APPROVED_TARGET_ENV}).`);
-  }
-  const systemIdentifier = String(env[DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER_ENV] ?? "").trim();
-  if (!/^[0-9]{6,20}$/.test(systemIdentifier)) {
-    throw refusal(`${DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER_ENV} (identifiant système du cluster approuvé) requis.`);
-  }
-  const databaseOid = String(env[DEMO_RESET_APPROVED_DATABASE_OID_ENV] ?? "").trim();
-  if (!/^[0-9]{1,10}$/.test(databaseOid)) {
-    throw refusal(`${DEMO_RESET_APPROVED_DATABASE_OID_ENV} (oid de la base approuvée) requis.`);
-  }
-  const database = endpoint.slice(endpoint.indexOf("/") + 1);
-  return {
-    endpoint,
-    identity: { systemIdentifier, database, databaseOid },
-  };
-}
-
 /**
- * Garde synchrone du reset Démo (aucune connexion). L'identité live est confrontée
- * à `approval` côté serveur avant TRUNCATE pédagogique.
+ * Garde du canal reset Démo (SECURITY-TENANT-01 / #1219, arbitrage CTO 7582347981).
+ * APP_ENV, confirmation et sous-chaîne d'URL restent exigés mais ne suffisent plus :
+ *   - autorisation explicite distincte du reset (SOMAFRIK_DEMO_RESET_AUTHORIZED=true), distincte
+ *     aussi de l'autorisation du seed non destructif ;
+ *   - jamais en production (NODE_ENV=production) ;
+ *   - endpoint exact approuvé (host:port/base, sans paramètre host/port/dbname d'URL) ;
+ *   - identifiant système du cluster ET oid de la base approuvés, vérifiés ensuite côté serveur, avec le marqueur
+ *     persistant de propriété démo, DANS la transaction et AVANT toute purge
+ *     (openDemoSeedScope mode "reset").
+ * Synchrone : n'ouvre aucune connexion.
  */
 function assertDemoResetSafety(env = process.env) {
   if (String(env.NODE_ENV ?? "").trim().toLowerCase() === "production") {
@@ -118,9 +75,91 @@ function assertDemoResetSafety(env = process.env) {
     throw resetRefusal("DATABASE_URL ne contient pas le marqueur de base Démo attendu.");
   }
 
-  const { endpoint, identity } = readApprovedIdentity(env, parsed, resetRefusal);
+  const approval = readApprovedIdentity(env, parsed, {
+    targetEnv: DEMO_RESET_APPROVED_TARGET_ENV,
+    systemIdentifierEnv: DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER_ENV,
+    databaseOidEnv: DEMO_RESET_APPROVED_DATABASE_OID_ENV,
+    refusal: resetRefusal,
+  });
 
-  return { databaseUrl, marker, endpoint, approval: identity };
+  return { databaseUrl, marker, endpoint: approval.endpoint, approval: approval.identity };
+}
+
+/** URL PostgreSQL non ambiguë (aucun paramètre host/hostaddr/port/dbname/service). */
+function parseUnambiguousPostgresUrl(databaseUrl, refusal) {
+  let parsed;
+  try {
+    parsed = new URL(databaseUrl);
+  } catch {
+    throw refusal("DATABASE_URL invalide.");
+  }
+  if (!/^postgres(ql)?:$/.test(parsed.protocol)) {
+    throw refusal("seule une URL PostgreSQL est acceptée.");
+  }
+  for (const key of parsed.searchParams.keys()) {
+    if (["host", "hostaddr", "port", "dbname", "service"].includes(key.toLowerCase())) {
+      throw refusal(`paramètre d'URL « ${key} » interdit (endpoint ambigu).`);
+    }
+  }
+  return parsed;
+}
+
+/**
+ * Identité approuvée indépendamment : endpoint exact host:port/base, identifiant système du
+ * cluster et oid de la base. Les trois sont exigés ; la comparaison avec la base réelle a lieu
+ * côté serveur, dans la transaction (openDemoSeedScope).
+ */
+function readApprovedIdentity(env, parsed, { targetEnv, systemIdentifierEnv, databaseOidEnv, refusal }) {
+  const endpoint = databaseEndpoint(parsed);
+  const approvedTarget = String(env[targetEnv] ?? "").trim().toLowerCase();
+  if (!approvedTarget) {
+    throw refusal(`${targetEnv}=<host:port/base> approuvé requis.`);
+  }
+  if (approvedTarget !== endpoint) {
+    throw refusal(`DATABASE_URL ne désigne pas l'endpoint approuvé (${targetEnv}).`);
+  }
+  const systemIdentifier = String(env[systemIdentifierEnv] ?? "").trim();
+  if (!/^[0-9]{6,20}$/.test(systemIdentifier)) {
+    throw refusal(`${systemIdentifierEnv} (identifiant système du cluster approuvé) requis.`);
+  }
+  const databaseOid = String(env[databaseOidEnv] ?? "").trim();
+  if (!/^[0-9]{1,10}$/.test(databaseOid)) {
+    throw refusal(`${databaseOidEnv} (oid de la base approuvée) requis.`);
+  }
+  return {
+    endpoint,
+    identity: { systemIdentifier, database: endpoint.slice(endpoint.indexOf("/") + 1), databaseOid },
+  };
+}
+
+function bootstrapRefusal(message) {
+  const error = new Error(`Bootstrap Démo refusé : ${message}`);
+  error.code = "DEMO_BOOTSTRAP_NOT_APPROVED";
+  return error;
+}
+
+/**
+ * #1219 — identité approuvée exigée AVANT le bootstrap d'une base vierge et son DDL.
+ * `required: false` : retourne null si aucune variable d'approbation n'est posée (le bootstrap
+ * sera alors refusé par openDemoSeedScope) ; une approbation partielle ou incohérente est
+ * toujours refusée. Synchrone : n'ouvre aucune connexion.
+ */
+function resolveDemoBootstrapApproval(env = process.env, { required = true } = {}) {
+  const keys = [
+    DEMO_BOOTSTRAP_APPROVED_TARGET_ENV,
+    DEMO_BOOTSTRAP_APPROVED_SYSTEM_IDENTIFIER_ENV,
+    DEMO_BOOTSTRAP_APPROVED_DATABASE_OID_ENV,
+  ];
+  if (!required && keys.every((key) => !String(env[key] ?? "").trim())) return null;
+  const databaseUrl = String(env.DATABASE_URL ?? "").trim();
+  if (!databaseUrl) throw bootstrapRefusal("DATABASE_URL explicite obligatoire.");
+  const parsed = parseUnambiguousPostgresUrl(databaseUrl, bootstrapRefusal);
+  return readApprovedIdentity(env, parsed, {
+    targetEnv: DEMO_BOOTSTRAP_APPROVED_TARGET_ENV,
+    systemIdentifierEnv: DEMO_BOOTSTRAP_APPROVED_SYSTEM_IDENTIFIER_ENV,
+    databaseOidEnv: DEMO_BOOTSTRAP_APPROVED_DATABASE_OID_ENV,
+    refusal: bootstrapRefusal,
+  }).identity;
 }
 
 function scrubCredentialFields(value) {
@@ -161,13 +200,17 @@ function hardenBackOfficeCredentials(payload, secretHash) {
 }
 
 module.exports = {
-  assertDemoResetSafety,
-  scrubCredentialFields,
-  hardenBackOfficeCredentials,
-  DEMO_RESET_AUTHORIZATION_ENV,
-  DEMO_RESET_APPROVED_TARGET_ENV,
-  DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER_ENV,
+  DEMO_BOOTSTRAP_APPROVED_DATABASE_OID_ENV,
+  DEMO_BOOTSTRAP_APPROVED_SYSTEM_IDENTIFIER_ENV,
+  DEMO_BOOTSTRAP_APPROVED_TARGET_ENV,
   DEMO_RESET_APPROVED_DATABASE_OID_ENV,
+  DEMO_RESET_APPROVED_SYSTEM_IDENTIFIER_ENV,
+  DEMO_RESET_APPROVED_TARGET_ENV,
+  DEMO_RESET_AUTHORIZATION_ENV,
+  assertDemoResetSafety,
   databaseEndpoint,
   parseUnambiguousPostgresUrl,
+  resolveDemoBootstrapApproval,
+  scrubCredentialFields,
+  hardenBackOfficeCredentials,
 };
