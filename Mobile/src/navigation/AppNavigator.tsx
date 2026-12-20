@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { ActivityIndicator, Text, TouchableOpacity, View } from "react-native";
 import { ROLE_SELECTION_NAV_TITLE } from "../lib/roleSelectionLayout";
 import { NavigationContainer } from "@react-navigation/native";
@@ -239,6 +240,8 @@ export default function AppNavigator() {
     refreshEffectivePermissions,
     logout,
   } = useAuth();
+  const pushSessionRef = useRef(session);
+  pushSessionRef.current = session;
 
   if (bootstrapping) {
     return <View style={{ flex: 1, backgroundColor: "#F8FAFC" }} />;
@@ -282,7 +285,7 @@ export default function AppNavigator() {
         key={session ? "authenticated" : "public"}
         onReady={() => {
         flushPendingPushNavigation(
-          createPushNotificationOpener(() => session),
+          createPushNotificationOpener(() => pushSessionRef.current),
           {
             isReady: () => navigationRef.isReady(),
             isAuthenticated: () => Boolean(session) && canPersistFullSession(session),

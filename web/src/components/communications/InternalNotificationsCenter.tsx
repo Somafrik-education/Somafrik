@@ -1,5 +1,5 @@
 import { formatDateTimeForDisplay } from "../../lib/dates";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useActiveSchool } from "../../context/ActiveSchoolContext";
 import { useFeaturePermissions, usePermissionContext } from "../../lib/usePermissionContext";
@@ -43,6 +43,11 @@ export function InternalNotificationsCenter() {
   const permissionContext = usePermissionContext();
   const notificationScope = useRef({ user: permissionContext.user, school: activeSchoolCode });
   notificationScope.current = { user: permissionContext.user, school: activeSchoolCode };
+  const notificationMounted = useRef(false);
+  useLayoutEffect(() => {
+    notificationMounted.current = true;
+    return () => { notificationMounted.current = false; };
+  }, []);
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [rows, setRows] = useState<InternalNotificationRecord[]>([]);
@@ -122,7 +127,7 @@ export function InternalNotificationsCenter() {
 
   async function openNotification(row: InternalNotificationRecord) {
     const pedago = isPedagoNotificationRecord(row);
-    const current = () => notificationScope.current.user === permissionContext.user
+    const current = () => notificationMounted.current && notificationScope.current.user === permissionContext.user
       && notificationScope.current.school === activeSchoolCode;
     const display = (updated: InternalNotificationRecord) =>
       setRows((rows) => rows.map((item) => item.id === row.id ? updated : item));
