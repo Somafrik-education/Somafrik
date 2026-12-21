@@ -2,17 +2,34 @@ const { Pool } = require("pg");
 const { hashSecret } = require("../services/credentialService");
 const seedData = require("../data");
 const { resolveDatabaseUrl } = require("../db/connectionConfig");
+const { requireSameTenantRow } = require("../db/tenantSeedGuard");
+const { assertDemoScopeQualified, openDemoSeedScope, upsertSeedUser } = require("../db/demoSeedProvenance");
+const { assertDemoSeedCliAllowed } = require("../lib/demoSeedPolicy");
 
-const databaseUrl = resolveDatabaseUrl();
-const pool = new Pool({ connectionString: databaseUrl });
 const defaultStudentPinHash = hashSecret("1234");
 const teacherPasswordHashes = new Map(
   seedData.teachers.map((teacher) => [teacher.id, hashSecret(teacher.password ?? "1234")])
 );
 
 async function main() {
+  // #1219 : autorisation explicite obligatoire (jamais en production ni avec SKIP_DEMO_SEED=true).
+  assertDemoSeedCliAllowed(process.env, { script: "migrate-test-data" });
+  const pool = new Pool({ connectionString: resolveDatabaseUrl() });
   try {
-    const { rows: schools } = await pool.query("SELECT * FROM schools ORDER BY created_at, school_code");
+    // #1219 : base démo exigée d'emblée (marqueur de propriété démo + objets conformes), sans
+    // bootstrap ni DDL ; puis seuls les établissements marqués démo sont alimentés.
+    const probe = await pool.connect();
+    try {
+      await probe.query("BEGIN");
+      assertDemoScopeQualified(await openDemoSeedScope(probe, { mode: "existing" }), "migrate-test-data");
+    } finally {
+      await probe.query("ROLLBACK").catch(() => {});
+      probe.release();
+    }
+    const { rows: schools } = await pool.query(
+      `SELECT s.* FROM schools s JOIN demo_seed_schools dss ON dss.school_id = s.id
+       ORDER BY s.created_at, s.school_code`,
+    );
     let migratedSchools = 0;
 
     for (const school of schools) {
@@ -27,6 +44,8 @@ async function main() {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
+        // #1219 : base démo existante exigée (aucun bootstrap, aucun DDL) ; refus sinon.
+        assertDemoScopeQualified(await openDemoSeedScope(client, { mode: "existing" }), "migrate-test-data");
         await migrateSchool(client, school);
         await client.query("COMMIT");
       } catch (error) {
@@ -72,9 +91,10 @@ async function migrateSchool(client, school) {
       `INSERT INTO classes (school_id, academic_year_id, class_code, name, level, section, status)
        VALUES ($1, $2, $3, $4, $5, $6, 'active')
        ON CONFLICT (class_code) DO UPDATE SET name = EXCLUDED.name, level = EXCLUDED.level, section = EXCLUDED.section
+         WHERE classes.school_id = EXCLUDED.school_id
        RETURNING id`,
       [school.id, academicYear.id, classCode, schoolClass.name, schoolClass.level, schoolClass.track]
-    );
+    ).then((r) => requireSameTenantRow(r, { table: "classes", codeColumn: "class_code", code: classCode, schoolId: school.id }));
     classIds.set(schoolClass.id, row.id);
     classIds.set(schoolClass.name, row.id);
   }
@@ -96,30 +116,31 @@ async function migrateSchool(client, school) {
   const teacherIds = new Map();
   for (const teacher of seedData.teachers) {
     const teacherCode = scopedCode(school.school_code, teacher.publicId);
-    const user = await one(
+    const user = await upsertSeedUser(
       client,
-      `INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status)
-       VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, 'TEACHER', 'active')
-       ON CONFLICT (user_code) DO UPDATE SET first_name = EXCLUDED.first_name, last_name = EXCLUDED.last_name
-       RETURNING id`,
-      [
-        school.id,
-        `USR-${teacherCode}`,
-        teacher.firstName,
-        teacher.name.replace(teacher.firstName, "").trim() || teacher.name,
-        scopedEmail(school.school_code, teacher.email),
-        teacher.phone,
-        teacherPasswordHashes.get(teacher.id) ?? defaultStudentPinHash,
-      ]
+      {
+        school_id: school.id,
+        user_code: `USR-${teacherCode}`,
+        first_name: teacher.firstName,
+        last_name: teacher.name.replace(teacher.firstName, "").trim() || teacher.name,
+        email: scopedEmail(school.school_code, teacher.email),
+        phone: teacher.phone,
+        password_hash: null,
+        pin_hash: teacherPasswordHashes.get(teacher.id) ?? defaultStudentPinHash,
+        role: "TEACHER",
+        status: "active",
+      },
+      { source: "cli:migrate-test-data:teacher" },
     );
     const row = await one(
       client,
       `INSERT INTO teachers (school_id, user_id, teacher_code, speciality, hire_date, status)
        VALUES ($1, $2, $3, $4, '2025-09-01', 'active')
        ON CONFLICT (teacher_code) DO UPDATE SET speciality = EXCLUDED.speciality, user_id = EXCLUDED.user_id
+         WHERE teachers.school_id = EXCLUDED.school_id
        RETURNING id`,
       [school.id, user.id, teacherCode, teacher.mainSubject]
-    );
+    ).then((r) => requireSameTenantRow(r, { table: "teachers", codeColumn: "teacher_code", code: teacherCode, schoolId: school.id }));
     teacherIds.set(teacher.id, row.id);
     teacherIds.set(teacher.publicId, row.id);
   }
@@ -133,6 +154,7 @@ async function migrateSchool(client, school) {
       `INSERT INTO students (school_id, student_code, first_name, last_name, gender, birth_date, birth_place, photo_url, parent_phone, parent_email, status)
        VALUES ($1, $2, $3, $4, $5, $6, '', '', $7, $8, $9)
        ON CONFLICT (student_code) DO UPDATE SET first_name = EXCLUDED.first_name, last_name = EXCLUDED.last_name
+         WHERE students.school_id = EXCLUDED.school_id
        RETURNING id`,
       [
         school.id,
@@ -145,24 +167,25 @@ async function migrateSchool(client, school) {
         scopedEmail(school.school_code, student.parentEmail),
         student.archived ? "archived" : "active",
       ]
-    );
+    ).then((r) => requireSameTenantRow(r, { table: "students", codeColumn: "student_code", code: studentCode, schoolId: school.id }));
     studentIds.set(student.id, row.id);
     studentIds.set(student.matricule, row.id);
 
-    await client.query(
-      `INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status)
-       VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, 'STUDENT', $8)
-       ON CONFLICT (user_code) DO UPDATE SET pin_hash = EXCLUDED.pin_hash`,
-      [
-        school.id,
-        studentCode,
-        student.firstName ?? firstName,
-        lastNameParts.join(" ") || student.name,
-        scopedEmail(school.school_code, student.parentEmail),
-        student.parentPhone,
-        defaultStudentPinHash,
-        student.archived ? "archived" : "active",
-      ]
+    await upsertSeedUser(
+      client,
+      {
+        school_id: school.id,
+        user_code: studentCode,
+        first_name: student.firstName ?? firstName,
+        last_name: lastNameParts.join(" ") || student.name,
+        email: scopedEmail(school.school_code, student.parentEmail),
+        phone: student.parentPhone,
+        password_hash: null,
+        pin_hash: defaultStudentPinHash,
+        role: "STUDENT",
+        status: student.archived ? "archived" : "active",
+      },
+      { source: "cli:migrate-test-data:student" },
     );
 
     const classId = classIds.get(student.className);
@@ -263,7 +286,11 @@ function scopedEmail(schoolCode, email) {
   return `${name}+${schoolCode.toLowerCase()}@${domain}`;
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}
+
+module.exports = { migrateSchool };
