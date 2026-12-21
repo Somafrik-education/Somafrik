@@ -7,7 +7,7 @@
  * Les fichiers backend/db/migrations/20261208_tenant_integrity_* sont exécutés par `psql`,
  * exactement comme l'opérateur (ON_ERROR_STOP, --single-transaction selon l'en-tête de chaque
  * fichier). Ils ne sont JAMAIS appliqués au démarrage : ce test vérifie au contraire qu'un
- * démarrage réel (repository.init) n'en pose aucun et reste compatible après migration.
+ * schéma legacy explicite n'en possède aucun ; le démarrage réel reste compatible après migration complète.
  *
  * Couvre : application, idempotence, readiness, rejet cross-tenant (23503 + nom de FK attendu),
  * MATCH SIMPLE (enrollments.class_id NULL), écart préexistant (STOP, aucune correction),
@@ -24,6 +24,7 @@ const path = require("node:path");
 const { spawn, execFileSync } = require("node:child_process");
 const { Pool } = require("pg");
 const { createPostgresRepository } = require("./repositoryFactory");
+const { FKS, PARENTS, readTenantIntegrity } = require("./tenantIntegrityFinal");
 
 const DATABASE_URL = String(process.env.DATABASE_URL ?? "").trim();
 const skip = DATABASE_URL ? false : "DATABASE_URL absent (exécuter via npm run test:backend-baseline:pg)";
@@ -100,6 +101,32 @@ async function boot(name) {
 }
 
 /** Empreinte d'identité (même formule que pg_temp.t01_fingerprint et le gate LOT 0). */
+
+// Fixture historique explicite : retrait des seuls objets du bootstrap neuf,
+// sur la base jetable créée et suivie par CE fichier, jamais dans le runtime.
+async function makeLegacyFixture(name) {
+  assert.ok(created.databases.includes(name), "base non créée par ce banc");
+  const p = pool(name);
+  const client = await p.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query(`SELECT current_database() = $1 AND EXISTS (
+      SELECT 1 FROM pg_catalog.pg_database WHERE datname = 'somafrik_disposable_test_cluster'
+        AND pg_catalog.shobj_description(oid,'pg_database') = 'somafrik:disposable-test-cluster'
+    ) AS ok`, [name]);
+    assert.equal(rows[0].ok, true);
+    assert.equal((await readTenantIntegrity(client)).ready, true);
+    for (const [child,,,fk] of FKS) await client.query(`ALTER TABLE public.${child} DROP CONSTRAINT ${fk}`);
+    for (const [,index,reserved] of PARENTS) if (reserved) await client.query(`DROP INDEX public.${index}`);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function fingerprint(name) {
   const hasSchools = (await one(name, "SELECT to_regclass('public.schools') IS NOT NULL AS ok")).ok;
   const sql = hasSchools
@@ -226,6 +253,7 @@ async function seedSchool(name, short) {
 async function seededDatabase(suffix) {
   const name = await createDatabase(suffix);
   await boot(name);
+  await makeLegacyFixture(name);
   const a = await seedSchool(name, "LA");
   const b = await seedSchool(name, "LB");
   await insertTa(name, a, {});
@@ -304,7 +332,7 @@ after(async () => {
   }
 });
 
-test("01. démarrage réel : aucun objet SECURITY-TENANT-01 posé, readiness non prête, préflight GO, cross-tenant encore accepté", { skip }, async () => {
+test("01. fixture legacy : aucun objet SECURITY-TENANT-01 posé, readiness non prête, préflight GO, cross-tenant encore accepté", { skip }, async () => {
   const names = main.bootCatalog.map((r) => r.name);
   for (const reserved of [...PARENT_KEYS, ...TA_FKS, ...EN_FKS]) assert.ok(!names.includes(reserved), reserved);
   assert.ok(names.includes("uq_subjects_school_id_id"));
@@ -390,7 +418,14 @@ test("05. idempotence complète, puis démarrage réel compatible avec le schém
   const before1 = await catalog(main.name);
   await applyAll(main.name);
   assert.deepEqual(await catalog(main.name), before1);
-  await boot(main.name);
+  // LOT 1 seul ne suffit plus à la readiness finale : constater le refus sans DDL.
+  await assert.rejects(boot(main.name), error => error.code === "TENANT_INTEGRITY_NOT_READY");
+  assert.deepEqual(await catalog(main.name), before1);
+  // Témoin H4 complémentaire (ne change pas la provenance LOT 1).
+  await pool(main.name).query("ALTER TABLE public.classes ADD CONSTRAINT classes_academic_year_tenant_fk FOREIGN KEY (school_id, academic_year_id) REFERENCES public.academic_years(school_id, id)");
+  await pool(main.name).query("COMMENT ON CONSTRAINT classes_academic_year_tenant_fk ON public.classes IS 'somafrik:security-tenant-01:schema'");
+  try { await boot(main.name); }
+  finally { await pool(main.name).query("ALTER TABLE public.classes DROP CONSTRAINT classes_academic_year_tenant_fk"); }
   assert.deepEqual(await catalog(main.name), before1, "le démarrage ne modifie ni ne duplique les objets migrés");
   assert.deepEqual((await readiness(main.name)).ready, { enrollments: true, teacher_assignments: true });
 });

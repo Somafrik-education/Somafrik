@@ -118,6 +118,16 @@ const EXPECTED_NAMES = new Set([
   ...FKS.map(([, , , name]) => "foreign_key:" + name),
 ]);
 
+class TenantIntegrityNotReadyError extends Error {
+  constructor(status) {
+    super("Intégrité tenant PostgreSQL non conforme ; intervention opérateur et redémarrage requis.");
+    this.name = "TenantIntegrityNotReadyError";
+    this.code = "TENANT_INTEGRITY_NOT_READY";
+    this.statusCode = 503;
+    this.integrity = status;
+  }
+}
+
 function summarizeReadiness(rows) {
   // Fail closed on missing, duplicated or unexpected catalog rows.
   const seen = new Set();
@@ -191,13 +201,13 @@ async function initializeVirginTenantSchema(pool) {
     const virgin = rows[0]?.virgin === true;
     if (virgin) {
       const environment = await client.query("SELECT (" + REPLICATION_SQL + ") AS ok");
-      if (environment.rows[0]?.ok !== true) throw new Error("TENANT_INTEGRITY_NOT_READY: session_replication_role");
+      if (environment.rows[0]?.ok !== true) throw new TenantIntegrityNotReadyError({ ready:false, code:"TENANT_INTEGRITY_NOT_READY", issues:[{kind:"environment",name:"session_replication_role",state:"not_origin"}] });
       await client.query("SET LOCAL search_path TO public, pg_catalog, pg_temp");
       await client.query(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
       await client.query(schemaDdl());
     }
     const status = await readTenantIntegrity(client);
-    if (virgin && !status.ready) throw new Error("TENANT_INTEGRITY_NOT_READY: virgin schema failed catalog verification");
+    if (virgin && !status.ready) throw new TenantIntegrityNotReadyError(status);
     await client.query("COMMIT");
     return { installed: virgin, ...status };
   } catch (error) {
@@ -208,4 +218,4 @@ async function initializeVirginTenantSchema(pool) {
   }
 }
 
-module.exports = { PARENTS, FKS, READINESS_SQL, VIRGIN_SQL, summarizeReadiness, readTenantIntegrity, initializeVirginTenantSchema };
+module.exports = { TenantIntegrityNotReadyError, PARENTS, FKS, READINESS_SQL, VIRGIN_SQL, summarizeReadiness, readTenantIntegrity, initializeVirginTenantSchema };

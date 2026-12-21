@@ -4,9 +4,13 @@ const assert = require("node:assert/strict");
 const { randomBytes } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+const net = require("node:net");
+const { spawn } = require("node:child_process");
+const { setTimeout: delay } = require("node:timers/promises");
 const { Pool } = require("pg");
 const { assertDisposableLocalDatabaseUrl, assertConnectedToDisposableDatabase } = require("../lib/disposableTestDatabaseGuard");
 const { initializeVirginTenantSchema, readTenantIntegrity, FKS } = require("./tenantIntegrityFinal");
+const { createPostgresRepository, initializeRepository } = require("./repositoryFactory");
 
 const url = String(process.env.DATABASE_URL || "").trim();
 const skip = url ? false : "DATABASE_URL absent";
@@ -86,8 +90,41 @@ test("FINAL-INTEGRITY PG: boot vierge concurrent, 8 FK validées, rejet SQL stri
   for (const [sql,params,name] of cases) {
     await assert.rejects(pool.query(sql,params),err=>err.code==="23503" && err.constraint===name,name);
   }
-  await pool.query(ta,[a.id,a.teacher,a.cls,a.subject,a.year]);
-  await pool.query(en,[a.id,a.student,null,a.year]);
+  const assignment = (await pool.query(ta + " RETURNING id",[a.id,a.teacher,a.cls,a.subject,a.year])).rows[0].id;
+  const enrollment = (await pool.query(en + " RETURNING id",[a.id,a.student,null,a.year])).rows[0].id;
+  // Les mêmes huit FK doivent refuser UPDATE et UPSERT, sans changer les témoins.
+  for (const [child,col,parent,name] of FKS) {
+    const row = child === "teacher_assignments" ? assignment : child === "enrollments" ? enrollment : a.cls;
+    const foreign = { classes:b.cls, subjects:b.subject, teachers:b.teacher, students:b.student, academic_years:b.year }[parent];
+    await assert.rejects(pool.query(`UPDATE public.${child} SET ${col}=$2 WHERE id=$1`,[row,foreign]), err=>err.code==="23503" && err.constraint===name, name+" UPDATE");
+    const sql = child === "teacher_assignments" ? ta : child === "enrollments" ? en : cls.replace("'BAD','BAD'","'UPSERT','UPSERT'");
+    const params = child === "teacher_assignments" ? [a.id,a.teacher,a.cls,a.subject,a.year] : child === "enrollments" ? [a.id,a.student,null,a.year] : [a.id,a.year];
+    // ID explicit dans INSERT, conflit sur PK, la branche DO UPDATE change une seule FK.
+    const insert = sql.replace("(school_id,", "(id,school_id,").replace("VALUES (", "VALUES ($"+(params.length+1)+",");
+    const valueIndex = params.length+2;
+    // L'INSERT enrollments touche aussi l'unicité (student_id,academic_year_id), même ligne.
+    await assert.rejects(pool.query(insert + ` ON CONFLICT (id) DO UPDATE SET ${col}=$${valueIndex}`, [...params,row,foreign]), err=>err.code==="23503" && err.constraint===name, name+" UPSERT");
+  }
+  // Rebinding parent : isoler le témoin de chaque FK pour vérifier son nom exact.
+  const newYear = async tag => (await pool.query("INSERT INTO public.academic_years(school_id,name) VALUES ($1,$2) RETURNING id",[a.id,tag])).rows[0].id;
+  const newClass = async (tag,year) => (await pool.query("INSERT INTO public.classes(school_id,academic_year_id,class_code,name) VALUES ($1,$2,$3,'Parent probe') RETURNING id",[a.id,year,tag])).rows[0].id;
+  const taYear = await newYear("TA-PARENT");
+  await pool.query("UPDATE public.teacher_assignments SET academic_year_id=$2 WHERE id=$1",[assignment,taYear]);
+  const enYear = await newYear("EN-PARENT");
+  const enClass = await newClass("PARENT-EN",a.year);
+  await pool.query("UPDATE public.enrollments SET class_id=$2,academic_year_id=$3 WHERE id=$1",[enrollment,enClass,enYear]);
+  const h4Year = await newYear("H4-PARENT");
+  await newClass("PARENT-H4",h4Year);
+  const parentCases = [
+    ["classes",a.cls,b.year,FKS[0][3]],["subjects",a.subject,null,FKS[1][3]],
+    ["teachers",a.teacher,null,FKS[2][3]],["academic_years",taYear,null,FKS[3][3]],
+    ["classes",enClass,b.year,FKS[4][3]],["students",a.student,null,FKS[5][3]],
+    ["academic_years",enYear,null,FKS[6][3]],["academic_years",h4Year,null,FKS[7][3]],
+  ];
+  for (const [table,id,year,name] of parentCases) {
+    const sql = `UPDATE public.${table} SET school_id=$2` + (year ? ",academic_year_id=$3" : "") + " WHERE id=$1";
+    await assert.rejects(pool.query(sql,year ? [id,b.id,year] : [id,b.id]),err=>err.code==="23503" && err.constraint===name,name+" parent UPDATE");
+  }
   const reboot=await initializeVirginTenantSchema(pool);
   assert.equal(reboot.installed,false);
   assert.equal(reboot.ready,true);
@@ -131,4 +168,81 @@ test("FINAL-INTEGRITY PG: base ancienne vide de données et objet homonyme jamai
   assert.equal(result.installed,false);
   assert.equal(result.ready,false);
   assert.equal((await other.query("SELECT to_regclass('public.schools') AS tbl")).rows[0].tbl,null);
+});
+
+test("FINAL-INTEGRITY PG: repository réel neuf et factory legacy bloquée sans migration", {skip}, async () => {
+  const oldSkip = process.env.SOMAFRIK_SKIP_DEMO_SEED;
+  process.env.SOMAFRIK_SKIP_DEMO_SEED = "true";
+  const fresh = await database("runtime");
+  const legacy = await database("blocked");
+  const freshName = (await fresh.query("SELECT current_database() AS db")).rows[0].db;
+  const legacyName = (await legacy.query("SELECT current_database() AS db")).rows[0].db;
+  const repo = createPostgresRepository(namedUrl(freshName));
+  const blocked = createPostgresRepository(namedUrl(legacyName));
+  try {
+    await Promise.all([repo.init(),repo.init()]);
+    assert.equal((await repo.getTenantIntegrityReadiness()).ready,true);
+    assert.equal((await readTenantIntegrity(fresh)).ready,true);
+    await legacy.query(fs.readFileSync(path.join(__dirname,"schema.sql"),"utf8"));
+    const fingerprint = async () => (await legacy.query(`
+      SELECT c.oid::text, c.relname, c.relkind
+        FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+       WHERE n.nspname='public' ORDER BY c.oid
+    `)).rows;
+    const before = await fingerprint();
+    const result = await initializeRepository({repository:blocked,required:true});
+    assert.equal(result.repository,blocked);
+    assert.equal(result.usedFallback,false);
+    assert.equal((await blocked.getTenantIntegrityReadiness()).ready,false);
+    await assert.rejects(blocked.init(), e=>e.code==="TENANT_INTEGRITY_NOT_READY");
+    await assert.rejects(blocked.query("SELECT 1"), e=>e.code==="TENANT_INTEGRITY_NOT_READY");
+    assert.deepEqual(await fingerprint(),before);
+    assert.equal((await readTenantIntegrity(legacy)).ready,false);
+  } finally {
+    await repo.close();
+    await blocked.close();
+    if (oldSkip === undefined) delete process.env.SOMAFRIK_SKIP_DEMO_SEED;
+    else process.env.SOMAFRIK_SKIP_DEMO_SEED = oldSkip;
+  }
+});
+
+test("FINAL-INTEGRITY PG: démarrage HTTP technique, health et routes métier 503 sur legacy", {skip}, async () => {
+  const legacy = await database("http");
+  await legacy.query(fs.readFileSync(path.join(__dirname,"schema.sql"),"utf8"));
+  const name = (await legacy.query("SELECT current_database() AS db")).rows[0].db;
+  const probe = net.createServer();
+  await new Promise((resolve,reject)=>{probe.once("error",reject);probe.listen(0,"127.0.0.1",resolve);});
+  const port = probe.address().port;
+  await new Promise(resolve=>probe.close(resolve));
+  const child = spawn(process.execPath,[path.join(__dirname,"../server.js")],{
+    cwd:path.join(__dirname,".."),
+    env:{...process.env,NODE_ENV:"test",DATABASE_URL:namedUrl(name),PORT:String(port),
+      SOMAFRIK_DB_REQUIRED:"true",SOMAFRIK_SKIP_DEMO_SEED:"true",SOMAFRIK_API_ONLY:"true"},
+    stdio:"ignore",
+  });
+  const exited = new Promise(resolve => { child.once("exit",resolve); child.once("error",resolve); });
+  try {
+    let health;
+    for (let i=0;i<100;i++) {
+      assert.equal(child.exitCode,null,"serveur technique arrêté avant readiness");
+      try { health=await fetch(`http://127.0.0.1:${port}/api/health`,{signal:AbortSignal.timeout(1000)}); break; }
+      catch { await delay(100); }
+    }
+    assert.ok(health,"serveur technique non accessible");
+    assert.equal(health.status,503);
+    const payload=await health.json();
+    assert.equal(payload.code,"TENANT_INTEGRITY_NOT_READY");
+    assert.equal(payload.database,"postgresql");
+    for (const [method,route] of [["GET","/api/classes"],["GET","/api/schools/UNKNOWN"],["POST","/api/login"],["POST","/api/classes"]]) {
+      const response=await fetch(`http://127.0.0.1:${port}${route}`,{method});
+      assert.equal(response.status,503,route);
+      assert.equal((await response.json()).code,"TENANT_INTEGRITY_NOT_READY",route);
+    }
+    assert.equal((await readTenantIntegrity(legacy)).ready,false);
+  } finally {
+    child.kill("SIGTERM");
+    const timer=setTimeout(()=>child.kill("SIGKILL"),2000);
+    await exited;
+    clearTimeout(timer);
+  }
 });

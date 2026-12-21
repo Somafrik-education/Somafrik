@@ -134,6 +134,7 @@ async function runOnce(repository, logger = console) {
   if (!repository || typeof repository.getMobilePushStore !== "function") return [];
   running = true;
   try {
+    if (typeof repository?.getTenantIntegrityReadiness === "function" && !(await repository.getTenantIntegrityReadiness()).ready) return [];
     const store = repository.getMobilePushStore();
     const pushClient = createExpoPushService({ store });
     return await processDuePushReceipts({ store, pushClient, logger });

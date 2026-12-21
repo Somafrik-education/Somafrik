@@ -191,6 +191,16 @@ app.use((error, req, res, next) => {
   }
   return next(error);
 });
+// FINAL-INTEGRITY : toutes les routes API sauf la readiness sont fermées avant auth et accès métier.
+app.use("/api", asyncHandler(async (req, res, next) => {
+  if (req.path === "/health" && (req.method === "GET" || req.method === "HEAD")) return next();
+  if (typeof repository.getTenantIntegrityReadiness === "function") {
+    const status = await repository.getTenantIntegrityReadiness();
+    if (!status.ready) return res.status(503).json({ code: status.code, message: "Intégrité tenant PostgreSQL non conforme." });
+  }
+  next();
+}));
+
 // S2.1 — JWT uniquement via Authorization: Bearer (jamais ?token= / ?access_token=).
 app.use("/api", rejectJwtInQueryString);
 app.use(
@@ -333,6 +343,13 @@ app.get("/", asyncHandler(async (req, res) => {
 }));
 
 app.get("/api/health", asyncHandler(async (_req, res) => {
+  if (typeof repository.getTenantIntegrityReadiness === "function") {
+    const integrity = await repository.getTenantIntegrityReadiness();
+    if (!integrity.ready) return res.status(503).json(withDeployGitSha({
+      status: "not_ready", database: "postgresql", code: integrity.code,
+      tenantIntegrity: { ready: false, issues: integrity.issues },
+    }));
+  }
   await repository.init();
   const { probeCommunicationStorageWritable } = require("./lib/communicationsAttachments");
   const { probeReportCardSourceStorageWritable } = require("./lib/reportCard/reportCardSourceStorage");
@@ -8321,8 +8338,10 @@ async function initRepository() {
   auditService = new AuditService(repository);
   idempotencyService = new IdempotencyService(repository);
   app.locals.idempotencyService = idempotencyService;
-  startCommunicationsNotificationsWorker(repository);
-  startExpoPushReceiptsWorker(repository);
+  if (typeof repository.getTenantIntegrityReadiness !== "function" || (await repository.getTenantIntegrityReadiness()).ready) {
+    startCommunicationsNotificationsWorker(repository);
+    startExpoPushReceiptsWorker(repository);
+  }
 }
 
 function warnIfUnsafeConfiguration() {
