@@ -1,0 +1,1648 @@
+{
+  "ok": true,
+  "generatedAt": "2026-12-21T17:24:20.311Z",
+  "entries": [
+    {
+      "id": "SETUP-1",
+      "label": "Superadmin connexion Web",
+      "request": "POST /api/backoffice/login",
+      "status": 200
+    },
+    {
+      "id": "SETUP-2",
+      "label": "Admin School A connexion Web",
+      "request": "POST /api/backoffice/login",
+      "status": 200
+    },
+    {
+      "id": "SETUP-3",
+      "label": "Admin School B connexion Web",
+      "request": "POST /api/backoffice/login",
+      "status": 200
+    },
+    {
+      "id": "B-NAT-WEB-PROVISEUR",
+      "label": "Natif PROVISEUR connexion Web",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Proviseur",
+        "roleKeys": [
+          "PROVISEUR"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 75
+      }
+    },
+    {
+      "id": "B-NAT-IDENTIFY-PROVISEUR",
+      "label": "Natif PROVISEUR identify Mobile",
+      "request": "POST /api/identify",
+      "status": 200,
+      "mobileRole": "principal"
+    },
+    {
+      "id": "B-NAT-MOB-PROVISEUR",
+      "label": "Natif PROVISEUR connexion Mobile role=principal",
+      "request": "POST /api/login",
+      "status": 200,
+      "jwt": {
+        "role": "Proviseur",
+        "roleKeys": [
+          "PROVISEUR"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 75
+      }
+    },
+    {
+      "id": "B-NAT-EFF-PROVISEUR",
+      "label": "Natif PROVISEUR permissions effectives",
+      "request": "GET /api/auth/effective-permissions",
+      "status": 200,
+      "roleKeys": [
+        "PROVISEUR"
+      ],
+      "permissionsCount": 75
+    },
+    {
+      "id": "B-NAT-REFRESH-PROVISEUR",
+      "label": "Natif PROVISEUR refresh",
+      "request": "POST /api/auth/refresh",
+      "status": 200,
+      "jwt": {
+        "role": "Proviseur",
+        "roleKeys": [
+          "PROVISEUR"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 75
+      }
+    },
+    {
+      "id": "B-NAT-WEB-PRINCIPAL",
+      "label": "Natif PRINCIPAL connexion Web",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Directeur",
+        "roleKeys": [
+          "PRINCIPAL"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 80
+      }
+    },
+    {
+      "id": "B-NAT-IDENTIFY-PRINCIPAL",
+      "label": "Natif PRINCIPAL identify Mobile",
+      "request": "POST /api/identify",
+      "status": 200,
+      "mobileRole": "principal"
+    },
+    {
+      "id": "B-NAT-MOB-PRINCIPAL",
+      "label": "Natif PRINCIPAL connexion Mobile role=principal",
+      "request": "POST /api/login",
+      "status": 200,
+      "jwt": {
+        "role": "Directeur",
+        "roleKeys": [
+          "PRINCIPAL"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 80
+      }
+    },
+    {
+      "id": "B-NAT-EFF-PRINCIPAL",
+      "label": "Natif PRINCIPAL permissions effectives",
+      "request": "GET /api/auth/effective-permissions",
+      "status": 200,
+      "roleKeys": [
+        "PRINCIPAL"
+      ],
+      "permissionsCount": 80
+    },
+    {
+      "id": "B-NAT-REFRESH-PRINCIPAL",
+      "label": "Natif PRINCIPAL refresh",
+      "request": "POST /api/auth/refresh",
+      "status": 200,
+      "jwt": {
+        "role": "Directeur",
+        "roleKeys": [
+          "PRINCIPAL"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 80
+      }
+    },
+    {
+      "id": "B-NAT-WEB-PREFET_ETUDES",
+      "label": "Natif PREFET_ETUDES connexion Web",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Préfet des études",
+        "roleKeys": [
+          "PREFET_ETUDES"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 76
+      }
+    },
+    {
+      "id": "B-NAT-IDENTIFY-PREFET_ETUDES",
+      "label": "Natif PREFET_ETUDES identify Mobile",
+      "request": "POST /api/identify",
+      "status": 200,
+      "mobileRole": "prefet"
+    },
+    {
+      "id": "B-NAT-MOB-PREFET_ETUDES",
+      "label": "Natif PREFET_ETUDES connexion Mobile role=prefet",
+      "request": "POST /api/login",
+      "status": 200,
+      "jwt": {
+        "role": "Préfet des études",
+        "roleKeys": [
+          "PREFET_ETUDES"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 76
+      }
+    },
+    {
+      "id": "B-NAT-EFF-PREFET_ETUDES",
+      "label": "Natif PREFET_ETUDES permissions effectives",
+      "request": "GET /api/auth/effective-permissions",
+      "status": 200,
+      "roleKeys": [
+        "PREFET_ETUDES"
+      ],
+      "permissionsCount": 76
+    },
+    {
+      "id": "B-NAT-REFRESH-PREFET_ETUDES",
+      "label": "Natif PREFET_ETUDES refresh",
+      "request": "POST /api/auth/refresh",
+      "status": 200,
+      "jwt": {
+        "role": "Préfet des études",
+        "roleKeys": [
+          "PREFET_ETUDES"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 76
+      }
+    },
+    {
+      "id": "B-NAT-WEB-SECRETARY",
+      "label": "Natif SECRETARY connexion Web",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Secrétaire",
+        "roleKeys": [
+          "SECRETARY"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 39
+      }
+    },
+    {
+      "id": "B-NAT-IDENTIFY-SECRETARY",
+      "label": "Natif SECRETARY identify Mobile",
+      "request": "POST /api/identify",
+      "status": 200,
+      "mobileRole": "secretary"
+    },
+    {
+      "id": "B-NAT-MOB-SECRETARY",
+      "label": "Natif SECRETARY connexion Mobile role=secretary",
+      "request": "POST /api/login",
+      "status": 200,
+      "jwt": {
+        "role": "Secrétaire",
+        "roleKeys": [
+          "SECRETARY"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 39
+      }
+    },
+    {
+      "id": "B-NAT-EFF-SECRETARY",
+      "label": "Natif SECRETARY permissions effectives",
+      "request": "GET /api/auth/effective-permissions",
+      "status": 200,
+      "roleKeys": [
+        "SECRETARY"
+      ],
+      "permissionsCount": 39
+    },
+    {
+      "id": "B-NAT-REFRESH-SECRETARY",
+      "label": "Natif SECRETARY refresh",
+      "request": "POST /api/auth/refresh",
+      "status": 200,
+      "jwt": {
+        "role": "Secrétaire",
+        "roleKeys": [
+          "SECRETARY"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 39
+      }
+    },
+    {
+      "id": "B-NAT-WEB-ACCOUNTANT",
+      "label": "Natif ACCOUNTANT connexion Web",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Comptable",
+        "roleKeys": [
+          "ACCOUNTANT"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 7
+      }
+    },
+    {
+      "id": "B-NAT-IDENTIFY-ACCOUNTANT",
+      "label": "Natif ACCOUNTANT identify Mobile",
+      "request": "POST /api/identify",
+      "status": 200,
+      "mobileRole": "accountant"
+    },
+    {
+      "id": "B-NAT-MOB-ACCOUNTANT",
+      "label": "Natif ACCOUNTANT connexion Mobile role=accountant",
+      "request": "POST /api/login",
+      "status": 200,
+      "jwt": {
+        "role": "accountant",
+        "roleKeys": [
+          "ACCOUNTANT"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 7
+      }
+    },
+    {
+      "id": "B-NAT-EFF-ACCOUNTANT",
+      "label": "Natif ACCOUNTANT permissions effectives",
+      "request": "GET /api/auth/effective-permissions",
+      "status": 200,
+      "roleKeys": [
+        "ACCOUNTANT"
+      ],
+      "permissionsCount": 7
+    },
+    {
+      "id": "B-NAT-REFRESH-ACCOUNTANT",
+      "label": "Natif ACCOUNTANT refresh",
+      "request": "POST /api/auth/refresh",
+      "status": 200,
+      "jwt": {
+        "role": "Comptable",
+        "roleKeys": [
+          "ACCOUNTANT"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 7
+      }
+    },
+    {
+      "id": "B-NAT-WEB-SUPERVISOR",
+      "label": "Natif SUPERVISOR connexion Web",
+      "request": "POST /api/backoffice/login",
+      "status": 403,
+      "message": "Ce compte n'a pas accès à la plateforme",
+      "jwt": null
+    },
+    {
+      "id": "B-NAT-IDENTIFY-SUPERVISOR",
+      "label": "Natif SUPERVISOR identify Mobile",
+      "request": "POST /api/identify",
+      "status": 403,
+      "message": "Ce compte utilisateur n'est pas autorisé sur l'application mobile."
+    },
+    {
+      "id": "B-NAT-MOB-SUPERVISOR",
+      "label": "Natif SUPERVISOR connexion Mobile role=supervisor",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect.",
+      "jwt": null
+    },
+    {
+      "id": "B-NAT-WEB-TEACHER",
+      "label": "Natif TEACHER connexion Web",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Enseignant",
+        "roleKeys": [
+          "TEACHER"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 28
+      }
+    },
+    {
+      "id": "B-NAT-IDENTIFY-TEACHER",
+      "label": "Natif TEACHER identify Mobile",
+      "request": "POST /api/identify",
+      "status": 200,
+      "mobileRole": "teacher"
+    },
+    {
+      "id": "B-NAT-MOB-TEACHER",
+      "label": "Natif TEACHER connexion Mobile role=teacher",
+      "request": "POST /api/login",
+      "status": 200,
+      "jwt": {
+        "role": "Enseignant",
+        "roleKeys": [
+          "TEACHER"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 28
+      }
+    },
+    {
+      "id": "B-NAT-EFF-TEACHER",
+      "label": "Natif TEACHER permissions effectives",
+      "request": "GET /api/auth/effective-permissions",
+      "status": 200,
+      "roleKeys": [
+        "TEACHER"
+      ],
+      "permissionsCount": 28
+    },
+    {
+      "id": "B-NAT-REFRESH-TEACHER",
+      "label": "Natif TEACHER refresh",
+      "request": "POST /api/auth/refresh",
+      "status": 200,
+      "jwt": {
+        "role": "Enseignant",
+        "roleKeys": [
+          "TEACHER"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 28
+      }
+    },
+    {
+      "id": "C-1",
+      "label": "Superadmin crée « Directeur adjoint »",
+      "request": "POST /api/backoffice/rbac/roles",
+      "status": 201,
+      "roleCode": "directeur_adjoint"
+    },
+    {
+      "id": "C-2",
+      "label": "Superadmin crée « Superviseur »",
+      "request": "POST /api/backoffice/rbac/roles",
+      "status": 201,
+      "roleCode": "superviseur"
+    },
+    {
+      "id": "C-3",
+      "label": "Superadmin configure la matrice DIRECTEUR_ADJOINT (global)",
+      "request": "PATCH /api/backoffice/rbac/permissions",
+      "status": 200
+    },
+    {
+      "id": "C-4",
+      "label": "Admin School A : rôles attribuables",
+      "request": "GET /api/backoffice/users/assignable-roles",
+      "status": 200,
+      "roles": [
+        "DIRECTEUR_ADJOINT=Directeur adjoint",
+        "PROVISEUR=Proviseur",
+        "SUPERVISEUR=Superviseur",
+        "PREFET_ETUDES=Préfet des études",
+        "PRINCIPAL=Directeur",
+        "SECRETARY=Secrétaire",
+        "TEACHER=Enseignant",
+        "ACCOUNTANT=Comptable",
+        "SUPERVISOR=Surveillant"
+      ]
+    },
+    {
+      "id": "C-DIRADJ-CREATE",
+      "label": "Création utilisateur DIRADJ",
+      "request": "POST /api/backoffice/users",
+      "status": 201
+    },
+    {
+      "id": "C-DIRADJ-GRANT",
+      "label": "Attribution « Directeur adjoint » à DIRADJ",
+      "request": "POST /api/backoffice/users/:id/roles/grant",
+      "status": 200,
+      "role": "DIRECTEUR_ADJOINT",
+      "roleKeys": [
+        "DIRECTEUR_ADJOINT"
+      ]
+    },
+    {
+      "id": "C-DIRADJ-DB",
+      "label": "État SQL DIRADJ",
+      "sql": [
+        {
+          "users_role": "DIRECTEUR_ADJOINT",
+          "role_key": "DIRECTEUR_ADJOINT",
+          "same_school": true
+        }
+      ]
+    },
+    {
+      "id": "C-DIRADJ-WEB",
+      "label": "Connexion Web DIRADJ",
+      "request": "POST /api/backoffice/login",
+      "status": 403,
+      "message": "Ce compte n'a pas accès à la plateforme",
+      "jwt": null
+    },
+    {
+      "id": "C-DIRADJ-IDENTIFY",
+      "label": "Identify Mobile DIRADJ",
+      "request": "POST /api/identify",
+      "status": 403,
+      "message": "Ce compte utilisateur n'est pas autorisé sur l'application mobile."
+    },
+    {
+      "id": "C-DIRADJ-MOB-principal",
+      "label": "Connexion Mobile DIRADJ role=principal",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "C-DIRADJ-MOB-supervisor",
+      "label": "Connexion Mobile DIRADJ role=supervisor",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "C-DIRADJ-MOB-adjoint",
+      "label": "Connexion Mobile DIRADJ role=adjoint",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "C-DIRADJ-MOB-school_admin",
+      "label": "Connexion Mobile DIRADJ role=school_admin",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "C-DIRADJ-ENGINE",
+      "label": "Moteur resolveEffectivePermissions DIRADJ (in-process, même PG)",
+      "roleKeys": [
+        "DIRECTEUR_ADJOINT"
+      ],
+      "permissions": [
+        "Classes:READ",
+        "Élèves:READ",
+        "Enseignants:READ"
+      ],
+      "source": "role_module_permissions"
+    },
+    {
+      "id": "C-SUPERVISEUR-CREATE",
+      "label": "Création utilisateur SUPERVISEUR",
+      "request": "POST /api/backoffice/users",
+      "status": 201
+    },
+    {
+      "id": "C-SUPERVISEUR-GRANT",
+      "label": "Attribution « Superviseur » à SUPERVISEUR",
+      "request": "POST /api/backoffice/users/:id/roles/grant",
+      "status": 200,
+      "role": "SUPERVISEUR",
+      "roleKeys": [
+        "SUPERVISEUR"
+      ]
+    },
+    {
+      "id": "C-SUPERVISEUR-DB",
+      "label": "État SQL SUPERVISEUR",
+      "sql": [
+        {
+          "users_role": "SUPERVISEUR",
+          "role_key": "SUPERVISEUR",
+          "same_school": true
+        }
+      ]
+    },
+    {
+      "id": "C-SUPERVISEUR-WEB",
+      "label": "Connexion Web SUPERVISEUR",
+      "request": "POST /api/backoffice/login",
+      "status": 403,
+      "message": "Ce compte n'a pas accès à la plateforme",
+      "jwt": null
+    },
+    {
+      "id": "C-SUPERVISEUR-IDENTIFY",
+      "label": "Identify Mobile SUPERVISEUR",
+      "request": "POST /api/identify",
+      "status": 403,
+      "message": "Ce compte utilisateur n'est pas autorisé sur l'application mobile."
+    },
+    {
+      "id": "C-SUPERVISEUR-MOB-principal",
+      "label": "Connexion Mobile SUPERVISEUR role=principal",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "C-SUPERVISEUR-MOB-supervisor",
+      "label": "Connexion Mobile SUPERVISEUR role=supervisor",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "C-SUPERVISEUR-MOB-adjoint",
+      "label": "Connexion Mobile SUPERVISEUR role=adjoint",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "C-SUPERVISEUR-MOB-school_admin",
+      "label": "Connexion Mobile SUPERVISEUR role=school_admin",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "C-SUPERVISEUR-ENGINE",
+      "label": "Moteur resolveEffectivePermissions SUPERVISEUR (in-process, même PG)",
+      "roleKeys": [
+        "SUPERVISEUR"
+      ],
+      "permissions": [],
+      "source": "role_module_permissions"
+    },
+    {
+      "id": "C-SURVEILLANT-CREATE",
+      "label": "Création utilisateur SURVEILLANT",
+      "request": "POST /api/backoffice/users",
+      "status": 201
+    },
+    {
+      "id": "C-SURVEILLANT-GRANT",
+      "label": "Attribution « Surveillant » à SURVEILLANT",
+      "request": "POST /api/backoffice/users/:id/roles/grant",
+      "status": 200,
+      "role": "Surveillant",
+      "roleKeys": [
+        "SUPERVISOR"
+      ]
+    },
+    {
+      "id": "C-SURVEILLANT-DB",
+      "label": "État SQL SURVEILLANT",
+      "sql": [
+        {
+          "users_role": "SUPERVISOR",
+          "role_key": "SUPERVISOR",
+          "same_school": true
+        }
+      ]
+    },
+    {
+      "id": "C-SURVEILLANT-WEB",
+      "label": "Connexion Web SURVEILLANT",
+      "request": "POST /api/backoffice/login",
+      "status": 403,
+      "message": "Ce compte n'a pas accès à la plateforme",
+      "jwt": null
+    },
+    {
+      "id": "C-SURVEILLANT-IDENTIFY",
+      "label": "Identify Mobile SURVEILLANT",
+      "request": "POST /api/identify",
+      "status": 403,
+      "message": "Ce compte utilisateur n'est pas autorisé sur l'application mobile."
+    },
+    {
+      "id": "C-SURVEILLANT-MOB-principal",
+      "label": "Connexion Mobile SURVEILLANT role=principal",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "C-SURVEILLANT-MOB-supervisor",
+      "label": "Connexion Mobile SURVEILLANT role=supervisor",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "C-SURVEILLANT-MOB-adjoint",
+      "label": "Connexion Mobile SURVEILLANT role=adjoint",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "C-SURVEILLANT-MOB-school_admin",
+      "label": "Connexion Mobile SURVEILLANT role=school_admin",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "C-SURVEILLANT-ENGINE",
+      "label": "Moteur resolveEffectivePermissions SURVEILLANT (in-process, même PG)",
+      "roleKeys": [
+        "SUPERVISOR"
+      ],
+      "permissions": [
+        "Classes:READ",
+        "Élèves:READ",
+        "Présences:CREATE",
+        "Présences:READ",
+        "Présences:UPDATE",
+        "Présences:DELETE"
+      ],
+      "source": "role_module_permissions"
+    },
+    {
+      "id": "C-PREFET-CREATE",
+      "label": "Création utilisateur PREFET",
+      "request": "POST /api/backoffice/users",
+      "status": 201
+    },
+    {
+      "id": "C-PREFET-GRANT",
+      "label": "Attribution « Préfet des études » à PREFET",
+      "request": "POST /api/backoffice/users/:id/roles/grant",
+      "status": 200,
+      "role": "Préfet des études",
+      "roleKeys": [
+        "PREFET_ETUDES"
+      ]
+    },
+    {
+      "id": "C-PREFET-DB",
+      "label": "État SQL PREFET",
+      "sql": [
+        {
+          "users_role": "PREFET_ETUDES",
+          "role_key": "PREFET_ETUDES",
+          "same_school": true
+        }
+      ]
+    },
+    {
+      "id": "C-PREFET-WEB",
+      "label": "Connexion Web PREFET",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Préfet des études",
+        "roleKeys": [
+          "PREFET_ETUDES"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 76
+      }
+    },
+    {
+      "id": "C-PREFET-IDENTIFY",
+      "label": "Identify Mobile PREFET",
+      "request": "POST /api/identify",
+      "status": 200,
+      "mobileRole": "prefet"
+    },
+    {
+      "id": "C-PREFET-MOB-principal",
+      "label": "Connexion Mobile PREFET role=principal",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "C-PREFET-MOB-supervisor",
+      "label": "Connexion Mobile PREFET role=supervisor",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "C-PREFET-MOB-adjoint",
+      "label": "Connexion Mobile PREFET role=adjoint",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "C-PREFET-MOB-school_admin",
+      "label": "Connexion Mobile PREFET role=school_admin",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "C-PREFET-ENGINE",
+      "label": "Moteur resolveEffectivePermissions PREFET (in-process, même PG)",
+      "roleKeys": [
+        "PREFET_ETUDES"
+      ],
+      "permissions": [
+        "Contacts:READ",
+        "Relations:READ",
+        "Utilisateurs:READ",
+        "Classes:CREATE",
+        "Classes:READ",
+        "Classes:UPDATE",
+        "Classes:DELETE",
+        "Élèves:CREATE",
+        "Élèves:READ",
+        "Élèves:UPDATE",
+        "Élèves:DELETE",
+        "Enseignants:READ",
+        "Enseignants:UPDATE",
+        "Enseignants:DELETE",
+        "Affectations:CREATE",
+        "Affectations:READ",
+        "Affectations:UPDATE",
+        "Affectations:DELETE",
+        "Présences:CREATE",
+        "Présences:READ",
+        "Présences:UPDATE",
+        "Présences:DELETE",
+        "Présences — Effectuer l'appel (NFC/QR):CREATE",
+        "Présences — Effectuer l'appel (NFC/QR):READ",
+        "Notes:CREATE",
+        "Notes:READ",
+        "Notes:UPDATE",
+        "Notes:DELETE",
+        "Bulletins:CREATE",
+        "Bulletins:READ",
+        "Bulletins:UPDATE",
+        "Bulletins:DELETE",
+        "Paiements:READ",
+        "Frais & tarifs:READ",
+        "Notifications:CREATE",
+        "Notifications:READ",
+        "Notifications:UPDATE",
+        "Notifications:DELETE",
+        "Announcements:CREATE",
+        "Announcements:READ",
+        "Announcements:UPDATE",
+        "Announcements:DELETE",
+        "Messages:CREATE",
+        "Messages:READ",
+        "Messages:UPDATE",
+        "Messages:DELETE",
+        "Documents:CREATE",
+        "Documents:READ",
+        "Documents:UPDATE",
+        "Documents:DELETE",
+        "Rapports:CREATE",
+        "Rapports:READ",
+        "Rapports:UPDATE",
+        "Rapports:DELETE",
+        "Paramètres Établissement:READ",
+        "Années Académiques:READ",
+        "Matières:CREATE",
+        "Matières:READ",
+        "Matières:UPDATE",
+        "Matières:DELETE",
+        "Examens:CREATE",
+        "Examens:READ",
+        "Examens:UPDATE",
+        "Examens:DELETE",
+        "Planning de cours:CREATE",
+        "Planning de cours:READ",
+        "Planning de cours:UPDATE",
+        "Planning de cours:DELETE",
+        "Salles:CREATE",
+        "Salles:READ",
+        "Salles:UPDATE",
+        "Salles:DELETE",
+        "Remplacements:CREATE",
+        "Remplacements:READ",
+        "Remplacements:UPDATE",
+        "Remplacements:DELETE"
+      ],
+      "source": "role_module_permissions"
+    },
+    {
+      "id": "C-PWD-rp-prefet@exemple.invalid",
+      "label": "Changement mot de passe rp-prefet@exemple.invalid",
+      "request": "POST /api/auth/change-password",
+      "status": 200,
+      "message": "Mot de passe mis à jour."
+    },
+    {
+      "id": "C-RELOG-rp-prefet@exemple.invalid",
+      "label": "Reconnexion Web rp-prefet@exemple.invalid",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Préfet des études",
+        "roleKeys": [
+          "PREFET_ETUDES"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 76
+      }
+    },
+    {
+      "id": "C-EFF-rp-prefet@exemple.invalid",
+      "label": "Permissions effectives rp-prefet@exemple.invalid",
+      "request": "GET /api/auth/effective-permissions",
+      "status": 200,
+      "roleKeys": [
+        "PREFET_ETUDES"
+      ],
+      "permissions": [
+        "Contacts:READ",
+        "Relations:READ",
+        "Utilisateurs:READ",
+        "Classes:CREATE",
+        "Classes:READ",
+        "Classes:UPDATE",
+        "Classes:DELETE",
+        "Élèves:CREATE",
+        "Élèves:READ",
+        "Élèves:UPDATE",
+        "Élèves:DELETE",
+        "Enseignants:READ",
+        "Enseignants:UPDATE",
+        "Enseignants:DELETE",
+        "Affectations:CREATE",
+        "Affectations:READ",
+        "Affectations:UPDATE",
+        "Affectations:DELETE",
+        "Présences:CREATE",
+        "Présences:READ",
+        "Présences:UPDATE",
+        "Présences:DELETE",
+        "Présences — Effectuer l'appel (NFC/QR):CREATE",
+        "Présences — Effectuer l'appel (NFC/QR):READ",
+        "Notes:CREATE",
+        "Notes:READ",
+        "Notes:UPDATE",
+        "Notes:DELETE",
+        "Bulletins:CREATE",
+        "Bulletins:READ",
+        "Bulletins:UPDATE",
+        "Bulletins:DELETE",
+        "Paiements:READ",
+        "Frais & tarifs:READ",
+        "Notifications:CREATE",
+        "Notifications:READ",
+        "Notifications:UPDATE",
+        "Notifications:DELETE",
+        "Announcements:CREATE",
+        "Announcements:READ",
+        "Announcements:UPDATE",
+        "Announcements:DELETE",
+        "Messages:CREATE",
+        "Messages:READ",
+        "Messages:UPDATE",
+        "Messages:DELETE",
+        "Documents:CREATE",
+        "Documents:READ",
+        "Documents:UPDATE",
+        "Documents:DELETE",
+        "Rapports:CREATE",
+        "Rapports:READ",
+        "Rapports:UPDATE",
+        "Rapports:DELETE",
+        "Paramètres Établissement:READ",
+        "Années Académiques:READ",
+        "Matières:CREATE",
+        "Matières:READ",
+        "Matières:UPDATE",
+        "Matières:DELETE",
+        "Examens:CREATE",
+        "Examens:READ",
+        "Examens:UPDATE",
+        "Examens:DELETE",
+        "Planning de cours:CREATE",
+        "Planning de cours:READ",
+        "Planning de cours:UPDATE",
+        "Planning de cours:DELETE",
+        "Salles:CREATE",
+        "Salles:READ",
+        "Salles:UPDATE",
+        "Salles:DELETE",
+        "Remplacements:CREATE",
+        "Remplacements:READ",
+        "Remplacements:UPDATE",
+        "Remplacements:DELETE"
+      ]
+    },
+    {
+      "id": "C-STUDENTS-rp-prefet@exemple.invalid",
+      "label": "Lecture élèves rp-prefet@exemple.invalid",
+      "request": "GET /api/students",
+      "status": 200
+    },
+    {
+      "id": "G-1",
+      "label": "Admin School A tente de créer un rôle",
+      "request": "POST /api/backoffice/rbac/roles",
+      "status": 403,
+      "message": "Permission insuffisante pour cette fonctionnalité.",
+      "code": "PERMISSION_DENIED"
+    },
+    {
+      "id": "G-2",
+      "label": "Admin School A tente de patcher la matrice",
+      "request": "PATCH /api/backoffice/rbac/permissions",
+      "status": 403,
+      "message": "Permission insuffisante pour cette fonctionnalité.",
+      "code": "PERMISSION_DENIED"
+    },
+    {
+      "id": "G-3",
+      "label": "Admin School A tente d'attribuer SCHOOL_ADMIN",
+      "request": "POST /api/backoffice/users/:id/roles/grant",
+      "status": 403,
+      "message": "Rôle plateforme interdit pour ce principal.",
+      "code": "PLATFORM_ROLE_FORBIDDEN"
+    },
+    {
+      "id": "G-4",
+      "label": "Admin School B tente d'attribuer un rôle à un compte de A",
+      "request": "POST /api/backoffice/users/:id/roles/grant",
+      "status": 403,
+      "message": "Accès refusé : établissement hors périmètre.",
+      "code": "TENANT_MISMATCH"
+    },
+    {
+      "id": "G-5",
+      "label": "Compte Directeur adjoint (A) avec code établissement B",
+      "request": "POST /api/backoffice/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "G-6",
+      "label": "Admin School A tente de renommer un libellé global",
+      "request": "PATCH /api/backoffice/rbac/roles/:id/display-label",
+      "status": 403,
+      "message": "Permission insuffisante pour cette fonctionnalité.",
+      "code": "PERMISSION_DENIED"
+    },
+    {
+      "id": "G-7",
+      "label": "Superadmin : accès données scolaires (élèves)",
+      "request": "GET /api/students",
+      "status": 403,
+      "message": "Accès aux données personnelles établissement interdit pour un administrateur plateforme.",
+      "code": "PLATFORM_PERSONAL_DATA_DENIED"
+    },
+    {
+      "id": "G-8",
+      "label": "Admin Pays connexion Web",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Admin Pays",
+        "roleKeys": [
+          "COUNTRY_ADMIN"
+        ],
+        "schoolCode": "*",
+        "permissionsCount": 23
+      }
+    },
+    {
+      "id": "G-9",
+      "label": "Admin Pays : accès données scolaires (élèves)",
+      "request": "GET /api/students",
+      "status": 403,
+      "message": "Accès aux données personnelles établissement interdit pour un administrateur plateforme.",
+      "code": "PLATFORM_PERSONAL_DATA_DENIED"
+    },
+    {
+      "id": "G-10",
+      "label": "Directeur (PRINCIPAL) attribue PROVISEUR à la Secrétaire",
+      "request": "POST /api/backoffice/users/:id/roles/grant",
+      "status": 200,
+      "roleKeys": [
+        "PROVISEUR",
+        "SECRETARY"
+      ]
+    },
+    {
+      "id": "G-11",
+      "label": "Directeur (PRINCIPAL) attribue SCHOOL_ADMIN à la Secrétaire",
+      "request": "POST /api/backoffice/users/:id/roles/grant",
+      "status": 403,
+      "message": "Rôle plateforme interdit pour ce principal.",
+      "code": "PLATFORM_ROLE_FORBIDDEN"
+    },
+    {
+      "id": "G-12",
+      "label": "Directeur s'auto-attribue PROVISEUR",
+      "request": "POST /api/backoffice/users/:id/roles/grant",
+      "status": 403,
+      "message": "Auto-attribution ou auto-révocation interdite.",
+      "code": "AUTO_GRANT_FORBIDDEN"
+    },
+    {
+      "id": "G-13",
+      "label": "Secrétaire attribue PROVISEUR à l'Enseignant",
+      "request": "POST /api/backoffice/users/:id/roles/grant",
+      "status": 403,
+      "message": "Permission insuffisante pour cette fonctionnalité.",
+      "code": "PERMISSION_DENIED"
+    },
+    {
+      "id": "E-1",
+      "label": "Superadmin renomme PREFET_ETUDES → « Censeur »",
+      "request": "PATCH /api/backoffice/rbac/roles/:id/display-label",
+      "status": 200,
+      "effectiveLabel": "Censeur"
+    },
+    {
+      "id": "E-2",
+      "label": "Préfet école A : libellé effectif après renommage",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "effectiveRoleLabel": "Censeur",
+      "jwtRole": "Préfet des études"
+    },
+    {
+      "id": "E-3",
+      "label": "Préfet école B : libellé effectif après renommage",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "effectiveRoleLabel": "Censeur",
+      "jwtRole": "Préfet des études"
+    },
+    {
+      "id": "C-ARCH-1",
+      "label": "Superadmin archive « Directeur adjoint »",
+      "request": "POST /api/backoffice/rbac/roles/:id/archive",
+      "status": 200
+    },
+    {
+      "id": "C-ARCH-2",
+      "label": "Droits effectifs Directeur adjoint avant/après archivage (moteur)",
+      "before": [
+        "Classes:READ",
+        "Élèves:READ",
+        "Enseignants:READ"
+      ],
+      "after": [
+        "Classes:READ",
+        "Élèves:READ",
+        "Enseignants:READ"
+      ],
+      "userRoles": [
+        {
+          "role_key": "DIRECTEUR_ADJOINT",
+          "status": "active"
+        }
+      ],
+      "moduleGrants": [
+        {
+          "module_key": "students",
+          "status": "active"
+        },
+        {
+          "module_key": "teachers",
+          "status": "active"
+        },
+        {
+          "module_key": "classes",
+          "status": "active"
+        }
+      ]
+    },
+    {
+      "id": "C-REVOKE-1",
+      "label": "Admin A retire SUPERVISOR",
+      "request": "POST /api/backoffice/users/:id/roles/revoke",
+      "status": 200,
+      "roleKeys": []
+    },
+    {
+      "id": "B-MULTI-WEB-TEACHER+SUPERVISOR",
+      "label": "Multirôle TEACHER+SUPERVISOR connexion Web",
+      "request": "POST /api/backoffice/login",
+      "status": 403,
+      "message": "Ce compte n'a pas accès à la plateforme",
+      "jwt": null
+    },
+    {
+      "id": "B-MULTI-IDENTIFY-TEACHER+SUPERVISOR",
+      "label": "Multirôle TEACHER+SUPERVISOR identify",
+      "request": "POST /api/identify",
+      "status": 200,
+      "mobileRole": "teacher"
+    },
+    {
+      "id": "B-MULTI-MOB-TEACHER+SUPERVISOR-teacher",
+      "label": "Multirôle TEACHER+SUPERVISOR Mobile role=teacher",
+      "request": "POST /api/login",
+      "status": 200,
+      "jwt": {
+        "role": "Enseignant",
+        "roleKeys": [
+          "SUPERVISOR",
+          "TEACHER"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 28
+      }
+    },
+    {
+      "id": "B-MULTI-MOB-TEACHER+SUPERVISOR-supervisor",
+      "label": "Multirôle TEACHER+SUPERVISOR Mobile role=supervisor",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect.",
+      "jwt": null
+    },
+    {
+      "id": "B-MULTI-WEB-TEACHER+PREFET_ETUDES",
+      "label": "Multirôle TEACHER+PREFET_ETUDES connexion Web",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Préfet des études",
+        "roleKeys": [
+          "PREFET_ETUDES",
+          "TEACHER"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 76
+      }
+    },
+    {
+      "id": "B-MULTI-IDENTIFY-TEACHER+PREFET_ETUDES",
+      "label": "Multirôle TEACHER+PREFET_ETUDES identify",
+      "request": "POST /api/identify",
+      "status": 200,
+      "mobileRole": "prefet"
+    },
+    {
+      "id": "B-MULTI-MOB-TEACHER+PREFET_ETUDES-teacher",
+      "label": "Multirôle TEACHER+PREFET_ETUDES Mobile role=teacher",
+      "request": "POST /api/login",
+      "status": 200,
+      "jwt": {
+        "role": "Enseignant",
+        "roleKeys": [
+          "PREFET_ETUDES",
+          "TEACHER"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 76
+      }
+    },
+    {
+      "id": "B-MULTI-MOB-TEACHER+PREFET_ETUDES-prefet",
+      "label": "Multirôle TEACHER+PREFET_ETUDES Mobile role=prefet",
+      "request": "POST /api/login",
+      "status": 200,
+      "jwt": {
+        "role": "Préfet des études",
+        "roleKeys": [
+          "PREFET_ETUDES",
+          "TEACHER"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 76
+      }
+    },
+    {
+      "id": "B-MULTI-WEB-ACCOUNTANT+SUPERVISOR",
+      "label": "Multirôle ACCOUNTANT+SUPERVISOR connexion Web",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Comptable",
+        "roleKeys": [
+          "ACCOUNTANT",
+          "SUPERVISOR"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 13
+      }
+    },
+    {
+      "id": "B-MULTI-IDENTIFY-ACCOUNTANT+SUPERVISOR",
+      "label": "Multirôle ACCOUNTANT+SUPERVISOR identify",
+      "request": "POST /api/identify",
+      "status": 200,
+      "mobileRole": "accountant"
+    },
+    {
+      "id": "B-MULTI-MOB-ACCOUNTANT+SUPERVISOR-accountant",
+      "label": "Multirôle ACCOUNTANT+SUPERVISOR Mobile role=accountant",
+      "request": "POST /api/login",
+      "status": 200,
+      "jwt": {
+        "role": "accountant",
+        "roleKeys": [
+          "ACCOUNTANT",
+          "SUPERVISOR"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 13
+      }
+    },
+    {
+      "id": "B-MULTI-MOB-ACCOUNTANT+SUPERVISOR-supervisor",
+      "label": "Multirôle ACCOUNTANT+SUPERVISOR Mobile role=supervisor",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect.",
+      "jwt": null
+    },
+    {
+      "id": "C-REVOKE-2",
+      "label": "Admin A retire PREFET_ETUDES (session active)",
+      "request": "POST /api/backoffice/users/:id/roles/revoke",
+      "status": 200,
+      "roleKeys": []
+    },
+    {
+      "id": "C-REVOKE-3",
+      "label": "Ancien jeton Préfet : lecture élèves après retrait",
+      "request": "GET /api/students",
+      "status": 403,
+      "message": "Permission insuffisante pour cette fonctionnalité.",
+      "code": "PERMISSION_DENIED"
+    },
+    {
+      "id": "C-REVOKE-4",
+      "label": "Ancien jeton Préfet : permissions effectives après retrait",
+      "request": "GET /api/auth/effective-permissions",
+      "status": 200,
+      "roleKeys": [],
+      "permissionsCount": 0
+    },
+    {
+      "id": "C-ACC-1",
+      "label": "Superadmin crée « Conseiller pédagogique »",
+      "request": "POST /api/backoffice/rbac/roles",
+      "status": 201,
+      "roleCode": "conseiller_pedagogique",
+      "catalogRoleKey": "CONSEILLER_PEDAGOGIQUE"
+    },
+    {
+      "id": "C-ACC-2",
+      "label": "Matrice CONSEILLER_PEDAGOGIQUE (clé exposée par le catalogue)",
+      "request": "PATCH /api/backoffice/rbac/permissions",
+      "status": 200
+    },
+    {
+      "id": "C-CONSPED-CREATE",
+      "label": "Création utilisateur CONSPED",
+      "request": "POST /api/backoffice/users",
+      "status": 201
+    },
+    {
+      "id": "C-CONSPED-GRANT",
+      "label": "Attribution « Conseiller pédagogique » à CONSPED",
+      "request": "POST /api/backoffice/users/:id/roles/grant",
+      "status": 200,
+      "role": "CONSEILLER_PÉDAGOGIQUE",
+      "roleKeys": [
+        "CONSEILLER_PÉDAGOGIQUE"
+      ]
+    },
+    {
+      "id": "C-CONSPED-DB",
+      "label": "État SQL CONSPED",
+      "sql": [
+        {
+          "users_role": "CONSEILLER_PÉDAGOGIQUE",
+          "role_key": "CONSEILLER_PÉDAGOGIQUE",
+          "same_school": true
+        }
+      ]
+    },
+    {
+      "id": "C-CONSPED-WEB",
+      "label": "Connexion Web CONSPED",
+      "request": "POST /api/backoffice/login",
+      "status": 403,
+      "message": "Ce compte n'a pas accès à la plateforme",
+      "jwt": null
+    },
+    {
+      "id": "C-CONSPED-IDENTIFY",
+      "label": "Identify Mobile CONSPED",
+      "request": "POST /api/identify",
+      "status": 403,
+      "message": "Ce compte utilisateur n'est pas autorisé sur l'application mobile."
+    },
+    {
+      "id": "C-CONSPED-MOB-principal",
+      "label": "Connexion Mobile CONSPED role=principal",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "C-CONSPED-MOB-supervisor",
+      "label": "Connexion Mobile CONSPED role=supervisor",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "C-CONSPED-MOB-adjoint",
+      "label": "Connexion Mobile CONSPED role=adjoint",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "C-CONSPED-MOB-school_admin",
+      "label": "Connexion Mobile CONSPED role=school_admin",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "C-CONSPED-ENGINE",
+      "label": "Moteur resolveEffectivePermissions CONSPED (in-process, même PG)",
+      "roleKeys": [
+        "CONSEILLER_PÉDAGOGIQUE"
+      ],
+      "permissions": [],
+      "source": "role_module_permissions"
+    },
+    {
+      "id": "C-ACC-3",
+      "label": "Clé user_roles vs clé role_module_permissions (accent)",
+      "userRoleKeys": [
+        {
+          "role_key": "CONSEILLER_PÉDAGOGIQUE"
+        }
+      ],
+      "grantRoleKeys": [
+        {
+          "role_key": "CONSEILLER_PEDAGOGIQUE"
+        }
+      ]
+    },
+    {
+      "id": "C-BOOT-1",
+      "label": "Redémarrage (repository.init) après attribution de rôles personnalisés et archivage",
+      "bootError": "USER_ROLES_MIGRATION_AMBIGUOUS",
+      "superviseurBefore": [
+        {
+          "role_key": "SUPERVISEUR",
+          "status": "active"
+        }
+      ],
+      "superviseurAfter": [
+        {
+          "role_key": "SUPERVISEUR",
+          "status": "active"
+        }
+      ],
+      "directeurAdjointArchivedRoleAfter": [
+        {
+          "role_key": "DIRECTEUR_ADJOINT",
+          "status": "active"
+        }
+      ]
+    },
+    {
+      "id": "INV-1",
+      "label": "establishment_roles après scénario",
+      "rows": [
+        {
+          "role_code": "SUPER_ADMIN",
+          "role_name": "Super Administrateur Somafrik",
+          "display_label": null,
+          "scope": "platform",
+          "status": "active",
+          "school_assignable": false,
+          "catalog_perms": 112
+        },
+        {
+          "role_code": "COUNTRY_ADMIN",
+          "role_name": "Admin Pays",
+          "display_label": null,
+          "scope": "country",
+          "status": "active",
+          "school_assignable": false,
+          "catalog_perms": 36
+        },
+        {
+          "role_code": "SCHOOL_ADMIN",
+          "role_name": "Admin School",
+          "display_label": null,
+          "scope": "school",
+          "status": "active",
+          "school_assignable": false,
+          "catalog_perms": 125
+        },
+        {
+          "role_code": "conseiller_pedagogique",
+          "role_name": "Conseiller pédagogique",
+          "display_label": null,
+          "scope": "school",
+          "status": "active",
+          "school_assignable": true,
+          "catalog_perms": 1
+        },
+        {
+          "role_code": "directeur_adjoint",
+          "role_name": "Directeur adjoint",
+          "display_label": null,
+          "scope": "school",
+          "status": "archived",
+          "school_assignable": true,
+          "catalog_perms": 3
+        },
+        {
+          "role_code": "proviseur",
+          "role_name": "Proviseur",
+          "display_label": null,
+          "scope": "school",
+          "status": "active",
+          "school_assignable": true,
+          "catalog_perms": 97
+        },
+        {
+          "role_code": "superviseur",
+          "role_name": "Superviseur",
+          "display_label": null,
+          "scope": "school",
+          "status": "active",
+          "school_assignable": true,
+          "catalog_perms": 2
+        },
+        {
+          "role_code": "prefet_etudes",
+          "role_name": "Préfet des études",
+          "display_label": "Censeur",
+          "scope": "school",
+          "status": "active",
+          "school_assignable": true,
+          "catalog_perms": 101
+        },
+        {
+          "role_code": "principal",
+          "role_name": "Directeur",
+          "display_label": null,
+          "scope": "school",
+          "status": "active",
+          "school_assignable": true,
+          "catalog_perms": 93
+        },
+        {
+          "role_code": "secretary",
+          "role_name": "Secrétaire",
+          "display_label": null,
+          "scope": "school",
+          "status": "active",
+          "school_assignable": true,
+          "catalog_perms": 48
+        },
+        {
+          "role_code": "teacher",
+          "role_name": "Enseignant",
+          "display_label": null,
+          "scope": "school",
+          "status": "active",
+          "school_assignable": true,
+          "catalog_perms": 37
+        },
+        {
+          "role_code": "parent",
+          "role_name": "Parent",
+          "display_label": null,
+          "scope": "school",
+          "status": "active",
+          "school_assignable": false,
+          "catalog_perms": 16
+        },
+        {
+          "role_code": "student",
+          "role_name": "Élève / Étudiant",
+          "display_label": null,
+          "scope": "school",
+          "status": "active",
+          "school_assignable": false,
+          "catalog_perms": 18
+        },
+        {
+          "role_code": "accountant",
+          "role_name": "Comptable",
+          "display_label": null,
+          "scope": "school",
+          "status": "active",
+          "school_assignable": true,
+          "catalog_perms": 9
+        },
+        {
+          "role_code": "supervisor",
+          "role_name": "Surveillant",
+          "display_label": null,
+          "scope": "school",
+          "status": "active",
+          "school_assignable": true,
+          "catalog_perms": 8
+        }
+      ]
+    },
+    {
+      "id": "INV-2",
+      "label": "role_module_permissions actifs par rôle",
+      "rows": [
+        {
+          "role_key": "ACCOUNTANT",
+          "scope_type": "global",
+          "modules": 4
+        },
+        {
+          "role_key": "CONSEILLER_PEDAGOGIQUE",
+          "scope_type": "global",
+          "modules": 1
+        },
+        {
+          "role_key": "COUNTRY_ADMIN",
+          "scope_type": "global",
+          "modules": 7
+        },
+        {
+          "role_key": "DIRECTEUR_ADJOINT",
+          "scope_type": "global",
+          "modules": 3
+        },
+        {
+          "role_key": "PARENT",
+          "scope_type": "global",
+          "modules": 11
+        },
+        {
+          "role_key": "PREFET_ETUDES",
+          "scope_type": "global",
+          "modules": 25
+        },
+        {
+          "role_key": "PRINCIPAL",
+          "scope_type": "global",
+          "modules": 25
+        },
+        {
+          "role_key": "PROVISEUR",
+          "scope_type": "global",
+          "modules": 25
+        },
+        {
+          "role_key": "SCHOOL_ADMIN",
+          "scope_type": "global",
+          "modules": 25
+        },
+        {
+          "role_key": "SECRETARY",
+          "scope_type": "global",
+          "modules": 17
+        },
+        {
+          "role_key": "STUDENT",
+          "scope_type": "global",
+          "modules": 11
+        },
+        {
+          "role_key": "SUPERVISOR",
+          "scope_type": "global",
+          "modules": 3
+        },
+        {
+          "role_key": "SUPER_ADMIN",
+          "scope_type": "global",
+          "modules": 15
+        },
+        {
+          "role_key": "TEACHER",
+          "scope_type": "global",
+          "modules": 18
+        }
+      ]
+    }
+  ]
+}
