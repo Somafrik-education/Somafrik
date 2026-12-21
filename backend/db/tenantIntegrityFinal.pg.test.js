@@ -53,10 +53,10 @@ after(async () => {
 async function fixture(pool) {
   const country = (await pool.query("INSERT INTO public.countries(name,iso_code,phone_code,currency) VALUES ('Test','ZZ','+000','XXX') RETURNING id")).rows[0].id;
   return Promise.all(["A","B"].map(async tag => {
-    const id = (await pool.query("INSERT INTO public.schools(country_id,school_code,name) VALUES ($1,$2,$2) RETURNING id",[country,"FI-"+tag])).rows[0].id;
+    const id = (await pool.query("INSERT INTO public.schools(country_id,school_code,name) VALUES ($1,$2,$3) RETURNING id",[country,"FI-"+tag,"School "+tag])).rows[0].id;
     const year = (await pool.query("INSERT INTO public.academic_years(school_id,name) VALUES ($1,'2026') RETURNING id",[id])).rows[0].id;
-    const cls = (await pool.query("INSERT INTO public.classes(school_id,academic_year_id,class_code,name) VALUES ($1,$2,$3,$3) RETURNING id",[id,year,"CLASS-"+tag])).rows[0].id;
-    const subject = (await pool.query("INSERT INTO public.subjects(school_id,subject_code,name) VALUES ($1,$2,$2) RETURNING id",[id,"SUB-"+tag])).rows[0].id;
+    const cls = (await pool.query("INSERT INTO public.classes(school_id,academic_year_id,class_code,name) VALUES ($1,$2,$3,$4) RETURNING id",[id,year,"CLASS-"+tag,"Class "+tag])).rows[0].id;
+    const subject = (await pool.query("INSERT INTO public.subjects(school_id,subject_code,name) VALUES ($1,$2,$3) RETURNING id",[id,"SUB-"+tag,"Subject "+tag])).rows[0].id;
     const teacher = (await pool.query("INSERT INTO public.teachers(school_id,teacher_code) VALUES ($1,$2) RETURNING id",[id,"TEACH-"+tag])).rows[0].id;
     const student = (await pool.query("INSERT INTO public.students(school_id,student_code,first_name,last_name) VALUES ($1,$2,'Test','Student') RETURNING id",[id,"STU-"+tag])).rows[0].id;
     return {id,year,cls,subject,teacher,student};
