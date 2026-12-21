@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "generatedAt": "2026-12-21T17:50:01.456Z",
+  "generatedAt": "2026-12-21T18:09:27.161Z",
   "entries": [
     {
       "id": "K-SETUP-1",
@@ -57,6 +57,78 @@
         "schoolCode": "BI-2026-0983",
         "permissionsCount": 91
       }
+    },
+    {
+      "id": "V-1",
+      "label": "Proviseur SEUL : modification de l'année académique (permission détenue)",
+      "request": "PATCH /api/v2/academic-years/:id",
+      "status": 200,
+      "loginStatus": 200,
+      "jwt": {
+        "role": "Proviseur",
+        "roleKeys": [
+          "PROVISEUR"
+        ],
+        "schoolCode": "CD-2026-0981",
+        "permissionsCount": 75
+      },
+      "roleKeys": [
+        "PROVISEUR"
+      ],
+      "hasAnneesUpdate": true,
+      "hasUtilisateursCreate": false
+    },
+    {
+      "id": "V-2",
+      "label": "Proviseur SEUL : création d'utilisateur (permission non détenue)",
+      "request": "POST /api/backoffice/users",
+      "status": 403,
+      "message": "Permission insuffisante pour cette fonctionnalité.",
+      "code": "PERMISSION_DENIED"
+    },
+    {
+      "id": "V-3",
+      "label": "Enseignant + Préfet (sans classe affectée) : liste élèves de A",
+      "request": "GET /api/students",
+      "status": 200,
+      "loginStatus": 200,
+      "jwt": {
+        "role": "Préfet des études",
+        "roleKeys": [
+          "PREFET_ETUDES",
+          "TEACHER"
+        ],
+        "schoolCode": "CD-2026-0981",
+        "permissionsCount": 76
+      },
+      "roleKeys": [
+        "PREFET_ETUDES",
+        "TEACHER"
+      ],
+      "studentCodes": [
+        "CD-RCA-EL-26-001",
+        "CD-RCA-EL-26-002"
+      ]
+    },
+    {
+      "id": "V-4",
+      "label": "Enseignant + Préfet, session Mobile « teacher » : liste élèves de A",
+      "request": "GET /api/students",
+      "status": 200,
+      "loginStatus": 200,
+      "jwt": {
+        "role": "Enseignant",
+        "roleKeys": [
+          "PREFET_ETUDES",
+          "TEACHER"
+        ],
+        "schoolCode": "CD-2026-0981",
+        "permissionsCount": 76
+      },
+      "studentCodes": [
+        "CD-RCA-EL-26-001",
+        "CD-RCA-EL-26-002"
+      ]
     },
     {
       "id": "P-PARENT-1",
@@ -860,5 +932,13 @@
         "CD-RCA-EL-26-002"
       ]
     }
-  ]
+  ],
+  "bench": {
+    "fixture": "somafrik_rbac_profils_01_compl_79e71df6398b",
+    "clusterName": "rbac_profils_01_disposable",
+    "systemIdentifier": "7721820246003892856",
+    "cleanup": {
+      "dropped": "somafrik_rbac_profils_01_compl_79e71df6398b"
+    }
+  }
 }

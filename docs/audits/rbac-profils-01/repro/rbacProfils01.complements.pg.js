@@ -10,8 +10,8 @@
  *
  * HTTP réel → backend/server.js → PostgreSQL LOCAL JETABLE (garde renforcée benchGuard.js).
  * Usage :
- *   RBAC_PROFILS_01_DESTRUCTIVE_OK=somafrik_rbac_profils_01_compl \
- *   DATABASE_URL=postgres://postgres:<mdp-local>@127.0.0.1:55432/postgres \
+ *   RBAC_PROFILS_01_CLUSTER_ID=<system_identifier du cluster jetable> \
+ *   DATABASE_URL=postgres://postgres:<mdp-local>@127.0.0.1:55433/postgres \
  *   RBAC_PROFILS_01_OUT=/chemin/evidence.json \
  *     node docs/audits/rbac-profils-01/repro/rbacProfils01.complements.pg.js
  */
@@ -24,10 +24,9 @@ const req = (p) => require(path.join(ROOT, "backend", p));
 const { Pool } = req("node_modules/pg");
 const { createPostgresRepository } = req("db/repositoryFactory");
 const { hashSecret } = req("services/credentialService");
-const { resetBenchDatabase, sanitizedChildEnv } = require("./benchGuard");
+const { createFixtureDatabase, dropFixtureDatabase, sanitizedChildEnv } = require("./benchGuard");
 
 const DATABASE_URL = String(process.env.DATABASE_URL ?? "").trim();
-const IT_DATABASE = "somafrik_rbac_profils_01_compl";
 const HTTP_PORT = Number(process.env.RBAC_PROFILS_01_PORT ?? 19972);
 const JWT_SECRET = crypto.randomBytes(32).toString("hex");
 const SECRET = `Rbac-Prof-01-${crypto.randomBytes(6).toString("hex")}!`;
@@ -156,6 +155,9 @@ async function seed(pool) {
   await user("RC-ACC-A", "A", ["ACCOUNTANT"]);
   // Multirôle : rôle primaire (users.role) = ACCOUNTANT, plus TEACHER.
   await user("RC-M-ACC-TEACHER", "A", ["ACCOUNTANT", "TEACHER"]);
+  // Révision 3 : Proviseur SEUL (distinct du compte multirôle de D-7) et Enseignant + Préfet.
+  await user("RC-PROV-A", "A", ["PROVISEUR"]);
+  await user("RC-M-TEACHER-PREFET", "A", ["TEACHER", "PREFET_ETUDES"]);
 
   // Données scolaires (école A : 1 année, 1 classe, 2 élèves ; école B : 1 élève).
   const yearA = (
@@ -228,10 +230,13 @@ async function main() {
   }
   process.env.SOMAFRIK_SKIP_DEMO_SEED = "true";
   process.env.SOMAFRIK_DB_REQUIRED = "true";
-  const url = await resetBenchDatabase(DATABASE_URL, IT_DATABASE);
+  // Base fixture neuve et unique (aucun reset d'une base existante), cf. benchGuard.js.
+  const fixture = await createFixtureDatabase(DATABASE_URL, "compl");
+  const url = fixture.url;
   const repo = createPostgresRepository(url);
   const pool = new Pool({ connectionString: url });
   let child = null;
+  let payload = null;
   try {
     await repo.init();
     const { S, U, yearA, st1Code } = await seed(pool);
@@ -274,6 +279,44 @@ async function main() {
     const ADA = await token("K-SETUP-2", "RC-ADMIN-A", "A");
     const ADB = await token("K-SETUP-3", "RC-ADMIN-B", "B");
     const ADC = await token("K-SETUP-4", "RC-ADMIN-C", "C");
+
+    // ================= Révision 3 : profils seuls qualifiés par opération (avant toute surcharge) =================
+    {
+      const pw = await webLogin("RC-PROV-A", code("A"));
+      const PROV = pw.data?.accessToken;
+      const pe = PROV ? await effective(PROV) : { permissions: [], roleKeys: [] };
+      record("V-1", "Proviseur SEUL : modification de l'année académique (permission détenue)", "PATCH", "/v2/academic-years/:id",
+        await http(`/v2/academic-years/${yearA}`, { method: "PATCH", token: PROV, body: { name: "2026-2027 (Proviseur seul)" } }), {
+          loginStatus: pw.status,
+          jwt: PROV ? claims(PROV) : null,
+          roleKeys: pe.roleKeys,
+          hasAnneesUpdate: pe.permissions.includes("Années Académiques:UPDATE"),
+          hasUtilisateursCreate: pe.permissions.includes("Utilisateurs:CREATE"),
+        });
+      record("V-2", "Proviseur SEUL : création d'utilisateur (permission non détenue)", "POST", "/backoffice/users",
+        await http("/backoffice/users", {
+          method: "POST",
+          token: PROV,
+          body: { firstName: "Fictif", lastName: "V2", email: "rc-v2@exemple.invalid", temporaryPassword: SECRET },
+        }));
+      const tw = await webLogin("RC-M-TEACHER-PREFET", code("A"));
+      const TP = tw.data?.accessToken;
+      const te = TP ? await effective(TP) : { permissions: [], roleKeys: [] };
+      const ts = TP ? await http("/students?page=1&limit=50", { token: TP }) : { status: null };
+      record("V-3", "Enseignant + Préfet (sans classe affectée) : liste élèves de A", "GET", "/students", ts, {
+        loginStatus: tw.status,
+        jwt: TP ? claims(TP) : null,
+        roleKeys: te.roleKeys,
+        studentCodes: listOf(ts.data).map((x) => x.studentCode ?? x.matricule),
+      });
+      const tm = await mobileLogin("teacher", "RC-M-TEACHER-PREFET", code("A"), PIN);
+      const tms = tm.data?.accessToken ? await http("/students?page=1&limit=50", { token: tm.data.accessToken }) : { status: null };
+      record("V-4", "Enseignant + Préfet, session Mobile « teacher » : liste élèves de A", "GET", "/students", tms, {
+        loginStatus: tm.status,
+        jwt: tm.data?.accessToken ? claims(tm.data.accessToken) : null,
+        studentCodes: listOf(tms.data).map((x) => x.studentCode ?? x.matricule),
+      });
+    }
 
     // ================= 4. Parent / Élève =================
     const ownCode = st1Code;
@@ -496,15 +539,30 @@ async function main() {
       studentCodes: listOf(mst.data).map((s) => s.studentCode ?? s.matricule),
     });
 
-    emit({ ok: true, generatedAt: new Date().toISOString(), entries: log });
+    payload = { ok: true, generatedAt: new Date().toISOString(), entries: log };
   } catch (error) {
-    emit({ ok: false, error: String(error?.stack || error), entries: log });
+    payload = { ok: false, error: String(error?.stack || error), entries: log };
     process.exitCode = 1;
   } finally {
-    if (child && child.exitCode == null) child.kill("SIGTERM");
+    if (child && child.exitCode == null) {
+      const exited = new Promise((resolve) => child.once("exit", resolve));
+      child.kill("SIGTERM");
+      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 10_000))]);
+    }
     await pool.end().catch(() => {});
     await repo.close?.().catch?.(() => {});
-    setTimeout(() => process.exit(process.exitCode ?? 0), 500);
+    // Nettoyage : uniquement la fixture de cette exécution (nom + marqueur + nonce), sans FORCE.
+    let cleanup;
+    if (process.env.RBAC_PROFILS_01_KEEP_FIXTURE === "1") {
+      cleanup = { kept: true };
+    } else {
+      cleanup = await dropFixtureDatabase(DATABASE_URL, fixture).catch((error) => ({ dropped: null, refused: error?.code ?? String(error?.message) }));
+    }
+    emit({
+      ...(payload ?? { ok: false, entries: log }),
+      bench: { fixture: fixture.name, clusterName: fixture.clusterName, systemIdentifier: fixture.systemIdentifier, cleanup },
+    });
+    setTimeout(() => process.exit(process.exitCode ?? 0), 200);
   }
 }
 

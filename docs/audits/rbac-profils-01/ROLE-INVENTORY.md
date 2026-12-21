@@ -59,7 +59,8 @@ backend** (RC-11).
 | Conseiller pédagogique | `conseiller_pedagogique` | `CONSEILLER_PEDAGOGIQUE` | **`CONSEILLER_PÉDAGOGIQUE`** | `CONSEILLER_PÉDAGOGIQUE` | **403** | **403 / 401** | **0** (clé ≠ grants) | C-ACC-*, C-CONSPED-* |
 
 « Superviseur » n'existe dans **aucune** source du dépôt : c'est nécessairement un profil personnalisé en
-production (hypothèse à confirmer par inventaire préprod lecture seule, cf. #1218). « Directeur adjoint » n'est
+production (hypothèse non vérifiable dans ce PR0 : aucun accès aux bases réelles ; tout inventaire en lecture seule
+relève d'un mandat distinct, cf. #1218). « Directeur adjoint » n'est
 pas un rôle système : il n'existe que comme rôle démo (`backend/data.js:1205`) et comme entrée de listes statiques
 Web/Mobile/backend.
 

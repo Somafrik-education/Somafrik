@@ -8,8 +8,8 @@
  * Sortie : JSON des requêtes (méthode, route, statut, champs non sensibles).
  *
  * Usage (garde renforcée : voir benchGuard.js) :
- *   RBAC_PROFILS_01_DESTRUCTIVE_OK=somafrik_rbac_profils_01_repro \
- *   DATABASE_URL=postgres://postgres:<mdp-local>@127.0.0.1:55432/postgres \
+ *   RBAC_PROFILS_01_CLUSTER_ID=<system_identifier du cluster jetable> \
+ *   DATABASE_URL=postgres://postgres:<mdp-local>@127.0.0.1:55433/postgres \
  *   RBAC_PROFILS_01_OUT=/chemin/evidence.json \
  *     node docs/audits/rbac-profils-01/repro/rbacProfils01.repro.pg.js
  */
@@ -22,10 +22,9 @@ const req = (p) => require(path.join(ROOT, "backend", p));
 const { Pool } = req("node_modules/pg");
 const { createPostgresRepository } = req("db/repositoryFactory");
 const { hashSecret } = req("services/credentialService");
-const { resetBenchDatabase, sanitizedChildEnv } = require("./benchGuard");
+const { createFixtureDatabase, dropFixtureDatabase, sanitizedChildEnv } = require("./benchGuard");
 
 const DATABASE_URL = String(process.env.DATABASE_URL ?? "").trim();
-const IT_DATABASE = "somafrik_rbac_profils_01_repro";
 const HTTP_PORT = Number(process.env.RBAC_PROFILS_01_PORT ?? 19971);
 const JWT_SECRET = crypto.randomBytes(32).toString("hex");
 const SECRET = `Rbac-Prof-01-${crypto.randomBytes(6).toString("hex")}!`;
@@ -55,10 +54,6 @@ const claims = (token) => {
     return null;
   }
 };
-
-async function resetIsolatedDatabase() {
-  return resetBenchDatabase(DATABASE_URL, IT_DATABASE);
-}
 
 async function http(route, { method = "GET", token, body } = {}) {
   const response = await fetch(`http://127.0.0.1:${HTTP_PORT}/api${route}`, {
@@ -165,10 +160,13 @@ async function main() {
   }
   process.env.SOMAFRIK_SKIP_DEMO_SEED = "true";
   process.env.SOMAFRIK_DB_REQUIRED = "true";
-  const url = await resetIsolatedDatabase();
+  // Base fixture neuve et unique (aucun reset d'une base existante), cf. benchGuard.js.
+  const fixture = await createFixtureDatabase(DATABASE_URL, "repro");
+  const url = fixture.url;
   const repo = createPostgresRepository(url);
   const pool = new Pool({ connectionString: url });
   let child = null;
+  let payload = null;
   try {
     await repo.init();
     const { schoolA, schoolB, users, natives } = await seed(pool);
@@ -583,15 +581,30 @@ async function main() {
     log.push({ id: "INV-1", label: "establishment_roles après scénario", rows: inv.rows });
     log.push({ id: "INV-2", label: "role_module_permissions actifs par rôle", rows: rmp.rows });
 
-    emit({ ok: true, generatedAt: new Date().toISOString(), entries: log });
+    payload = { ok: true, generatedAt: new Date().toISOString(), entries: log };
   } catch (error) {
-    emit({ ok: false, error: String(error?.stack || error), entries: log });
+    payload = { ok: false, error: String(error?.stack || error), entries: log };
     process.exitCode = 1;
   } finally {
-    if (child && child.exitCode == null) child.kill("SIGTERM");
+    if (child && child.exitCode == null) {
+      const exited = new Promise((resolve) => child.once("exit", resolve));
+      child.kill("SIGTERM");
+      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 10_000))]);
+    }
     await pool.end().catch(() => {});
     await repo.close?.().catch?.(() => {});
-    setTimeout(() => process.exit(process.exitCode ?? 0), 500);
+    // Nettoyage : uniquement la fixture de cette exécution (nom + marqueur + nonce), sans FORCE.
+    let cleanup;
+    if (process.env.RBAC_PROFILS_01_KEEP_FIXTURE === "1") {
+      cleanup = { kept: true };
+    } else {
+      cleanup = await dropFixtureDatabase(DATABASE_URL, fixture).catch((error) => ({ dropped: null, refused: error?.code ?? String(error?.message) }));
+    }
+    emit({
+      ...(payload ?? { ok: false, entries: log }),
+      bench: { fixture: fixture.name, clusterName: fixture.clusterName, systemIdentifier: fixture.systemIdentifier, cleanup },
+    });
+    setTimeout(() => process.exit(process.exitCode ?? 0), 200);
   }
 }
 

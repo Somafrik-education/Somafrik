@@ -1,8 +1,9 @@
 # RBAC-PROFILS-01 — Audit des profils, de l'authentification, des permissions et du renommage
 
 > **Statut : DRAFT / HOLD / NO MERGE.** PR0 documentaire. Aucune correction produit, aucune migration exécutée,
-> aucune base réelle touchée, aucun déploiement. **Révision 2** : compléments demandés par la revue CTO du
-> diff indépendant (§7). STOP après livraison.
+> aucune base réelle touchée, aucun déploiement. **Révision 3** : arbitrages CTO D1–D6 intégrés, banc
+> destructif sécurisé, matrice requalifiée (§8). Révision 2 : §7. STOP après livraison ; clôture sur autorisation
+> explicite du CTO.
 
 | Élément | Valeur |
 |---|---|
@@ -11,8 +12,8 @@
 | Branche | `audit/rbac-profils-01` |
 | Date | 2026-12-21 |
 | Priorité | P0 (chantier Pédagogie gelé) |
-| Banc | PostgreSQL 16 local jetable (loopback strict, bases `somafrik_rbac_profils_01_repro` et `_compl`, garde renforcée [`repro/benchGuard.js`](repro/benchGuard.js), cf. `EVIDENCE.md` §2) |
-| Preuves brutes | [`evidence/repro-run.json`](evidence/repro-run.json) — 163 relevés ; [`evidence/complements-run.json`](evidence/complements-run.json) — 84 relevés ; [`evidence/bench-guard-selftest.json`](evidence/bench-guard-selftest.json) — 9 refus |
+| Banc | PostgreSQL 16 local jetable (cluster identifié par `cluster_name` et `system_identifier`, loopback strict, base fixture unique créée et supprimée par chaque exécution, garde [`repro/benchGuard.js`](repro/benchGuard.js), cf. `EVIDENCE.md` §2) |
+| Preuves brutes | [`evidence/repro-run.json`](evidence/repro-run.json) — 163 relevés ; [`evidence/complements-run.json`](evidence/complements-run.json) — 88 relevés ; [`evidence/bench-guard-selftest.json`](evidence/bench-guard-selftest.json) — 23 cas (17 refus au code exact, 2 contrôles d'état du cluster, 3 positifs, 1 méta-test) |
 | Scripts | [`repro/rbacProfils01.repro.pg.js`](repro/rbacProfils01.repro.pg.js), [`repro/rbacProfils01.complements.pg.js`](repro/rbacProfils01.complements.pg.js), [`repro/benchGuard.selftest.js`](repro/benchGuard.selftest.js) |
 
 ## 1. Synthèse exécutive
@@ -100,7 +101,8 @@ Ces deux défauts conditionnent l'ordre des corrections : aucune ouverture d'acc
 Non couvert par exécution (déclaré **NON TESTÉ** dans la matrice) : rendu réel des écrans Web/Mobile (aucun
 navigateur ni émulateur lancé ; analyse de code uniquement), surcharges RBAC d'un profil personnalisé **en HTTP**
 (connexion impossible, RC-01 : vérifiées sur le moteur seulement), isolation des profils sans contrôle positif
-(Proviseur, Directeur, Secrétaire, Comptable, Enseignant), comportement en préproduction. Limites des preuves :
+(Proviseur, Directeur, Secrétaire, Comptable, Enseignant), écriture multirôle Enseignant + Préfet, comportement
+en préproduction. Limites des preuves :
 `EVIDENCE.md` §5.
 
 ## 4. Interactions avec les PR ouvertes
@@ -116,12 +118,15 @@ navigateur ni émulateur lancé ; analyse de code uniquement), surcharges RBAC d
 
 Voir `EVIDENCE.md` §1 (SHA de base, HEAD, merge-base, ahead/behind, diffstat).
 
-## 6. Arbitrages CTO
+## 6. Arbitrages CTO (décidés)
 
-Intégrés dans `IMPLEMENTATION-PLAN.md` §1 (D1–D6) : décisions explicites de la revue (P0 délégation et multirôle,
-verrou d'ouverture, #1200 inchangée) et points restant **à confirmer** (critère d'admission, 409 ou cascade,
-formule de délégation, union ou rôle exclusif, gouvernance des libellés). Le texte d'arbitrage D1–D6 n'a pas été
-trouvé dans la demande ni sur GitHub.
+Les arbitrages D1–D6 sont **décidés** ([commentaire officiel](https://github.com/Somafrik-education/Somafrik/pull/1234#issuecomment-7921475174),
+qui fait foi) et intégrés dans les huit documents : D1 admission dynamique fail-closed ; D2 archivage 409 sans
+cascade, aucun droit résiduel ; D3 extraction contrôlée de #1200 (inchangée, HOLD), SECURITY-TENANT-01 préservé ;
+D4 délégation bornée par la matrice canonique effective ; D5 union conservée, portée par action et par rôle
+porteur ; D6 libellés locaux par établissement, permission dédiée, catalogue global conservé. Détail :
+`IMPLEMENTATION-PLAN.md` §1 ; cible : `TARGET-ARCHITECTURE.md` §2, §3, §7 ; exigences : `SECURITY-ANALYSIS.md` §4.
+Ordre : S1 → S2 → S3 → C1 → A1 → A2 → L1 → L2 → N ; aucune ouverture d'accès dynamique avant S1, S2, S3 et C1.
 
 ## 7. Révision 2 — réponse à la revue CTO
 
@@ -129,11 +134,28 @@ trouvé dans la demande ni sur GitHub.
 |---|---|---|---|
 | 1 | G-5 avec compte authentifiable, école autorisée vs interdite | Préfet A, identifiants valides : Web/identify/Mobile en A 200 ; en B 401/404/401 ; sans code 400 | G-5a..g |
 | 2 | G-13 avec Secrétaire distincte | `RP-SEC-2` (SECRETARY seul, vérifié SQL) : grant PROVISEUR 403, grant Comptable 403 | G-13-LOGIN, G-13, G-13b |
-| 3 | Refresh avec jetons Mobile réels | 6 rôles natifs : refresh 200, claims et droits identiques (Comptable corrigé au refresh) ; rejeu en grâce 200 (jeton courant) ; hors grâce 401 `REFRESH_REUSE_DETECTED` puis session révoquée | B-NAT-MREFRESH-*, B-MREFRESH-REUSE-TEACHER* |
+| 3 | Refresh avec jetons Mobile réels | 6 rôles natifs : refresh 200, droits identiques ; claim `role` du Comptable modifié au refresh (requalifié FAIL en révision 3) ; rejeu en grâce 200 (jeton courant) ; hors grâce 401 `REFRESH_REUSE_DETECTED` puis session révoquée | B-NAT-MREFRESH-*, B-MREFRESH-REUSE-TEACHER* |
 | 4 | Authentification Parent et Élève | identify, login Mobile, refresh Mobile, Web, refus école B / mot de passe / rôle, isolement des données | P-PARENT-*, P-ELEVE-* |
 | 5 | Deux pays, plusieurs établissements | CD (A, B) et BI (C) ; Admin Pays CD/BI ; Admin School C ; Préfet C | X-1..X-15 |
 | 6 | Surcharges par établissement, profil personnalisé | Pays + établissement en HTTP sur Préfet ; profil personnalisé : global + A + B sur le moteur (HTTP impossible, RC-01) | O-0..O-15 |
 | 7 | Délégation : permissions effectives + opération métier | D-6 (excédent), D-7/D-8 (écriture réussie à tort) | D-1..D-8 |
 | 8 | Statuts PASS insuffisants | Critères durcis, 9 corrections tracées | `COVERAGE-MATRIX.md` §0, §5 |
-| 9 | Banc destructif et limites des preuves | `benchGuard.js` (opt-in, nom, loopback strict, marqueur, sessions, env enfant) ; auto-test 9/9 refus ; limites documentées | `EVIDENCE.md` §2, §5 |
+| 9 | Banc destructif et limites des preuves | `benchGuard.js` (opt-in, nom, loopback strict, marqueur, sessions, env enfant) ; auto-test 9/9 refus (remplacé en révision 3, §8) ; limites documentées | `EVIDENCE.md` §2, §5 |
 | 10 | Délégation et multirôle en P0 | RC-08, RC-12 reclassés ; contournement multirôle prouvé (M-3, M-4) | §2, `SECURITY-ANALYSIS.md` |
+
+## 8. Révision 3 — résolution des blocages CTO
+
+| Lot / blocage | Constat CTO | Résolution | Preuves |
+|---|---|---|---|
+| A1 — DROP avant validation | L'auto-test exécutait `DROP DATABASE IF EXISTS` sur la base brute avant les contrôles de cluster | Plus aucun reset : chaque exécution crée une base fixture **unique** (`somafrik_rbac_profils_01_<objet>_<nonce>`), refusée si elle existe ; aucune connexion avant les contrôles hors ligne ; aucune écriture avant validation de l'identité du cluster (`cluster_name`, `system_identifier`, loopback, primaire) | GUARD-1..11, POS-1/2, GUARD-15 |
+| A2 — base témoin préexistante | Risque de suppression d'une base non identifiée | Suppression limitée à la fixture de l'exécution : convention de nom, nonce, marqueur `COMMENT` ; base non marquée refusée et conservée | GUARD-12, 13, 16, 17, 19 |
+| A3 — erreurs attendues | Une exception quelconque valait PASS | Chaque refus vérifie classe, code et motif exacts ; méta-test : une `TypeError` est classée échec | MET-1 |
+| A4 — concurrence sessions/DROP | Contrôle des sessions séparé du DROP | Garantie non revendiquée ; atténuation : nom aléatoire non prédictible, `DROP DATABASE` **sans** `FORCE` (échec `55006` ⇒ `FIXTURE_IN_USE`, fixture conservée) ; limite documentée | GUARD-18, `EVIDENCE.md` §2, §5 |
+| A5 — contre-épreuves et rejeu | — | Auto-test 23/23 ; bancs rejoués sur cluster neuf : 163 et 88 relevés, 0 écart de statut ; seule la base `postgres` subsiste | `evidence/*.json`, `EVIDENCE.md` §3 |
+| B1 — Comptable | Claim initial ≠ claim du refresh | Refresh Comptable requalifié **FAIL** (stabilité du claim) | B-NAT-MREFRESH-ACCOUNTANT |
+| B2 — Proviseur | D-7 est un compte multirôle | Compte PROVISEUR seul : 200 [V-1] + 403 [V-2] | V-1, V-2 |
+| B3 — Enseignant + Préfet | Périmètre qualifié par le JWT seul | Authentification et conformité distinguées ; lecture conforme D5 en Web et Mobile ; écriture NON TESTÉ | V-3, V-4, `COVERAGE-MATRIX.md` §1 bis |
+| B4 — NON TESTÉ | — | Conservé pour tous les parcours non exécutés | `COVERAGE-MATRIX.md` §5 bis |
+| C1 — index #1200 | Décrit comme unique | Index **partiel non unique** ; doublons à inventorier et réconcilier (C1) | `IMPLEMENTATION-PLAN.md` §4 |
+| C2 — SECURITY-TENANT-01 | — | `scopeSql`, `${scope}` et gardes de provenance préservés dans toute extraction | `IMPLEMENTATION-PLAN.md` §1 (D3), §4 |
+| D — arbitrages | Mentions « à confirmer » | D1–D6 décidés, intégrés et harmonisés ; ordre CTO ; portes A1/A2 complétées (verrouillage normal, surcharges HTTP, historique des migrations avant C1, navigation Web/Expo réelle avant clôture du chantier) | §6, `IMPLEMENTATION-PLAN.md` §1-§3 |

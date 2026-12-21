@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "generatedAt": "2026-12-21T17:49:55.251Z",
+  "generatedAt": "2026-12-21T18:09:21.264Z",
   "entries": [
     {
       "id": "SETUP-1",
@@ -1995,5 +1995,13 @@
         }
       ]
     }
-  ]
+  ],
+  "bench": {
+    "fixture": "somafrik_rbac_profils_01_repro_9b86c44f7fbd",
+    "clusterName": "rbac_profils_01_disposable",
+    "systemIdentifier": "7721820246003892856",
+    "cleanup": {
+      "dropped": "somafrik_rbac_profils_01_repro_9b86c44f7fbd"
+    }
+  }
 }

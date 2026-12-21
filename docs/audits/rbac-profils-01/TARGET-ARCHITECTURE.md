@@ -1,7 +1,9 @@
 # RBAC-PROFILS-01 — Architecture cible (LOT E et socle des correctifs)
 
-Proposition **additive**, sans migration exécutée dans ce PR0. Toute migration sera livrée dans une PR dédiée,
-validée par le CTO, rejouée sur PostgreSQL jetable puis préproduction.
+Architecture **additive**, sans migration exécutée dans ce PR0, alignée sur les arbitrages CTO **D1–D6 décidés**
+([commentaire officiel](https://github.com/Somafrik-education/Somafrik/pull/1234#issuecomment-7921475174), qui fait
+foi ; synthèse §7). Toute migration sera livrée dans une PR dédiée, mandatée séparément, rejouée sur PostgreSQL
+jetable ; aucune intervention sur une base réelle sans mandat.
 
 ## 1. Historique du renommage (PR #861, #872, #873, #874, #1183)
 
@@ -64,23 +66,31 @@ effectiveLabel(schoolId, roleKey) =
 
 | Méthode | Route | Portée | Permission |
 |---|---|---|---|
-| GET | `/api/school/role-labels` | établissement de la session | `Paramètres Établissement:READ` |
-| PUT | `/api/school/role-labels/:roleKey` `{displayLabel}` | idem | `Paramètres Établissement:UPDATE` (nouveau jeton dédié proposé : `Libellés des rôles:UPDATE`) |
+| GET | `/api/school/role-labels` | établissement de la session | permission dédiée `Libellés des rôles:READ` |
+| PUT | `/api/school/role-labels/:roleKey` `{displayLabel}` | idem | permission dédiée `Libellés des rôles:UPDATE` |
 | DELETE | `/api/school/role-labels/:roleKey` | idem — **réinitialisation** (retour au global) | idem |
-| GET | `/api/backoffice/schools/:schoolId/role-labels` | Superadmin, lecture | `ALL_PRIVILEGES` (lecture de configuration, pas de donnée personnelle) |
+| GET / PUT / DELETE | `/api/backoffice/schools/:schoolId/role-labels[/:roleKey]` | Superadmin, console de configuration d'une école | rôle `SUPER_ADMIN` ; aucune donnée scolaire exposée (G-7 inchangé) |
 
-Règles :
+Règles (D6) :
 
-1. `:roleKey` résolu contre le catalogue **actif** ; refus des rôles `PARENT`/`STUDENT` ? → arbitrage CTO (ils
-   sont affichés aux familles, un libellé local peut être souhaité).
-2. `SUPER_ADMIN`, `COUNTRY_ADMIN` : **non renommables par une école** (libellés plateforme).
-3. `SCHOOL_ADMIN` : renommable localement (cas du mandat : « Directeur » ici, « Proviseur » là).
+1. Permission dédiée accordée à `SCHOOL_ADMIN` de son établissement, **non déléguée par défaut** (absente de la
+   matrice des autres rôles ; toute attribution ultérieure soumise à S1). Admin Pays et autres rôles : aucune
+   modification par défaut.
+2. `:roleKey` résolu contre le catalogue **actif** ; `SUPER_ADMIN`, `COUNTRY_ADMIN` : **non renommables par une
+   école**. Les profils scolaires, **y compris `PARENT` et `STUDENT`**, peuvent recevoir un libellé local sans
+   changer de nature.
+3. `SCHOOL_ADMIN` : « Directeur » en A, « Proviseur » en B, sans changement de `roleKey`, de JWT d'autorisation
+   ni de droits.
 4. Chaîne vide ⇒ 400 (la réinitialisation passe par `DELETE`, contrat explicite).
 5. Audit `ROLE_SCHOOL_LABEL_UPDATE` / `ROLE_SCHOOL_LABEL_RESET` (ancien/nouveau libellé, `roleKey`, `schoolId`,
    acteur) via `recordAudit` dans la même transaction.
-6. Collision : un libellé local identique au `role_name` d'un autre rôle est **accepté** (règle #861) mais l'UI
-   l'affiche avec la clé technique dans les écrans d'administration (attribution, matrice) pour lever
-   l'ambiguïté.
+6. **Pas d'unicité du texte affiché** : collisions autorisées conformément à #861 (`SCHOOL_ADMIN` = Directeur,
+   `PRINCIPAL` = Directeur) ; les écrans d'administration (attribution, matrice, libellés) désambiguïsent par
+   l'identité canonique (`roleKey` / nom catalogue).
+7. Les libellés locaux sont inclus dans les DTO nécessaires à l'affichage des utilisateurs concernés (liste
+   d'utilisateurs, messages, session) **sans exiger de droit de configuration** ; seules les routes de
+   configuration exigent la permission dédiée, strictement isolées par établissement.
+8. Catalogue des rôles **global conservé** ; rôles personnalisés propres à une école : **hors mandat**.
 
 ### 2.4 Propagation
 
@@ -107,29 +117,42 @@ comparaison `principal.role === <libellé>` dans du code nouveau.
    avant toute écriture ; plan de retour arrière).
 2. **Libellé de session** = `effectiveLabel` (affichage) ; **libellé d'autorisation** supprimé au profit de
    `roleKeys`. `toRoleLabel(cléInconnue)` renvoie le `role_name` catalogue, jamais la clé.
-3. **Admission Web/Mobile dynamique** (remplace L1/L2) : un compte est admis si, dans l'établissement de
-   connexion, il détient ≥ 1 rôle actif, présent une fois au catalogue actif, de portée `school`, et portant ≥ 1
-   droit de lecture sur un module exposé par le canal. Superadmin/Admin Pays : chemins existants inchangés.
-   Mobile : `identify` renvoie la liste des rôles admissibles `[{roleKey, effectiveLabel, slug}]`.
+3. **Admission Web/Mobile dynamique fail-closed (D1)** : pour un profil scolaire interne, compte actif,
+   établissement admissible, rôle détenu actif, présent une seule fois au catalogue canonique actif, et au moins
+   une permission effective de lecture d'un module exposé sur le canal. Aucune liste blanche statique, aucune
+   décision sur un libellé ; tout rôle inconnu, archivé, hors périmètre ou ambigu est refusé. Contrats
+   spécifiques Parent, Élève, Superadmin, Admin Pays, règles d'abonnement, d'identification et de verrouillage
+   inchangés. Mobile : `identify` renvoie la liste des rôles admissibles `[{roleKey, effectiveLabel, slug}]`.
+   Ouverture conditionnée à S1, S2, S3 puis C1.
 4. **Moteur** : une clé sans entrée **active** au catalogue est retirée (sauf rôles système protégés) ;
    permissions de création converties en grants `role_module_permissions` (ou création atomique catalogue +
    matrice).
-5. **Archivage** : garde transactionnelle (409 si affectations actives) **ou** révocation en cascade + invalidation
-   des sessions — arbitrage CTO. Le contrôle de démarrage `USER_ROLES_MIGRATION_AMBIGUOUS` doit tolérer un rôle
-   archivé (journaliser, ne pas bloquer le boot) ou la garde doit rendre l'état inatteignable.
-6. **Délégation** : `grantRole` vérifie `grants(rôle cible, établissement) ⊆ grants effectifs(attributeur,
-   établissement)` module par module et action par action.
+5. **Archivage (D2)** : refus transactionnel `409 ROLE_HAS_ACTIVE_ASSIGNMENTS` tant qu'une affectation active
+   existe ; **pas de cascade** : révoquer explicitement, puis archiver. Toute clé archivée ou inconnue est sans
+   droit (hors rôles système protégés vérifiés), y compris pour une session antérieure. Un état historique
+   archivé permet le démarrage sans réaccorder de droit ; une ambiguïté réelle est mise en quarantaine ou
+   refusée, jamais réparée par élargissement automatique. Concurrence grant/archive et non-recréation au
+   démarrage couvertes par des tests.
+6. **Délégation (D4)** : l'acteur ne peut attribuer un rôle dont un module/action **ou la portée effective**
+   dépasse ses propres droits dans l'établissement cible ; comparaison sur la matrice canonique effective
+   (global / pays / école, capacités héritées et portée métier comprises), jamais sur des nombres de permissions
+   ni des libellés ; fail-closed si la résolution est ambiguë ; appliquée à tous les chemins
+   d'attribution/provisionnement et de délégation, sans élargissement indirect par la matrice.
+7. **Portée multirôle (D5)** : union des droits conservée ; la portée est calculée **par action et par rôle actif
+   qui porte la permission**, dans le tenant courant ; un autre rôle n'élargit une portée que s'il porte
+   explicitement la même action avec la portée supérieure légitime. Jamais de portée déduite du rôle primaire,
+   de la sélection UI ou du libellé. Périmètres stricts Parent/Élève et plateforme préservés.
 
-## 4. Qui peut faire quoi (proposition)
+## 4. Qui peut faire quoi (cible arbitrée)
 
 | Action | Superadmin | Admin Pays | Admin School | Autres profils école |
 |---|---|---|---|---|
-| Créer / archiver un rôle catalogue | oui | non | non (arbitrage : rôles locaux ?) | non |
+| Créer / archiver un rôle catalogue | oui (archivage : 409 si affecté, D2) | non | non (rôles locaux hors mandat) | non |
 | Configurer la matrice globale | oui | non | non | non |
-| Surcharge matrice par établissement | oui | non | arbitrage (dans la limite de ses propres droits) | non |
+| Surcharge matrice pays / établissement | oui | non | non (O-5 : 403) | non |
 | Libellé global (ADMIN-02B) | oui | non | non | non |
-| Libellé local (école) | lecture | non | **oui** | non, sauf jeton dédié |
-| Attribuer un rôle | `COUNTRY_ADMIN`/`SCHOOL_ADMIN` | `SCHOOL_ADMIN` (validation Superadmin) | rôles école, **dans la limite de ses droits** | si `Utilisateurs:UPDATE`, **dans la limite de ses droits** |
+| Libellé local (école) | consultation et configuration (console de configuration, sans données scolaires) | non | **oui**, permission dédiée | non par défaut |
+| Attribuer un rôle | compétences plateforme existantes, bornées et testées | compétences existantes, bornées et testées | rôles école, **dans la limite de ses droits (D4)** | si permission d'attribution, **dans la limite de ses droits (D4)** |
 
 ## 5. Compatibilité
 
@@ -147,17 +170,20 @@ comparaison `principal.role === <libellé>` dans du code nouveau.
 | Libellé local figé dans un document officiel | Instantané à l'émission (bulletins), pas de réécriture rétroactive |
 | Cache Mobile hors ligne périmé | Invalidation au retour en ligne, repli global |
 
-## 7. Arbitrages CTO requis
+## 7. Arbitrages CTO D1–D6 (décidés)
 
-1. Critère d'admission Web/Mobile : dynamique (proposé) ou liste blanche administrable ?
-2. Archivage d'un rôle attribué : refus 409 (#1200) ou cascade ?
-3. Libellé local : Admin School seul, ou jeton dédié délégable ? Parent/Élève renommables localement ?
-4. Rôles personnalisés **propres à un établissement** (colonne `establishment_roles.school_id` nullable) : à
-   ouvrir maintenant ou plus tard ? (Non requis par le mandat ; impacte l'unicité `role_code`.)
-5. Multirôle : union des droits (actuel) ou rôle actif exclusif par session (sélecteur Web/Mobile) ?
-6. Délégation : contrôle sur la matrice effective (proposé) ou sur `establishment_role_delegation_permissions` ?
+Source : [commentaire officiel du CTO sur #1234](https://github.com/Somafrik-education/Somafrik/pull/1234#issuecomment-7921475174),
+qui fait foi ; détail opérationnel dans `IMPLEMENTATION-PLAN.md` §1.
 
-Révision 2 : correspondance avec `IMPLEMENTATION-PLAN.md` §1 — question 1 ↔ D1, 2 ↔ D2, 3 ↔ D6, 5 ↔ D5,
-6 ↔ D4 ; la question 4 reste hors plan. Les surcharges RBAC par pays/établissement existantes
-(`role_module_permissions.scope_type`) sont isolées et prioritaires dans l'ordre établissement > pays > global
-(O-0..O-4) : le modèle des libellés locaux peut s'aligner sur cette même hiérarchie.
+| # | Décision | Section |
+|---|---|---|
+| D1 | Admission dynamique fail-closed (rôle actif, catalogue canonique actif, permission effective de lecture) ; pas de liste blanche ni de libellé ; ouverture après S1–S3 puis C1 | §3 point 3 |
+| D2 | Archivage : 409 `ROLE_HAS_ACTIVE_ASSIGNMENTS`, pas de cascade ; aucun droit résiduel ; démarrage sans réaccord | §3 point 5 |
+| D3 | #1200 : extraction contrôlée (garde d'archivage → S3, identité → C1), A1 reconstruite sur `develop` qualifié ; #1200 inchangée et HOLD ; SECURITY-TENANT-01 préservé | `IMPLEMENTATION-PLAN.md` §4 |
+| D4 | Délégation : ni module/action ni portée supérieurs aux siens, matrice canonique effective, fail-closed | §3 point 6 |
+| D5 | Union conservée ; portée par action et par rôle porteur | §3 point 7 |
+| D6 | Libellés locaux additifs, fallback local > global > canonique, permission dédiée, Superadmin en console, pas d'unicité du texte, Parent/Élève renommables, catalogue global conservé | §2 |
+
+Les surcharges RBAC par pays/établissement existantes (`role_module_permissions.scope_type`) sont isolées et
+prioritaires dans l'ordre établissement > pays > global (O-0..O-4) : les libellés locaux suivent la même
+hiérarchie (établissement > global > canonique).

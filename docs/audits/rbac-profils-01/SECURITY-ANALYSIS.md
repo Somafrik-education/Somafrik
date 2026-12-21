@@ -3,7 +3,10 @@
 > Révision 2 (revue CTO de #1234) : G-5 et G-13 rejoués avec des comptes valides, délégation et multirôle prouvés
 > par opération métier et **reclassés P0 sécurité**, isolation à deux pays, Parent/Élève, surcharges par
 > établissement. Identifiants : `evidence/repro-run.json` (banc principal) et `evidence/complements-run.json`
-> (banc complémentaire, préfixes `K-`, `P-`, `X-`, `O-`, `D-`, `M-`).
+> (banc complémentaire, préfixes `K-`, `V-`, `P-`, `X-`, `O-`, `D-`, `M-`).
+> Révision 3 : exigences alignées sur les arbitrages CTO **D1–D6 décidés**
+> ([commentaire officiel](https://github.com/Somafrik-education/Somafrik/pull/1234#issuecomment-7921475174)) ;
+> PROVISEUR seul requalifié (V-1/V-2) ; Enseignant + Préfet qualifié par opération (V-3/V-4).
 
 Principe directeur : **aucune décision d'autorisation ne doit dépendre d'un libellé visible**, et l'attribution
 d'un droit fonctionnel ne doit jamais lever une restriction de périmètre (Enseignant, Parent, Élève) ni ouvrir
@@ -54,6 +57,9 @@ Rejeu dans la fenêtre de grâce (B-NAT-MREFRESH-REPLAY-*) : 200 renvoyant le je
 - Correction de la révision 1 : la liste « Publier communications, Valider bulletins, Valider examens… » provenait
   du catalogue `establishment_role_permissions` ; les **permissions effectives** mesurées ne diffèrent que de
   deux entrées. La conclusion (escalade réelle) est inchangée et désormais démontrée par une écriture.
+- Règle cible (**D4, décidé**) : l'acteur ne peut attribuer un rôle dont un module/action ou la portée effective
+  dépasse ses propres droits dans l'établissement cible ; comparaison sur la matrice canonique effective (global /
+  pays / école), jamais sur des nombres ou des libellés ; fail-closed si ambigu ; tous chemins d'attribution.
 - Aggravation à l'ouverture des profils personnalisés : un rôle personnalisé peut porter n'importe quelle
   matrice ; tant qu'il n'existe aucune règle de délégation, l'admettre à la connexion (RC-01/RC-02) donne à tout
   détenteur de « Gérer utilisateurs » la capacité d'attribuer des droits arbitraires.
@@ -64,7 +70,10 @@ Rejeu dans la fenêtre de grâce (B-NAT-MREFRESH-REPLAY-*) : 200 renvoyant le je
   `role_module_permissions` ni les sessions ; `applyEstablishmentCatalogFailClosed` conserve une clé absente du
   catalogue (`catalog === undefined ⇒ true`).
 - Exécution : droits identiques avant/après archivage [C-ARCH-2]. Masqué aujourd'hui par RC-01/RC-02 ; **devient
-  P0 dès que la connexion des profils personnalisés est ouverte**.
+  P0 dès que la connexion des profils personnalisés est ouverte** (traité par S3, avant toute ouverture).
+- Règle cible (**D2, décidé**) : `409 ROLE_HAS_ACTIVE_ASSIGNMENTS` transactionnel tant qu'une affectation active
+  existe, sans cascade ; clé archivée ou inconnue ⇒ aucun droit (hors rôles système protégés vérifiés), y compris
+  pour une session antérieure ; démarrage sans réaccord de droit ; ambiguïté réelle mise en quarantaine ou refusée.
 
 ### S-03 — **P0 sécurité** — Contournement des restrictions métier par union multirôle
 
@@ -81,9 +90,13 @@ Rejeu dans la fenêtre de grâce (B-NAT-MREFRESH-REPLAY-*) : 200 renvoyant le je
   `requirePermission`), la portée « tout l'établissement » vient du libellé Comptable.
 - Même mécanisme attendu pour `TEACHER + SUPERVISOR` (« Surveillant » est dans la même liste) dès que RC-01 sera
   levé, et pour toute combinaison Enseignant + rôle personnalisé si la portée est déduite du libellé.
-- Règle cible : la portée d'une lecture/écriture est déterminée **par le rôle qui porte la permission utilisée**
-  (une permission Enseignant reste bornée aux classes affectées) ; jamais par le libellé primaire ni par la
-  présence d'un autre libellé.
+- Contre-exemple conforme exécuté : Enseignant + Préfet sans classe affectée lit la liste complète en Web [V-3]
+  et en session Mobile « teacher » [V-4] ; légitime selon D5, car le Préfet porte lui-même `Élèves:READ` avec la
+  portée établissement. L'écriture (notes hors classe affectée) reste NON TESTÉ.
+- Règle cible (**D5, décidé**) : union des droits conservée ; la portée est calculée par action et par rôle actif
+  qui porte cette action, dans le tenant courant ; un autre rôle n'élargit une portée que s'il porte
+  explicitement la même action avec la portée supérieure légitime ; jamais de portée déduite de l'ordre du rôle
+  primaire, de la sélection UI ou d'un libellé.
 
 ### S-04 — P2 — Libellé brut dans le JWT Mobile
 
@@ -120,15 +133,22 @@ permet l'énumération. Préexistant.
 | Démarrage serveur | **échec global** | non proportionné (RC-06) |
 | UI Web rôle vide | Super Admin | **non** (S-06, UI seulement) |
 
-## 4. Exigences de sécurité pour les PR correctives (bloquantes)
+## 4. Exigences de sécurité pour les PR correctives (bloquantes, arbitrages D1–D6)
 
-1. Aucune liste de libellés ne décide l'accès ni la portée ; décision sur `roleKeys` actifs + catalogue actif +
-   permissions, portée portée par le rôle qui détient la permission.
+1. **D1** : admission fail-closed sur `roleKeys` actifs + catalogue canonique actif + permission effective de
+   lecture d'un module exposé ; aucune liste blanche ni libellé ; contrats Parent, Élève, Superadmin, Admin Pays,
+   abonnement, identification et verrouillage inchangés.
 2. Superadmin et Admin Pays ne passent jamais par le chemin « rôle personnalisé » ; G-7, G-9, X-9..X-11 restent des
-   tests bloquants.
-3. Un rôle archivé ou inconnu au catalogue ne produit **aucun** droit (sauf rôles système protégés).
-4. Délégation : `permissions(rôle attribué) ⊆ permissions effectives(attributeur)` dans l'établissement, contrôlée
-   côté serveur ; D-7 doit devenir 403 sur la **grant** (D-5).
-5. M-3 et M-4 doivent devenir 403 (ou liste limitée aux classes affectées) sans régression de M-1, M-2, Parent, Élève.
-6. **Aucune PR qui ouvre l'accès dynamique aux profils (Web ou Mobile) ne peut être fusionnée avant que 3, 4 et 5
-   soient fusionnés et verts** (cf. `IMPLEMENTATION-PLAN.md` §2).
+   tests bloquants. La console de libellés Superadmin (D6) n'expose aucune donnée scolaire.
+3. **D2** : un rôle archivé ou inconnu au catalogue ne produit **aucun** droit (sauf rôles système protégés
+   vérifiés), y compris sur session antérieure ; archivage refusé en 409 tant qu'une affectation active existe.
+4. **D4** : délégation bornée par la matrice canonique effective de l'acteur (module × action × portée) dans
+   l'établissement cible, contrôlée côté serveur sur tous les chemins ; D-5 et G-10 deviennent 403
+   `PRIVILEGE_ESCALATION`, D-7 inatteignable.
+5. **D5** : M-3 et M-4 deviennent conformes (liste limitée aux classes affectées ou 403) sans régression de M-1,
+   M-2, V-3, V-4, Parent, Élève.
+6. **D6** : aucune décision d'autorisation sur un libellé local ; JWT d'autorisation et droits inchangés par un
+   renommage ; configuration des libellés isolée par établissement.
+7. **Aucune ouverture d'accès dynamique (Web ou Mobile) avant intégration et qualification de S1, S2, S3 et C1**
+   (cf. `IMPLEMENTATION-PLAN.md` §2) ; SECURITY-TENANT-01 (`scopeSql`, gardes de provenance) préservé dans toute
+   réintégration de #1200 (D3).
