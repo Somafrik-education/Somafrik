@@ -8,7 +8,7 @@
 | Élément | Valeur |
 |---|---|
 | Dépôt | `Somafrik-education/Somafrik` |
-| Base | `develop` @ `5fe03152c882bf204782326df39eabc48f721c34` (merge #1215, intégré par merge) ; révision 1 sur `8f17f00` et `398290d` ; code produit audité identique, bancs rejoués sans différence (`EVIDENCE.md` §1) |
+| Base | `develop` @ `e3669232b55f7a0fa23e8b4508e677becc36f1b1` (merge #1217, intégré par merge, révision 3) ; révision 2 sur `5fe0315` ; révision 1 sur `8f17f00` et `398290d` ; code produit audité identique, bancs rejoués sans différence (`EVIDENCE.md` §1) |
 | Branche | `audit/rbac-profils-01` |
 | Date | 2026-12-21 |
 | Priorité | P0 (chantier Pédagogie gelé) |

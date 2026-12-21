@@ -6,7 +6,7 @@
 |---|---|
 | Dépôt | `Somafrik-education/Somafrik` |
 | Branche | `audit/rbac-profils-01` (PR #1234, DRAFT / HOLD / NO MERGE) |
-| Base (`origin/develop`) | `5fe03152c882bf204782326df39eabc48f721c34` (merge #1215), intégrée dans la branche par un commit de merge (aucune réécriture) |
+| Base (`origin/develop`) | `e3669232b55f7a0fa23e8b4508e677becc36f1b1` (merge #1217, révision 3), intégrée par commit de merge (aucune réécriture) ; écart avec `5fe0315` : migrations opérateur H4 non activées (`backend/db/migrations/20261210_*`, non référencées par `repository.init()`), leur test, une note — aucun fichier produit audité |
 | Bases précédentes | `398290d` puis `8f17f00` (révision 1) ; écart avec `5fe0315` : migrations SECURITY-TENANT-01 non activées (`backend/db/migrations/20261208_*`, non chargées par `repository.init()`), leurs tests, `scripts/ci-fast-01.test.js` — aucun fichier produit audité |
 | Commit révision 1 | `6cdd7cf99b6e4f48021c90c904b3530cd5697e95` |
 | HEAD, merge-base, ahead/behind, diffstat | dans la description de #1234 (un fichier ne peut pas contenir le SHA du commit qui le crée) ; recalculables par §1.1 |
@@ -15,7 +15,9 @@
 Révision 2 : les trois scripts ont été rejoués sur `5fe0315` après le merge (163 + 84 entrées, 0 écart de statut
 avec `8f17f00`). Révision 3 : garde réécrite, bancs rejoués sur un **cluster neuf** avec bases fixtures uniques :
 163 + 88 entrées (84 + V-1..V-4), **0 écart de statut** sur les 247 identifiants communs ; auto-test 23/23. Les
-fichiers `evidence/*.json` sont les sorties de la révision 3.
+fichiers `evidence/*.json` sont les sorties de la révision 3. Après le merge de `e3669232b`, les trois scripts ont été rejoués sur
+l'arbre fusionné : auto-test 23/23, 163 et 88 entrées, **0 écart de statut**, fixtures supprimées, cluster limité à
+`postgres` et aux gabarits (sorties hors dépôt, non substituées aux preuves versionnées).
 
 ### 1.1 Vérification indépendante
 
