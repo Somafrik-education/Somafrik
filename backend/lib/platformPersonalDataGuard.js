@@ -11,6 +11,7 @@
  */
 
 const { isSuperAdminPrincipal, SUPER_ADMIN_ROLE_LABELS } = require("./superadminPrincipal");
+const { PEDAGOGICAL_PROGRESS_ROUTE_KEYS } = require("./pedagogicalProgressRbacPolicy");
 
 const PLATFORM_PERSONAL_DATA_DENY = "PLATFORM_PERSONAL_DATA_DENIED";
 
@@ -48,6 +49,9 @@ const PERSONAL_DATA_FEATURE_NAMES = Object.freeze([
   "Messages",
   "Documents",
   "Examens",
+  // PEDAGO-PROGRESSION-01 : contenus pédagogiques des établissements.
+  "Progression pédagogique",
+  "Progression pédagogique — Valider",
 ]);
 
 const PERSONAL_DATA_ALIAS_TOKENS = Object.freeze([
@@ -243,6 +247,8 @@ const SCHOOL_PERSONAL_DATA_FORBIDDEN_FOR_PLATFORM = Object.freeze([
   "GET /api/audit",
   "GET /api/privacy/erasure-requests",
   "POST /api/privacy/erasure-requests/:requestId/execute",
+  // PEDAGO-PROGRESSION-01 : toutes les routes du module (aucun accès plateforme aux contenus).
+  ...PEDAGOGICAL_PROGRESS_ROUTE_KEYS,
 ]);
 
 const FORBIDDEN_ROUTE_SET = new Set(SCHOOL_PERSONAL_DATA_FORBIDDEN_FOR_PLATFORM);

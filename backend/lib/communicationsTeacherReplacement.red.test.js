@@ -367,7 +367,10 @@ function outboxEventTypesFromSchema() {
   const teacherTypes = [...teacherOutbox.matchAll(eventTypePattern)].map((m) => m[1]);
   const sweep = read("backend/lib/communicationsPaymentDueSweep.js");
   const sweepTypes = [...sweep.matchAll(/PD_EVENT = "([^"]+)"/g)].map((m) => m[1]);
-  return [...new Set([...matches, ...teacherTypes, ...sweepTypes])].sort();
+  // PEDAGO-PROGRESSION-01 / PR 3 : producteur applicatif (même transaction que la mutation).
+  const pedagoTypes = [...read("backend/lib/pedagogicalProgressNotifications.js")
+    .matchAll(/: "(pedagogy\.(?:chapter|progress)\.[a-z_]+)"/g)].map((m) => m[1]);
+  return [...new Set([...matches, ...teacherTypes, ...sweepTypes, ...pedagoTypes])].sort();
 }
 
 test("RED-TR-02 — mapping dispatcher → TEACHER_REPLACEMENT", () => {
@@ -776,17 +779,23 @@ test("RED-TR-26 — non-régression TIMETABLE_CHANGED : remplacement n'incrémen
   });
 });
 
-test("RED-TR-27 — AUDIT-COM-FINAL matrice 9/9", () => {
+test("RED-TR-27 — AUDIT-COM-FINAL matrice 15/15", () => {
   const wired = outboxEventTypesFromSchema();
   assert.ok(wired.includes(TR_EVENT));
   const mapped = wired.map((eventType) => mapDispatcherEventToLotI(eventType)).filter(Boolean).sort();
-  assert.equal(LOT_I_EVENTS.length, 9);
-  assert.equal(mapped.length, 9);
+  assert.equal(LOT_I_EVENTS.length, 15);
+  assert.equal(mapped.length, 15);
   assert.deepEqual(mapped, [
     "ANNOUNCEMENT_PUBLISHED",
     "GRADE_PUBLISHED",
     "PAYMENT_DUE",
     "PAYMENT_RECEIVED",
+    "PEDAGO_CHAPTER_COMPLETED",
+    "PEDAGO_CHAPTER_REOPENED",
+    "PEDAGO_CHAPTER_STARTED",
+    "PEDAGO_CORRECTION_REQUESTED",
+    "PEDAGO_PROGRESS_SUBMITTED",
+    "PEDAGO_PROGRESS_VALIDATED",
     "REPORT_CARD_PUBLISHED",
     "STUDENT_ABSENT",
     "STUDENT_LATE",

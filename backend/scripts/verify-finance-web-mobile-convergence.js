@@ -136,7 +136,7 @@ function sourceGuards() {
   assert.doesNotMatch(studentPayments, /studentsData as PaymentStudent/);
   assert.doesNotMatch(studentPayments, /getStudents\(/);
 
-  assert.match(outbox, /OUTBOX_ALLOWED_DOMAINS = \["messages", "presences", "notes"\]/);
+  assert.match(outbox, /OUTBOX_ALLOWED_DOMAINS = \["messages", "presences", "notes", "pedagogical_progress"\]/);
   assert.doesNotMatch(outbox, /"payments"/);
   assert.doesNotMatch(outboxRuntime, /createSchoolPayment/);
   assert.doesNotMatch(outboxRuntime, /case "payments"/);

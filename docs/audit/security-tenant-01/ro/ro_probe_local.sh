@@ -3,19 +3,52 @@
 # Propriétaire simulé NON superuser avec CREATEROLE (profil probable de l'utilisateur Render par défaut).
 # Données fictives. Aucun accès distant. Usage (racine du dépôt, dépendances backend installées) :
 #   PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=… [OTHER_PGPORT=<port d'un 2e cluster local jetable>] \
-#     bash docs/audit/security-tenant-01/ro/ro_probe_local.sh
+#     NODE_ENV=test RO_PROBE_EXPECTED_SYSTEM_IDENTIFIER=<id> bash docs/audit/security-tenant-01/ro/ro_probe_local.sh
 # OTHER_PGPORT (facultatif) : second cluster local, même superuser, pour la révocation sur un MAUVAIS cluster portant
 # un rôle homonyme (marqueur recopié). Sans lui, ce cas est rejoué par un expected_cluster faux sur le même cluster.
 set -uo pipefail
-case "${PGHOST:-}" in 127.0.0.1|localhost|::1) ;; *) echo "REFUS : PGHOST doit être loopback"; exit 2 ;; esac
+die() { echo "REFUS : $*" >&2; exit 2; }
+case "${PGHOST:-}" in 127.0.0.1|localhost|::1) ;; *) die "PGHOST doit être loopback";; esac
+[ "${NODE_ENV:-}" = test ] || die "NODE_ENV=test requis"
+[ -z "${RENDER:-}${PGSERVICE:-}${PGSERVICEFILE:-}${PGHOSTADDR:-}${PGOPTIONS:-}" ] || die "environnement ou surcharge de connexion interdite"
 export PGPORT="${PGPORT:-5432}"
+[[ "$PGPORT" =~ ^[0-9]+$ ]] || die "port invalide"
+# Approbation explicite d'un cluster local dédié, avec sentinelle et aucune base métier.
+guard_cluster() {
+  local port="$1" expected="$2" actual local_check
+  [[ "$port" =~ ^[0-9]+$ && "$expected" =~ ^[0-9]{6,20}$ ]] || die "identifiant système de cluster approuvé requis"
+  actual=$(psql -X -qAt -v ON_ERROR_STOP=1 -p "$port" -d postgres <<'SQL'
+BEGIN READ ONLY;
+SELECT CASE WHEN
+  (SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname=current_user)
+  AND EXISTS (SELECT 1 FROM pg_catalog.pg_database WHERE datname='somafrik_disposable_test_cluster'
+    AND pg_catalog.shobj_description(oid,'pg_database')='somafrik:disposable-test-cluster')
+  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_database WHERE datname NOT IN ('postgres','template0','template1','somafrik_disposable_test_cluster'))
+  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname IN ('somafrik_audit_ro','somafrik_ro_probe_owner'))
+  THEN (SELECT system_identifier::text FROM pg_catalog.pg_control_system()) ELSE 'REFUS' END;
+ROLLBACK;
+SQL
+) || die "lecture du cluster impossible"
+  [ "$actual" = "$expected" ] || die "cluster non jetable, non approuvé ou noms réservés déjà présents"
+  local_check=$(psql -X -qAt -v ON_ERROR_STOP=1 -p "$port" -d postgres <<'SQL'
+SELECT pg_backend_pid() AS bpid, current_setting('data_directory') AS ddir \gset
+\! test "$(awk '/^PPid/{print $2}' /proc/:bpid/status 2>/dev/null)" = "$(head -1 :ddir/postmaster.pid 2>/dev/null)" && echo LOCAL_OK || echo LOCAL_KO
+SQL
+) || die "preuve du postmaster local impossible"
+  [ "$local_check" = LOCAL_OK ] || die "serveur non local (proxy/tunnel)"
+}
+guard_cluster "$PGPORT" "${RO_PROBE_EXPECTED_SYSTEM_IDENTIFIER:-}"
+if [ -n "${OTHER_PGPORT:-}" ]; then
+  [ "$OTHER_PGPORT" != "$PGPORT" ] && [ "${OTHER_RO_PROBE_EXPECTED_SYSTEM_IDENTIFIER:-}" != "${RO_PROBE_EXPECTED_SYSTEM_IDENTIFIER:-}" ] || die "second cluster distinct requis"
+  guard_cluster "$OTHER_PGPORT" "${OTHER_RO_PROBE_EXPECTED_SYSTEM_IDENTIFIER:-}"
+fi
 ROOT=$(git rev-parse --show-toplevel) || exit 2; cd "$ROOT"; RO=docs/audit/security-tenant-01/ro
 D=somafrik_ro_probe; DO=somafrik_ro_probe_other; OWN=somafrik_ro_probe_owner; OWNPW="probe-owner-$$-$RANDOM"; ROPW="probe-ro-$$-$RANDOM"
 SU="psql -X -q -v ON_ERROR_STOP=1 -d postgres"
 cleanup() { $SU -c "DROP DATABASE IF EXISTS $D WITH (FORCE)" 2>/dev/null; $SU -c "DROP DATABASE IF EXISTS $DO WITH (FORCE)" 2>/dev/null
   $SU -c "DROP DATABASE IF EXISTS somafrik_ro_probe_closed WITH (FORCE)" 2>/dev/null
   $SU -c "DROP ROLE IF EXISTS somafrik_audit_ro" 2>/dev/null; $SU -c "DROP ROLE IF EXISTS $OWN" 2>/dev/null; }
-cleanup
+# Pas de nettoyage initial : les noms préexistants sont refusés par la garde.
 $SU -c "CREATE ROLE $OWN LOGIN CREATEROLE NOSUPERUSER PASSWORD '$OWNPW'"
 $SU -c "CREATE DATABASE $D OWNER $OWN"; $SU -c "CREATE DATABASE $DO OWNER $OWN"
 # Schéma applicatif créé par le propriétaire (comme en préproduction), puis 2 établissements fictifs.
@@ -160,7 +193,6 @@ $SU -qc "DROP ROLE somafrik_audit_ro" >/dev/null
 if [ -n "${OTHER_PGPORT:-}" ]; then
   echo "-- second cluster local (port distinct) portant un rôle homonyme au marqueur recopié du premier cluster"
   SU2="psql -X -q -v ON_ERROR_STOP=1 -p $OTHER_PGPORT -d postgres"
-  $SU2 -c "DROP ROLE IF EXISTS somafrik_audit_ro" >/dev/null 2>&1
   $SU2 -c "CREATE ROLE somafrik_audit_ro LOGIN" -c "COMMENT ON ROLE somafrik_audit_ro IS 'somafrik:security-tenant-01:ro-audit:v1:cluster=$CL:db=$D:dboid=1:fp=x'" >/dev/null
   other() { psql -X -p "$OTHER_PGPORT" -d postgres -v ON_ERROR_STOP=1 "$@" 2>&1; }
   step "révocation sur le mauvais cluster (expected_cluster du bon)" 3 other "${REV[@]}"

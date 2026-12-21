@@ -1,6 +1,6 @@
 {
   "generatedBy": "scripts/mono-t1-route-inventory.js",
-  "total": 393,
+  "total": 416,
   "routes": [
     {
       "method": "POST",
@@ -881,6 +881,796 @@
       "existingHttpTests": [
         "backend/lib/paginatedSchoolReads.http.pg.test.js"
       ],
+      "monoT1Tests": []
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/pedagogical-progress/chapters/:chapterId",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 88,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "PATCH /api/v2/pedagogical-progress/chapters/:chapterId"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:UPDATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/pedagogical-progress/chapters/:chapterId/archive",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 89,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "POST /api/v2/pedagogical-progress/chapters/:chapterId/archive"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:DELETE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/pedagogical-progress/chapters/:chapterId/complete",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 94,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "POST /api/v2/pedagogical-progress/chapters/:chapterId/complete"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:CREATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/pedagogical-progress/chapters/:chapterId/history",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 79,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "GET /api/v2/pedagogical-progress/chapters/:chapterId/history"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:READ"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "FAIBLE",
+        "reason": "lecture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/pedagogical-progress/chapters/:chapterId/progress",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 93,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "POST /api/v2/pedagogical-progress/chapters/:chapterId/progress"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:CREATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/pedagogical-progress/chapters/:chapterId/reopen",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 96,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "POST /api/v2/pedagogical-progress/chapters/:chapterId/reopen"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:UPDATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/pedagogical-progress/chapters/:chapterId/request-correction",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 100,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "POST /api/v2/pedagogical-progress/chapters/:chapterId/request-correction"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique — Valider:CREATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/pedagogical-progress/chapters/:chapterId/start",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 92,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "POST /api/v2/pedagogical-progress/chapters/:chapterId/start"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:CREATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/pedagogical-progress/chapters/:chapterId/submit",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 95,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "POST /api/v2/pedagogical-progress/chapters/:chapterId/submit"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:CREATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/pedagogical-progress/chapters/:chapterId/validate",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 99,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "POST /api/v2/pedagogical-progress/chapters/:chapterId/validate"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique — Valider:CREATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/pedagogical-progress/courses",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 77,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "GET /api/v2/pedagogical-progress/courses"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:READ"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "FAIBLE",
+        "reason": "lecture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/pedagogical-progress/courses/:schoolCourseId/program",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 78,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "GET /api/v2/pedagogical-progress/courses/:schoolCourseId/program"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:READ"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "FAIBLE",
+        "reason": "lecture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/pedagogical-progress/courses/:schoolCourseId/program",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 84,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "POST /api/v2/pedagogical-progress/courses/:schoolCourseId/program"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:CREATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/pedagogical-progress/journal",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 80,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "GET /api/v2/pedagogical-progress/journal"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:READ"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "FAIBLE",
+        "reason": "lecture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/pedagogical-progress/programs/:programId",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 85,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "PATCH /api/v2/pedagogical-progress/programs/:programId"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:UPDATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/pedagogical-progress/programs/:programId/chapters",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 86,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "POST /api/v2/pedagogical-progress/programs/:programId/chapters"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:CREATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/pedagogical-progress/programs/:programId/reorder",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 87,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "POST /api/v2/pedagogical-progress/programs/:programId/reorder"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:UPDATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/pedagogical-progress/settings",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 72,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "GET /api/v2/pedagogical-progress/settings"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Paramètres Établissement:READ"
+      ],
+      "allowedRoles": [
+        "PREFET_ETUDES",
+        "PROVISEUR",
+        "SCHOOL_ADMIN"
+      ],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "FAIBLE",
+        "reason": "lecture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/pedagogical-progress/settings/classes/:classId",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 74,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "PUT /api/v2/pedagogical-progress/settings/classes/:classId"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Paramètres Établissement:UPDATE"
+      ],
+      "allowedRoles": [
+        "SCHOOL_ADMIN"
+      ],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/pedagogical-progress/settings/school",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 73,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "PUT /api/v2/pedagogical-progress/settings/school"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Paramètres Établissement:UPDATE"
+      ],
+      "allowedRoles": [
+        "SCHOOL_ADMIN"
+      ],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/pedagogical-progress/students/:studentId/journal",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 104,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "GET /api/v2/pedagogical-progress/students/:studentId/journal"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:READ"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "FAIBLE",
+        "reason": "lecture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/pedagogical-progress/students/:studentId/overview",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 103,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "GET /api/v2/pedagogical-progress/students/:studentId/overview"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:READ"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "FAIBLE",
+        "reason": "lecture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/pedagogical-progress/validations",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 81,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "GET /api/v2/pedagogical-progress/validations"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique — Valider:READ"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "FAIBLE",
+        "reason": "lecture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
       "monoT1Tests": []
     },
     {
@@ -3376,9 +4166,11 @@
       },
       "existingTests": [
         "backend/lib/platformPersonalDataGuard.test.js",
+        "backend/lib/rollCallRoles.http.pg.test.js",
         "backend/lib/studentAccessCards.scan.http.pg.test.js"
       ],
       "existingHttpTests": [
+        "backend/lib/rollCallRoles.http.pg.test.js",
         "backend/lib/studentAccessCards.scan.http.pg.test.js"
       ],
       "monoT1Tests": []

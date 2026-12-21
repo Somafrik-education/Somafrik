@@ -181,6 +181,8 @@ Sinon : `RO_ACTIVATION_REFUSED`, le rôle reste `NOLOGIN`, et on révoque (§ 6)
 
 ### 3.8 Exécution intégrale sur PostgreSQL 16 local jetable
 
+**Garde renforcée lors de l'intégration :** la sonde exige désormais `NODE_ENV=test`, un identifiant système explicite `RO_PROBE_EXPECTED_SYSTEM_IDENTIFIER`, un cluster PostgreSQL 16 local dédié avec la base sentinelle `somafrik_disposable_test_cluster` portant le commentaire `somafrik:disposable-test-cluster`, aucune base métier ni rôle réservé préexistant. Elle refuse les tunnels, les surcharges de connexion et Render avant tout DDL. Le second cluster éventuel exige son propre `OTHER_RO_PROBE_EXPECTED_SYSTEM_IDENTIFIER`. Aucun nettoyage initial de noms préexistants. Ne jamais marquer un cluster réel comme jetable. La sortie de référence historique ci-dessous est conservée, pas présentée comme un nouveau rejeu sur develop.
+
 `ro_probe_local.sh` rejoue la procédure de bout en bout avec un **propriétaire simulé non superuser doté de `CREATEROLE`** (profil probable de l'utilisateur Render par défaut) :
 - propriétaire du schéma applicatif ;
 - données fictives ;
