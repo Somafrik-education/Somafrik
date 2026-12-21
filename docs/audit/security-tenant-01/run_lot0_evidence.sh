@@ -18,6 +18,12 @@ EVID="$HERE/evidence"
 exec 3>&2
 die() { echo "T01_RUNNER ÉCHEC : $*" >&3; exit 1; }
 
+# Rejeu historique : les attentes de boot sont celles du backend audité, pas du HEAD courant.
+BASE="1d3429d93b5fd3245e33c3e02628b14d50e37c26"
+git -C "$REPO" cat-file -e "$BASE^{commit}" 2>/dev/null || die "SHA historique indisponible : $BASE"
+git -C "$REPO" diff --quiet "$BASE" -- backend || die "backend distinct du SHA audité : utiliser un worktree historique jetable"
+BACKEND="inchangé depuis develop@$BASE"
+
 # --- Garde locale explicite -----------------------------------------------------------------------
 export PGHOST="${PGHOST:-127.0.0.1}" PGPORT="${PGPORT:-5432}" PGUSER="${PGUSER:-postgres}"
 case "$PGHOST" in 127.0.0.1|localhost|::1) ;; *) die "PGHOST non local ($PGHOST)";; esac
@@ -87,8 +93,6 @@ expect_fail() {
 hdr() { printf '# %s\n# PostgreSQL : %s\n# Backend : %s ; scripts d'"'"'audit : docs/audit/security-tenant-01 (arbre de travail)\n# Bases jetables locales, suffixe %s (supprimées en fin d'"'"'exécution)\n\n' \
   "$1" "$("${PSQL[@]}" -tA -d postgres -c 'SHOW server_version')" "$BACKEND" "$SFX"; }
 
-BASE="$(git -C "$REPO" merge-base HEAD origin/develop)"
-if git -C "$REPO" diff --quiet "$BASE" -- backend; then BACKEND="inchangé depuis develop@$BASE"; else BACKEND="MODIFIÉ par rapport à develop@$BASE"; fi
 mkdir -p "$EVID"
 
 # --- 06 : boots (H6 et idempotence) ---------------------------------------------------------------

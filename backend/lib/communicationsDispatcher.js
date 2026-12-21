@@ -42,6 +42,13 @@ const EVENT_EXTERNAL_CHANNEL_POLICY = Object.freeze({
   "planning.timetable.changed": ["PUSH", "EMAIL"],
   "planning.teacher.replacement": ["PUSH", "EMAIL"],
   "notification.manual": ["PUSH", "EMAIL"],
+  // PEDAGO-PROGRESSION-01 / PR 3 : IN_APP (persisté par processOneEvent) + PUSH ; jamais EMAIL.
+  "pedagogy.chapter.started": ["PUSH"],
+  "pedagogy.chapter.completed": ["PUSH"],
+  "pedagogy.progress.submitted": ["PUSH"],
+  "pedagogy.progress.validated": ["PUSH"],
+  "pedagogy.progress.correction_requested": ["PUSH"],
+  "pedagogy.chapter.reopened": ["PUSH"],
 });
 
 const EVENT_MANDATORY_CHANNEL_POLICY = Object.freeze({
@@ -206,6 +213,17 @@ async function schoolPolicyForTarget({ adapter, store, schoolId }) {
   }
 }
 
+/**
+ * Lecture des préférences / politique au moment du fan-out. Le store Clients du worker n'expose
+ * pas `one`/`all` directement : on utilise sa liaison SQL (comme l'adaptateur de livraison), faute
+ * de quoi les préférences utilisateur et la politique établissement seraient lues comme absentes
+ * (valeurs par défaut : tous canaux ouverts).
+ */
+function policyQueryable(store) {
+  if (store && typeof store.bind === "function" && typeof store.all !== "function") return store.bind({});
+  return store;
+}
+
 async function dispatchCommunication({
   eventKey,
   eventType,
@@ -243,21 +261,22 @@ async function dispatchCommunication({
     logger,
     channels: providerChannels,
     resolveRecipientChannels: async (target) => {
+      const policyStore = policyQueryable(store);
       const resolvedType = target.event_type || eventType || eventTypeFromKey(target.event_key);
       const enabled = await loadEnabledChannels({
         adapter,
-        store,
+        store: policyStore,
         userId: target.user_id,
         schoolId: target.school_id || schoolId,
       });
       const schoolPolicy = await schoolPolicyForTarget({
         adapter,
-        store,
+        store: policyStore,
         schoolId: target.school_id || schoolId,
       });
       const recipientInput = await resolveTargetPolicyInput({
         adapter,
-        store,
+        store: policyStore,
         target,
         schoolId,
       });
@@ -299,21 +318,22 @@ async function dispatchProcessedEvents({
     logger,
     channels: policyChannels,
     resolveRecipientChannels: async (target) => {
+      const policyStore = policyQueryable(store);
       const eventType = target.event_type || eventTypeFromKey(target.event_key);
       const enabled = await loadEnabledChannels({
         adapter,
-        store,
+        store: policyStore,
         userId: target.user_id,
         schoolId: target.school_id,
       });
       const schoolPolicy = await schoolPolicyForTarget({
         adapter,
-        store,
+        store: policyStore,
         schoolId: target.school_id,
       });
       const recipientInput = await resolveTargetPolicyInput({
         adapter,
-        store,
+        store: policyStore,
         target,
         schoolId: target.school_id,
       });

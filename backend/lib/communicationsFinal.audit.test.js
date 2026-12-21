@@ -71,7 +71,10 @@ function outboxEventTypesFromSchema() {
   const teacherTypes = [...teacherOutbox.matchAll(eventTypePattern)].map((m) => m[1]);
   const sweep = read("backend/lib/communicationsPaymentDueSweep.js");
   const sweepTypes = [...sweep.matchAll(/PD_EVENT = "([^"]+)"/g)].map((m) => m[1]);
-  return [...new Set([...matches, ...teacherTypes, ...sweepTypes])].sort();
+  // PEDAGO-PROGRESSION-01 / PR 3 : producteur applicatif (même transaction que la mutation).
+  const pedagoTypes = [...read("backend/lib/pedagogicalProgressNotifications.js")
+    .matchAll(/: "(pedagogy\.(?:chapter|progress)\.[a-z_]+)"/g)].map((m) => m[1]);
+  return [...new Set([...matches, ...teacherTypes, ...sweepTypes, ...pedagoTypes])].sort();
 }
 
 function envPreprod(extra = {}) {
@@ -129,7 +132,7 @@ test("AUDIT-COM-FINAL-01 — architecture : quatre familles séparées", () => {
   assert.match(server, /\/api\/backoffice\/communications\/deliveries\/health/);
 });
 
-test("AUDIT-COM-FINAL-01b — matrice événements : 9/9 Lot I câblés", () => {
+test("AUDIT-COM-FINAL-01b — matrice événements : 15/15 Lot I câblés", () => {
   const wired = outboxEventTypesFromSchema();
   assert.deepEqual(wired, [
     "attendance.student.absent",
@@ -138,7 +141,13 @@ test("AUDIT-COM-FINAL-01b — matrice événements : 9/9 Lot I câblés", () => 
     "communication.message.created",
     "finance.payment.due",
     "finance.payment.recorded",
+    "pedagogy.chapter.completed",
+    "pedagogy.chapter.reopened",
+    "pedagogy.chapter.started",
     "pedagogy.grade.published",
+    "pedagogy.progress.correction_requested",
+    "pedagogy.progress.submitted",
+    "pedagogy.progress.validated",
     "pedagogy.report_card.published",
     "planning.teacher.replacement",
     "planning.timetable.changed",
@@ -148,13 +157,19 @@ test("AUDIT-COM-FINAL-01b — matrice événements : 9/9 Lot I câblés", () => 
     .map((eventType) => mapDispatcherEventToLotI(eventType))
     .filter(Boolean)
     .sort();
-  assert.equal(LOT_I_EVENTS.length, 9, "Lot I canonique = 9 événements (LOT_I_EVENTS + CHECK PostgreSQL)");
-  assert.equal(mappedPolicy.length, 9, "9/9 événements Lot I ont un producteur outbox");
+  assert.equal(LOT_I_EVENTS.length, 15, "Lot I canonique = 15 événements (LOT_I_EVENTS + CHECK PostgreSQL)");
+  assert.equal(mappedPolicy.length, 15, "15/15 événements Lot I ont un producteur outbox");
   assert.deepEqual(mappedPolicy, [
     "ANNOUNCEMENT_PUBLISHED",
     "GRADE_PUBLISHED",
     "PAYMENT_DUE",
     "PAYMENT_RECEIVED",
+    "PEDAGO_CHAPTER_COMPLETED",
+    "PEDAGO_CHAPTER_REOPENED",
+    "PEDAGO_CHAPTER_STARTED",
+    "PEDAGO_CORRECTION_REQUESTED",
+    "PEDAGO_PROGRESS_SUBMITTED",
+    "PEDAGO_PROGRESS_VALIDATED",
     "REPORT_CARD_PUBLISHED",
     "STUDENT_ABSENT",
     "STUDENT_LATE",

@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { ActivityIndicator, Text, TouchableOpacity, View } from "react-native";
 import { ROLE_SELECTION_NAV_TITLE } from "../lib/roleSelectionLayout";
 import { NavigationContainer } from "@react-navigation/native";
@@ -47,6 +48,15 @@ import ConfigurationScreen from "../screens/ConfigurationScreen";
 import EstablishmentProfileScreen from "../screens/EstablishmentProfileScreen";
 import SchoolYearSettingsScreen from "../screens/SchoolYearSettingsScreen";
 import SchoolNotificationSettingsScreen from "../screens/SchoolNotificationSettingsScreen";
+import ChapterProgressScreen from "../screens/pedagogicalProgress/ChapterProgressScreen";
+import ClassJournalScreen from "../screens/pedagogicalProgress/ClassJournalScreen";
+import CourseProgramScreen from "../screens/pedagogicalProgress/CourseProgramScreen";
+import CourseProgressDetailScreen from "../screens/pedagogicalProgress/CourseProgressDetailScreen";
+import PedagogicalProgressSettingsScreen from "../screens/pedagogicalProgress/PedagogicalProgressSettingsScreen";
+import PedagogicalSupervisionScreen from "../screens/pedagogicalProgress/PedagogicalSupervisionScreen";
+import TeacherCoursesProgressScreen from "../screens/pedagogicalProgress/TeacherCoursesProgressScreen";
+import ValidationDetailScreen from "../screens/pedagogicalProgress/ValidationDetailScreen";
+import ValidationQueueScreen from "../screens/pedagogicalProgress/ValidationQueueScreen";
 import SchoolPedagogicalStructureScreen from "../screens/SchoolPedagogicalStructureScreen";
 import SchoolingHubScreen from "../screens/SchoolingHubScreen";
 import SchoolSetupSettingsScreen from "../screens/SchoolSetupSettingsScreen";
@@ -125,6 +135,16 @@ export type RootStackParamList = {
   SchoolAssignableRoles: undefined;
   SchoolNotificationSettings: undefined;
   InternalNotifications: undefined;
+  // PEDAGO-PROGRESSION-01 — paramètres compatibles avec le contrat de navigation des notifications (PR 3).
+  TeacherCoursesProgress: undefined;
+  CourseProgram: { schoolCourseId: string; chapterId?: string };
+  ChapterProgress: { chapterId: string; schoolCourseId?: string };
+  ValidationQueue: { classId?: string } | undefined;
+  ValidationDetail: { chapterId: string };
+  PedagogicalSupervision: undefined;
+  PedagogicalProgressSettings: undefined;
+  ClassJournal: { studentId?: string; chapterId?: string; schoolCourseId?: string } | undefined;
+  CourseProgressDetail: { studentId: string; schoolCourseId: string; chapterId?: string };
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -220,6 +240,8 @@ export default function AppNavigator() {
     refreshEffectivePermissions,
     logout,
   } = useAuth();
+  const pushSessionRef = useRef(session);
+  pushSessionRef.current = session;
 
   if (bootstrapping) {
     return <View style={{ flex: 1, backgroundColor: "#F8FAFC" }} />;
@@ -263,7 +285,7 @@ export default function AppNavigator() {
         key={session ? "authenticated" : "public"}
         onReady={() => {
         flushPendingPushNavigation(
-          createPushNotificationOpener(() => session),
+          createPushNotificationOpener(() => pushSessionRef.current),
           {
             isReady: () => navigationRef.isReady(),
             isAuthenticated: () => Boolean(session) && canPersistFullSession(session),
@@ -388,6 +410,23 @@ export default function AppNavigator() {
         )}
         {canReadView(session, "SchoolAssignableRoles") && (
           <Stack.Screen name="SchoolAssignableRoles" component={SchoolAssignableRolesScreen} options={{ title: "Rôles disponibles" }} />
+        )}
+        {canReadRoute(session, "TeacherCoursesProgress") && (
+          <Stack.Screen name="TeacherCoursesProgress" component={TeacherCoursesProgressScreen} options={{ title: "Progression pédagogique" }} />
+        )}
+        {canReadRoute(session, "CourseProgram") && <Stack.Screen name="CourseProgram" component={CourseProgramScreen} options={{ title: "Table des matières" }} />}
+        {canReadRoute(session, "ChapterProgress") && <Stack.Screen name="ChapterProgress" component={ChapterProgressScreen} options={{ title: "Chapitre" }} />}
+        {canReadRoute(session, "ValidationQueue") && <Stack.Screen name="ValidationQueue" component={ValidationQueueScreen} options={{ title: "Validation pédagogique" }} />}
+        {canReadRoute(session, "ValidationDetail") && <Stack.Screen name="ValidationDetail" component={ValidationDetailScreen} options={{ title: "Soumission" }} />}
+        {canReadRoute(session, "PedagogicalSupervision") && (
+          <Stack.Screen name="PedagogicalSupervision" component={PedagogicalSupervisionScreen} options={{ title: "Tableau de bord pédagogique" }} />
+        )}
+        {canReadRoute(session, "PedagogicalProgressSettings") && (
+          <Stack.Screen name="PedagogicalProgressSettings" component={PedagogicalProgressSettingsScreen} options={{ title: "Progression pédagogique" }} />
+        )}
+        {canReadRoute(session, "ClassJournal") && <Stack.Screen name="ClassJournal" component={ClassJournalScreen} options={{ title: "Journal de classe" }} />}
+        {canReadRoute(session, "CourseProgressDetail") && (
+          <Stack.Screen name="CourseProgressDetail" component={CourseProgressDetailScreen} options={{ title: "Programme de la matière" }} />
         )}
         {canReadRoute(session, "InternalNotifications") && <Stack.Screen name="InternalNotifications" component={InternalNotificationsScreen} options={{ title: "Notifications" }} />}
       </Stack.Navigator>

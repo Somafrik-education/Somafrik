@@ -51,7 +51,9 @@
 
 ## 2. Méthode et reproductibilité
 
-Toutes les preuves locales se rejouent en une commande :
+**Rejeu historique uniquement.** Les preuves ci-dessous décrivent le backend exact `1d3429d93b5fd3245e33c3e02628b14d50e37c26`, et non le `develop` intégré après #1216/#1222. Les politiques d'autorisation du seed ont changé : les attentes historiques de boot H6 ne valent pas preuve de non-régression actuelle. Le runner refuse un backend différent AVANT toute connexion SQL. Pour reproduire, utiliser un worktree jetable du SHA audité, y copier ce dossier d'audit depuis le commit qui le contient, installer les dépendances historiques, puis lancer la commande sur PostgreSQL local uniquement. Ne jamais restaurer l'ancien backend dans une base réelle. Le gate `preflight_cross_tenant_readonly.sql` reste distinct et soumis à son propre GO opérateur.
+
+Toutes les preuves locales historiques se rejouent en une commande sur ce worktree :
 
 ```bash
 PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=… bash docs/audit/security-tenant-01/run_lot0_evidence.sh

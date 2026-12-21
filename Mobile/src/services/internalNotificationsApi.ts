@@ -36,6 +36,9 @@ export type InternalNotificationRecord = {
   attachments?: InternalNotificationAttachment[];
   navigationTarget?: Record<string, unknown>;
   metadataSafe?: Record<string, unknown>;
+  /** Pédagogie : accès perdu depuis la distribution (contenu masqué, non ouvrable). */
+  accessRevoked?: boolean;
+  concernedStudentIds?: string[];
 };
 
 function schoolScope(explicit?: string | null): string {
@@ -62,6 +65,20 @@ export async function listInternalNotifications(
 export function getInternalNotification(id: string, schoolCode?: string) {
   return httpRequest<InternalNotificationRecord>(
     scoped(`/backoffice/internal-notifications/${encodeURIComponent(id)}`, schoolCode),
+  );
+}
+
+/** Seulement le pointeur pédagogique d'un Push envoyé au compte courant (pas de contenu IN_APP). */
+export function verifyPedagoPushNotification(id: string, schoolCode?: string) {
+  return httpRequest<Pick<InternalNotificationRecord, "id" | "schoolCode" | "navigationTarget">>(
+    scoped(`/backoffice/internal-notifications/${encodeURIComponent(id)}?purpose=pedago-push-open`, schoolCode),
+  );
+}
+
+export function markPedagoPushNotificationRead(id: string, schoolCode?: string) {
+  return httpRequest<{ id: string; readAt: string }>(
+    scoped(`/backoffice/internal-notifications/${encodeURIComponent(id)}/read?purpose=pedago-push-open`, schoolCode),
+    { method: "PATCH", body: JSON.stringify({}) },
   );
 }
 

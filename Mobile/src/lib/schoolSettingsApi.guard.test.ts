@@ -38,7 +38,7 @@ assert.match(api, /\/evaluation-types/);
 assert.doesNotMatch(api, /persistOutbox/);
 
 const outbox = read("lib/outbox.ts");
-assert.match(outbox, /export const OUTBOX_ALLOWED_DOMAINS = \["messages", "presences", "notes"\]/);
+assert.match(outbox, /export const OUTBOX_ALLOWED_DOMAINS = \["messages", "presences", "notes", "pedagogical_progress"\]/);
 
 const periods = read("lib/schoolAcademicPeriods.ts");
 assert.match(periods, /resolveAcademicYearBounds/);
