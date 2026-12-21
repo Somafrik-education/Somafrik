@@ -156,3 +156,8 @@ comparaison `principal.role === <libellé>` dans du code nouveau.
    ouvrir maintenant ou plus tard ? (Non requis par le mandat ; impacte l'unicité `role_code`.)
 5. Multirôle : union des droits (actuel) ou rôle actif exclusif par session (sélecteur Web/Mobile) ?
 6. Délégation : contrôle sur la matrice effective (proposé) ou sur `establishment_role_delegation_permissions` ?
+
+Révision 2 : correspondance avec `IMPLEMENTATION-PLAN.md` §1 — question 1 ↔ D1, 2 ↔ D2, 3 ↔ D6, 5 ↔ D5,
+6 ↔ D4 ; la question 4 reste hors plan. Les surcharges RBAC par pays/établissement existantes
+(`role_module_permissions.scope_type`) sont isolées et prioritaires dans l'ordre établissement > pays > global
+(O-0..O-4) : le modèle des libellés locaux peut s'aligner sur cette même hiérarchie.

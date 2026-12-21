@@ -1,121 +1,134 @@
 # RBAC-PROFILS-01 — Analyse de sécurité (LOT D / LOT G)
 
+> Révision 2 (revue CTO de #1234) : G-5 et G-13 rejoués avec des comptes valides, délégation et multirôle prouvés
+> par opération métier et **reclassés P0 sécurité**, isolation à deux pays, Parent/Élève, surcharges par
+> établissement. Identifiants : `evidence/repro-run.json` (banc principal) et `evidence/complements-run.json`
+> (banc complémentaire, préfixes `K-`, `P-`, `X-`, `O-`, `D-`, `M-`).
+
 Principe directeur : **aucune décision d'autorisation ne doit dépendre d'un libellé visible**, et l'attribution
 d'un droit fonctionnel ne doit jamais lever une restriction de périmètre (Enseignant, Parent, Élève) ni ouvrir
 le périmètre scolaire au Superadmin ou à l'Admin Pays.
 
 ## 1. Contrôles vérifiés en exécution (PASS)
 
-| Contrôle | Requête | Attendu | Observé | Preuve |
-|---|---|---|---|---|
-| Création de rôle réservée Superadmin | `POST /api/backoffice/rbac/roles` (Admin School) | 403 | 403 `PERMISSION_DENIED` | G-1 |
-| Matrice réservée Superadmin | `PATCH /api/backoffice/rbac/permissions` (Admin School) | 403 | 403 | G-2 |
-| Libellé global réservé Superadmin | `PATCH …/display-label` (Admin School) | 403 | 403 | G-6 |
-| Admin School ne délivre pas `SCHOOL_ADMIN` | grant `SCHOOL_ADMIN` | 403 | 403 `PLATFORM_ROLE_FORBIDDEN` | G-3 |
-| Directeur ne délivre pas `SCHOOL_ADMIN` | grant `SCHOOL_ADMIN` | 403 | 403 | G-11 |
-| Auto-attribution interdite | Directeur → lui-même | 403 | 403 `AUTO_GRANT_FORBIDDEN` | G-12 |
-| Isolation inter-établissements (attribution) | Admin School B → compte A | 403 | 403 `TENANT_MISMATCH` | G-4 |
-| Isolation inter-établissements (connexion) | compte A avec code école B | refus | 401 générique | G-5 |
-| Superadmin sans données scolaires | `GET /api/students` | 403 | 403 `PLATFORM_PERSONAL_DATA_DENIED` | G-7 |
-| Admin Pays sans données scolaires | `GET /api/students` | 403 | 403 | G-9 |
-| Révocation effective avec session active | retrait `PREFET_ETUDES` puis ancien jeton | 403, `roleKeys: []` | 403 ; `/auth/effective-permissions` → `[]` | C-REVOKE-2..4 |
-| Refresh fail-closed après retrait | suite existante SEC-AUTH-05 | aucun droit réémis | 13/13 OK | `EVIDENCE.md` §4 |
-| Rôle inconnu non résolu sans carte | moteur | `[]` | `[]` (Superviseur, Conseiller) | C-SUPERVISEUR-ENGINE |
-| Rôle plateforme non attribuable par école | `listAssignableRolesForPrincipal` | exclusion | `SCHOOL_ADMIN`, `COUNTRY_ADMIN`, `SUPER_ADMIN` absents | C-4 |
+Un contrôle n'est PASS que si le refus (ou l'accès) est observé **et** qu'un contrôle positif montre que le même
+compte, avec les mêmes identifiants, obtient l'accès légitime.
 
-Le moteur de route (`rbacService.canAccess`, `backend/services/rbacService.js:639-667`) est **fail-closed** :
-route non déclarée ⇒ refus ; refus plateforme appliqué avant `ALL_PRIVILEGES`.
+| Contrôle | Requête | Contrôle positif | Contrôle négatif | Preuve |
+|---|---|---|---|---|
+| Création de rôle réservée Superadmin | `POST /api/backoffice/rbac/roles` | Superadmin 201 [C-1] | Admin School 403 [G-1] | G-1, C-1 |
+| Matrice réservée Superadmin (global, pays, établissement) | `PATCH /api/backoffice/rbac/permissions` | Superadmin 200 [O-1, O-3] | Admin School 403, y compris sur sa propre école [G-2, O-5] | G-2, O-5 |
+| Libellé global réservé Superadmin | `PATCH …/display-label` | Superadmin 200 [E-1] | Admin School 403 [G-6] | G-6 |
+| Rôles plateforme non délivrables par une école | grant `SCHOOL_ADMIN` | — | Admin School 403, Directeur 403 `PLATFORM_ROLE_FORBIDDEN` | G-3, G-11 |
+| Auto-attribution interdite | Directeur → lui-même | — | 403 `AUTO_GRANT_FORBIDDEN` | G-12 |
+| Route d'attribution protégée | Secrétaire **distincte** (SECRETARY seul, vérifié SQL) | Connexion 200 [G-13-LOGIN] | grant PROVISEUR 403, grant Comptable 403 | G-13, G-13b |
+| Isolation établissement — attribution | Admin School B → compte A ; Admin School C (BI) → compte A (CD) | — | 403 `TENANT_MISMATCH` | G-4, X-12 |
+| Isolation établissement — connexion | Préfet A, identifiants valides | Web A 200, identify A 200, Mobile A 200 [G-5a/c/e] | Web B 401, identify B 404, Mobile B 401, sans code 400 [G-5b/d/f/g] | G-5a..g |
+| Isolation pays — connexion | Préfet C (BI), identifiants valides | Web C 200 [X-13] | Web A (CD) 401 [X-14] | X-13, X-14 |
+| Isolation pays — Admin Pays | Admin Pays CD / BI | listes limitées à leur pays [X-3..X-6] | lecture/écriture d'une école de l'autre pays 403, aucune écriture SQL [X-9..X-11, X-15] | X-3..X-15 |
+| Superadmin / Admin Pays sans données scolaires | `GET /api/students` | connexions 200 [SETUP-1, G-8] | 403 `PLATFORM_PERSONAL_DATA_DENIED` | G-7, G-9 |
+| Parent / Élève : isolement | Mobile et Web | élève lié lisible 200 [P-*-6b], liste = enfant/soi [P-*-5, P-PARENT-7b] | élève non lié de A 404, élève de B 404, back-office utilisateurs 403 [P-*-6, P-*-6c, P-*-7c] | P-* |
+| Parent / Élève : authentification | `/identify`, `/login` | 200 avec école A | école B 404/401, mauvais mot de passe 401, rôle `teacher` 401 | P-*-1..11 |
+| Révocation effective avec session active | retrait `PREFET_ETUDES` | accès 200 avant [C-STUDENTS-*] | 403 et `roleKeys: []` après [C-REVOKE-3/4] | C-REVOKE-2..4 |
+| Refresh : rotation et réutilisation | jetons **Mobile réels** | refresh 200, rôle et droits conservés [B-NAT-MREFRESH-*] | rejeu après la fenêtre de grâce (15 s) 401 `REFRESH_REUSE_DETECTED` puis session révoquée [B-MREFRESH-REUSE-TEACHER*] | B-NAT-MREFRESH-*, B-MREFRESH-* |
+| Surcharges pays / établissement isolées | `PREFET_ETUDES` | Préfet C (BI) inchangé 200 [O-2-C] ; B rétabli 200 [O-4-B] | A et B 403 après surcharge CD [O-2-A/B] ; A reste 403 [O-4-A] | O-0..O-4 |
+| Rôle personnalisé hors de son établissement | moteur, compte A évalué en B | — | `roleKeys: []`, aucune permission | O-13 |
+
+Rejeu dans la fenêtre de grâce (B-NAT-MREFRESH-REPLAY-*) : 200 renvoyant le jeton **courant** sans nouvelle rotation
+(`lib/sessionRefreshService.js`, `REFRESH_REUSE_GRACE_MS = 15 s`) — comportement voulu, non compté comme écart.
 
 ## 2. Écarts de sécurité
 
-### S-01 — P1 — Délégation non contrôlée (escalade par compte complice)
+### S-01 — **P0 sécurité** — Délégation non contrôlée (escalade par compte complice)
 
-- Route : `POST /api/backoffice/users/:userId/roles/grant` exige `Utilisateurs:UPDATE` **ou** `Gérer utilisateurs`
-  (`rbacService.js`, clé de route). `PRINCIPAL` (Directeur) porte « Gérer utilisateurs ».
-- `assertGrantableRole` (`backend/lib/userRoleLifecycleService.js:242-323`) ne vérifie que : rôle connu, non
-  Parent/Élève, non plateforme, `school_assignable`. **Aucune comparaison entre les droits du rôle attribué et
-  ceux de l'attributeur.** `assertPermissionsWithinDelegation()` (`establishmentRolesManagement.js:124-136`) et
-  la table `establishment_role_delegation_permissions` ne sont **jamais** utilisées.
-- Exécution : Directeur attribue `PROVISEUR` à la Secrétaire → **200**, `roleKeys: ["PROVISEUR","SECRETARY"]` [G-10].
-- `PROVISEUR` \ `PRINCIPAL` (catalogue canonique) : « Publier communications », « Valider années académiques »,
-  « Valider bulletins », « Valider examens », « Voir classes », « Voir enseignants », « Voir rapports financiers ».
-- Impact : un Directeur obtient, via un second compte, des capacités qu'il ne détient pas (validation de
-  bulletins/examens, rapports financiers). Même raisonnement pour tout rôle personnalisé plus large que
-  l'attributeur.
-- La Secrétaire (sans « Gérer utilisateurs » ni `Utilisateurs:UPDATE`) est refusée en 403 [G-13] : la route est
-  bien protégée, c'est la **règle de délégation** qui manque.
+- Route : `POST /api/backoffice/users/:userId/roles/grant`, accessible à « Gérer utilisateurs » (Directeur).
+- `assertGrantableRole` (`backend/lib/userRoleLifecycleService.js:242-323`) ne compare jamais les droits du rôle
+  attribué à ceux de l'attributeur ; `assertPermissionsWithinDelegation()` (`establishmentRolesManagement.js:124`)
+  et `establishment_role_delegation_permissions` ne sont jamais appelées.
+- **Preuve par permissions effectives** (`GET /api/auth/effective-permissions`, D-6) : Directeur 80 permissions ;
+  Secrétaire 39 avant, **79 après** attribution de `PROVISEUR` par le Directeur [D-5]. Excédent de la Secrétaire
+  sur le Directeur : **`Années Académiques:UPDATE`, `Abonnements:READ`**.
+- **Preuve par opération métier** (`PATCH /api/v2/academic-years/:id`, permission `Années Académiques:UPDATE`) :
+  Directeur **403** [D-3] ; Secrétaire avant attribution **403** [D-4] ; Secrétaire promue par le Directeur **200**
+  [D-7] ; base modifiée et journal d'audit `academic_year_update` écrit [D-8].
+- Correction de la révision 1 : la liste « Publier communications, Valider bulletins, Valider examens… » provenait
+  du catalogue `establishment_role_permissions` ; les **permissions effectives** mesurées ne diffèrent que de
+  deux entrées. La conclusion (escalade réelle) est inchangée et désormais démontrée par une écriture.
+- Aggravation à l'ouverture des profils personnalisés : un rôle personnalisé peut porter n'importe quelle
+  matrice ; tant qu'il n'existe aucune règle de délégation, l'admettre à la connexion (RC-01/RC-02) donne à tout
+  détenteur de « Gérer utilisateurs » la capacité d'attribuer des droits arbitraires.
 
 ### S-02 — P1 — Archivage sans révocation (fail-open latent)
 
-- `archiveRole` (`establishmentRolesService.js:214-240`) passe le catalogue à `archived` sans toucher
-  `user_roles`, `role_module_permissions` ni les sessions.
-- `applyEstablishmentCatalogFailClosed` (`functionalRbacService.js:251-258`) conserve une clé **absente** du
-  catalogue actif (`catalog === undefined ⇒ true`) ; `listGrantsForRoles` ne filtre pas sur le statut du rôle.
-- Exécution : droits identiques avant/après archivage (`Classes:READ`, `Élèves:READ`, `Enseignants:READ`) [C-ARCH-2].
-- Aujourd'hui masqué par RC-01/RC-02 (aucun jeton obtenable pour un rôle personnalisé). **Devient exploitable dès
-  que la connexion est rétablie** : un rôle archivé « pour retirer un accès » continuerait d'ouvrir les routes.
-  Bloquant pour PR1.
+- `archiveRole` (`establishmentRolesService.js:214-240`) archive le catalogue sans toucher `user_roles`,
+  `role_module_permissions` ni les sessions ; `applyEstablishmentCatalogFailClosed` conserve une clé absente du
+  catalogue (`catalog === undefined ⇒ true`).
+- Exécution : droits identiques avant/après archivage [C-ARCH-2]. Masqué aujourd'hui par RC-01/RC-02 ; **devient
+  P0 dès que la connexion des profils personnalisés est ouverte**.
 
-### S-03 — P1 — Restrictions de périmètre indexées sur le libellé primaire
+### S-03 — **P0 sécurité** — Contournement des restrictions métier par union multirôle
 
-- Les droits sont l'**union** des rôles actifs ; les restrictions de périmètre Enseignant reposent en partie sur
-  `principal.role === "Enseignant"` (libellé primaire) :
-  `backend/services/tenantScopeService.js:170`, `backend/lib/classStudentsAuthz.js:329`,
-  `backend/lib/teacherNotesWriteAccess.js:19`, `backend/lib/studentCardRollCall.js:746`,
-  `backend/db/fallbackRepository.js:1077` ; d'autres utilisent `principalHasRole()` (union) :
-  `classStudentsAuthz.js:143-286`, `mobileSyncScope.js`.
-- Cas latent : `TEACHER + SUPERVISOR` sur Web. Aujourd'hui 403 (RC-01). Si `Surveillant` est simplement ajouté à
-  la liste Web, le rôle primaire devient `Surveillant` : les filtres `role === "Enseignant"` ne s'appliquent plus,
-  alors que les permissions d'écriture Enseignant (Notes) restent présentes dans l'union. Risque : saisie de notes
-  ou lecture d'élèves hors des classes affectées. **NON TESTÉ** (bloqué par RC-01) — test bloquant exigé.
-- Règle cible : une restriction de périmètre s'applique dès que le compte **détient** le rôle restreint dans
-  l'établissement, sauf si un autre rôle détenu accorde explicitement la même capacité sur le périmètre
-  établissement ; jamais sur la base du libellé primaire.
+- Les droits sont l'**union** des rôles actifs ; les restrictions de périmètre reposent soit sur le libellé primaire
+  (`principal.role === "Enseignant"` : `tenantScopeService.js:170`, `classStudentsAuthz.js:329`,
+  `teacherNotesWriteAccess.js:19`, `studentCardRollCall.js:746`, `fallbackRepository.js:1077`), soit sur une
+  **liste de libellés à lecture établissement** (`SCHOOL_WIDE_STUDENT_READ_ROLES`, `classStudentsAuthz.js:13-21`)
+  évaluée indépendamment de la permission qui a ouvert la route.
+- **Preuve par opération** (`GET /api/students`, école A, aucune classe affectée) :
+  - Enseignant seul : **403** « aucune classe affectée » [M-1] ;
+  - Comptable seul : **403** `PERMISSION_DENIED` (pas d'`Élèves:READ`) [M-2] ;
+  - **Comptable + Enseignant : 200, tous les élèves de l'école** [M-3] ; idem en session Mobile « teacher » [M-4].
+  Aucun des deux rôles n'ouvre seul cette lecture : `Élèves:READ` vient de l'Enseignant (franchit
+  `requirePermission`), la portée « tout l'établissement » vient du libellé Comptable.
+- Même mécanisme attendu pour `TEACHER + SUPERVISOR` (« Surveillant » est dans la même liste) dès que RC-01 sera
+  levé, et pour toute combinaison Enseignant + rôle personnalisé si la portée est déduite du libellé.
+- Règle cible : la portée d'une lecture/écriture est déterminée **par le rôle qui porte la permission utilisée**
+  (une permission Enseignant reste bornée aux classes affectées) ; jamais par le libellé primaire ni par la
+  présence d'un autre libellé.
 
 ### S-04 — P2 — Libellé brut dans le JWT Mobile
 
-`role = "accountant"` (RC-13) : pas d'escalade, mais divergence de contrôles par libellé entre login et refresh.
+Comptable : `role = "accountant"` à la connexion Mobile, `"Comptable"` après refresh du jeton Mobile réel
+[B-NAT-MOB-ACCOUNTANT, B-NAT-MREFRESH-ACCOUNTANT]. Pas d'escalade observée ; divergence de contrôles par libellé.
 
 ### S-05 — P2 — Accès CRM accordé par libellé côté Web
 
-`CONTACT_MANAGER_ROLES` (`web/src/lib/permissions.ts:32-48`) ouvre l'UI Contacts à « directeur adjoint »,
-« proviseur »… sans permission matrice. Le serveur reste l'autorité (routes Contacts protégées par
-`requirePermission`) : risque d'UI incohérente (boutons visibles puis 403), pas d'accès indu côté données.
+`CONTACT_MANAGER_ROLES` (`web/src/lib/permissions.ts:32-48`) : UI seulement, le serveur reste l'autorité.
 
 ### S-06 — P2 — `normalizePlatformRole("")` ⇒ Super Admin (UI)
 
-`web/src/lib/orgHierarchy.ts:36-39` : un rôle vide est normalisé en « Super Administrateur Somafrik ». Affichage
-et filtres UI uniquement ; toutes les routes sensibles restent protégées serveur (G-7). À rendre fail-closed.
+`web/src/lib/orgHierarchy.ts:36-39` ; UI seulement (G-7 reste refusé côté serveur).
 
 ### S-07 — Information — Messages d'erreur
 
-Identify 403 « n'est pas autorisé sur l'application mobile » révèle l'existence du compte (énumération) alors que
-`/login` renvoie 401 générique. Préexistant, hors périmètre P0 ; à traiter avec RC-02.
+Identify : 403 « non autorisé sur l'application mobile » (compte existant) vs 404 « aucun compte » (G-5d, P-*-8) :
+permet l'énumération. Préexistant.
 
-## 3. Isolation inter-pays
+### S-08 — Information — Parité Élève Web / Mobile
 
-Admin Pays : `schoolCode = "*"`, accès plateforme uniquement [G-8], 403 sur données scolaires [G-9]. L'isolation
-inter-pays elle-même (Admin Pays CD → école d'un autre pays) n'a **pas** été rejouée dans ce banc (un seul pays
-seedé) : **NON TESTÉ** ici ; couverte par `backend/lib/usersTenant.http.pg.test.js` (non exécutée dans ce PR0).
+Élève : liste élèves Mobile = sa propre fiche [P-ELEVE-5], session Web = liste vide [P-ELEVE-7b]. Fail-closed
+(aucune fuite), mais divergence fonctionnelle. Hors périmètre sécurité.
 
-## 4. Fail-closed pour rôles inconnus — synthèse
+## 3. Fail-closed pour rôles inconnus — synthèse
 
 | Couche | Rôle inconnu / personnalisé | Fail-closed ? |
 |---|---|---|
 | Connexion Web | 403 | oui (mais bloque aussi les rôles légitimes) |
 | Connexion Mobile | 403/401 | oui (idem) |
 | Moteur de route | permissions `[]` si aucun grant | oui |
+| Rôle hors de son établissement | `[]` [O-13] | oui |
 | Rôle archivé | **droits conservés** | **non** (S-02) |
 | Démarrage serveur | **échec global** | non proportionné (RC-06) |
 | UI Web rôle vide | Super Admin | **non** (S-06, UI seulement) |
 
-## 5. Exigences de sécurité pour les PR correctives
+## 4. Exigences de sécurité pour les PR correctives (bloquantes)
 
-1. Aucune liste de libellés ne décide l'accès ; décision sur `roleKeys` actifs + catalogue actif + permissions.
-2. Superadmin et Admin Pays ne passent jamais par le chemin « rôle personnalisé » et conservent leurs refus
-   scolaires (G-7, G-9 restent des tests bloquants).
+1. Aucune liste de libellés ne décide l'accès ni la portée ; décision sur `roleKeys` actifs + catalogue actif +
+   permissions, portée portée par le rôle qui détient la permission.
+2. Superadmin et Admin Pays ne passent jamais par le chemin « rôle personnalisé » ; G-7, G-9, X-9..X-11 restent des
+   tests bloquants.
 3. Un rôle archivé ou inconnu au catalogue ne produit **aucun** droit (sauf rôles système protégés).
-4. Délégation : `droits(rôle attribué) ⊆ droits effectifs(attributeur)` dans l'établissement, contrôlée côté serveur.
-5. Restrictions Enseignant/Parent/Élève évaluées par détention de rôle, pas par libellé primaire.
-6. Toute révocation (retrait, archivage) invalide les sessions concernées ou est relue à chaque requête
-   (déjà le cas pour `user_roles`, à étendre au statut catalogue).
+4. Délégation : `permissions(rôle attribué) ⊆ permissions effectives(attributeur)` dans l'établissement, contrôlée
+   côté serveur ; D-7 doit devenir 403 sur la **grant** (D-5).
+5. M-3 et M-4 doivent devenir 403 (ou liste limitée aux classes affectées) sans régression de M-1, M-2, Parent, Élève.
+6. **Aucune PR qui ouvre l'accès dynamique aux profils (Web ou Mobile) ne peut être fusionnée avant que 3, 4 et 5
+   soient fusionnés et verts** (cf. `IMPLEMENTATION-PLAN.md` §2).

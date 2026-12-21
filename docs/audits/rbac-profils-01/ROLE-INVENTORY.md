@@ -106,4 +106,4 @@ Web/Mobile/backend.
 entrées pour un rôle personnalisé (clé ≠ libellé), donc **aucune fuite observée** ; mais toute correction qui
 résoudrait le libellé d'un rôle personnalisé (RC-03) ferait hériter « Directeur adjoint » des jetons démo
 (« Voir tableau de bord », « Consulter rapports », « Créer demande », « Voir historique »). **Test bloquant** dans
-PR1 (cf. `IMPLEMENTATION-PLAN.md`).
+C1 (cf. `IMPLEMENTATION-PLAN.md` §3).

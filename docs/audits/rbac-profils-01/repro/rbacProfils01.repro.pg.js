@@ -7,8 +7,9 @@
  * Comptes fictifs, secrets générés à l'exécution, aucun jeton journalisé.
  * Sortie : JSON des requêtes (méthode, route, statut, champs non sensibles).
  *
- * Usage :
- *   DATABASE_URL=postgres://postgres@127.0.0.1:55432/postgres \
+ * Usage (garde renforcée : voir benchGuard.js) :
+ *   RBAC_PROFILS_01_DESTRUCTIVE_OK=somafrik_rbac_profils_01_repro \
+ *   DATABASE_URL=postgres://postgres:<mdp-local>@127.0.0.1:55432/postgres \
  *   RBAC_PROFILS_01_OUT=/chemin/evidence.json \
  *     node docs/audits/rbac-profils-01/repro/rbacProfils01.repro.pg.js
  */
@@ -21,7 +22,7 @@ const req = (p) => require(path.join(ROOT, "backend", p));
 const { Pool } = req("node_modules/pg");
 const { createPostgresRepository } = req("db/repositoryFactory");
 const { hashSecret } = req("services/credentialService");
-const { assertConnectedToDisposableDatabase, assertDisposableLocalDatabaseUrl } = req("lib/disposableTestDatabaseGuard");
+const { resetBenchDatabase, sanitizedChildEnv } = require("./benchGuard");
 
 const DATABASE_URL = String(process.env.DATABASE_URL ?? "").trim();
 const IT_DATABASE = "somafrik_rbac_profils_01_repro";
@@ -55,31 +56,8 @@ const claims = (token) => {
   }
 };
 
-function withDatabaseName(databaseUrl, databaseName) {
-  const parsed = new URL(databaseUrl);
-  parsed.pathname = `/${databaseName}`;
-  return parsed.toString();
-}
-
 async function resetIsolatedDatabase() {
-  assertDisposableLocalDatabaseUrl(DATABASE_URL);
-  const admin = new Pool({ connectionString: withDatabaseName(DATABASE_URL, "postgres") });
-  try {
-    const existing = await admin.query("SELECT 1 FROM pg_database WHERE datname = $1", [IT_DATABASE]);
-    if (!existing.rowCount) await admin.query(`CREATE DATABASE ${IT_DATABASE}`);
-  } finally {
-    await admin.end();
-  }
-  const url = withDatabaseName(DATABASE_URL, IT_DATABASE);
-  const reset = new Pool({ connectionString: url, max: 1 });
-  try {
-    await assertConnectedToDisposableDatabase(reset, IT_DATABASE);
-    await reset.query("DROP SCHEMA public CASCADE");
-    await reset.query("CREATE SCHEMA public");
-  } finally {
-    await reset.end();
-  }
-  return url;
+  return resetBenchDatabase(DATABASE_URL, IT_DATABASE);
 }
 
 async function http(route, { method = "GET", token, body } = {}) {
@@ -196,8 +174,7 @@ async function main() {
     const { schoolA, schoolB, users, natives } = await seed(pool);
     child = spawn(process.execPath, ["backend/server.js"], {
       cwd: ROOT,
-      env: {
-        ...process.env,
+      env: sanitizedChildEnv(process.env, {
         NODE_ENV: "test",
         PORT: String(HTTP_PORT),
         DATABASE_URL: url,
@@ -206,7 +183,7 @@ async function main() {
         SOMAFRIK_SKIP_DEMO_SEED: "true",
         SOMAFRIK_API_ONLY: "true",
         SOMAFRIK_DISABLE_LOGIN_LOCKOUT: "true",
-      },
+      }),
       stdio: ["ignore", "pipe", "pipe"],
     });
     const stderrRef = { value: "" };
@@ -231,6 +208,7 @@ async function main() {
     const ADB = adB.data?.accessToken;
 
     // ---------- LOT B — profils natifs (comptes existants, user_roles seedés) ----------
+    const mobileSessions = {};
     for (const key of natives) {
       const code = `RP-N-${key}`;
       const w = await webLogin(code, A);
@@ -245,6 +223,7 @@ async function main() {
       const m = await mobileLogin(mrole, code, A);
       record(`B-NAT-MOB-${key}`, `Natif ${key} connexion Mobile role=${mrole}`, "POST", "/login", m, {
         jwt: m.data?.accessToken ? claims(m.data.accessToken) : null,
+        refreshTokenIssued: Boolean(m.data?.refreshToken),
       });
       if (w.data?.accessToken) {
         const eff = await http("/auth/effective-permissions", { token: w.data.accessToken });
@@ -257,6 +236,41 @@ async function main() {
           jwt: r.data?.accessToken ? claims(r.data.accessToken) : null,
         });
       }
+      // Refresh Mobile après les contrôles Web (le rejeu ne doit pas influencer B-NAT-REFRESH-*).
+      if (m.data?.refreshToken) {
+        // Refresh avec le VRAI jeton de rafraîchissement issu de la connexion Mobile.
+        const mr = await http("/auth/refresh", { method: "POST", body: { refreshToken: m.data.refreshToken } });
+        mobileSessions[key] = { login: m.data, refreshed: mr.data };
+        record(`B-NAT-MREFRESH-${key}`, `Natif ${key} refresh du jeton Mobile`, "POST", "/auth/refresh", mr, {
+          loginJwt: claims(m.data.accessToken),
+          jwt: mr.data?.accessToken ? claims(mr.data.accessToken) : null,
+          rotated: Boolean(mr.data?.refreshToken) && mr.data.refreshToken !== m.data.refreshToken,
+        });
+        if (mr.data?.accessToken) {
+          const me = await http("/auth/effective-permissions", { token: mr.data.accessToken });
+          record(`B-NAT-MREFRESH-EFF-${key}`, `Natif ${key} droits avec le jeton Mobile rafraîchi`, "GET", "/auth/effective-permissions", me, {
+            roleKeys: me.data?.roleKeys,
+            permissionsCount: (me.data?.permissions ?? []).length,
+          });
+        }
+        const replay = await http("/auth/refresh", { method: "POST", body: { refreshToken: m.data.refreshToken } });
+        // Rejeu immédiat : fenêtre de grâce REFRESH_REUSE_GRACE_MS (lib/sessionRefreshService.js) — attendu 200
+        // en renvoyant le jeton COURANT (pas de nouvelle rotation) ; hors grâce, révocation (couvert par SEC-AUTH).
+        record(`B-NAT-MREFRESH-REPLAY-${key}`, `Natif ${key} rejeu immédiat de l'ancien jeton Mobile (fenêtre de grâce)`, "POST", "/auth/refresh", replay, {
+          returnsCurrentRotatedToken: Boolean(replay.data?.refreshToken) && replay.data.refreshToken === mr.data?.refreshToken,
+        });
+      }
+    }
+
+    // Rejeu HORS fenêtre de grâce (Enseignant, jetons Mobile réels) : détection de réutilisation attendue.
+    if (mobileSessions.TEACHER?.refreshed?.accessToken) {
+      await new Promise((resolve) => setTimeout(resolve, 16_000));
+      const late = await http("/auth/refresh", { method: "POST", body: { refreshToken: mobileSessions.TEACHER.login.refreshToken } });
+      record("B-MREFRESH-REUSE-TEACHER", "Enseignant : rejeu de l'ancien jeton Mobile après la fenêtre de grâce (16 s)", "POST", "/auth/refresh", late);
+      const afterReuse = await http("/auth/effective-permissions", { token: mobileSessions.TEACHER.refreshed.accessToken });
+      record("B-MREFRESH-REUSE-TEACHER-ACCESS", "Enseignant : jeton d'accès Mobile rafraîchi après détection de réutilisation", "GET", "/auth/effective-permissions", afterReuse);
+      const newRefresh = await http("/auth/refresh", { method: "POST", body: { refreshToken: mobileSessions.TEACHER.refreshed.refreshToken } });
+      record("B-MREFRESH-REUSE-TEACHER-NEW", "Enseignant : jeton de rafraîchissement courant après détection de réutilisation", "POST", "/auth/refresh", newRefresh);
     }
 
     // ---------- LOT C — rôles personnalisés créés via l'API ----------
@@ -374,8 +388,21 @@ async function main() {
       await http(`/backoffice/users/${daUser.userId}/roles/grant`, { method: "POST", token: ADA, body: { role: "SCHOOL_ADMIN" } }));
     record("G-4", "Admin School B tente d'attribuer un rôle à un compte de A", "POST", "/backoffice/users/:id/roles/grant",
       await http(`/backoffice/users/${daUser.userId}/roles/grant`, { method: "POST", token: ADB, body: { role: "Comptable" } }));
-    record("G-5", "Compte Directeur adjoint (A) avec code établissement B", "POST", "/backoffice/login",
-      await webLogin(daUser.email, B, NEW_SECRET));
+    // G-5 (corrigé) : compte AUTHENTIFIABLE (Préfet natif de A, identifiants valides), école autorisée vs interdite.
+    const g5ok = await webLogin("RP-N-PREFET_ETUDES", A);
+    record("G-5a", "Préfet A, identifiants valides, code école A (autorisée) — Web", "POST", "/backoffice/login", g5ok, {
+      jwt: g5ok.data?.accessToken ? claims(g5ok.data.accessToken) : null,
+    });
+    record("G-5b", "Préfet A, identifiants valides, code école B (interdite) — Web", "POST", "/backoffice/login",
+      await webLogin("RP-N-PREFET_ETUDES", B));
+    record("G-5c", "Préfet A identify, code école A (autorisée)", "POST", "/identify", await identify("RP-N-PREFET_ETUDES", A));
+    record("G-5d", "Préfet A identify, code école B (interdite)", "POST", "/identify", await identify("RP-N-PREFET_ETUDES", B));
+    const g5e = await mobileLogin("prefet", "RP-N-PREFET_ETUDES", A);
+    record("G-5e", "Préfet A connexion Mobile, code école A (autorisée)", "POST", "/login", g5e, {
+      jwt: g5e.data?.accessToken ? claims(g5e.data.accessToken) : null,
+    });
+    record("G-5f", "Préfet A connexion Mobile, code école B (interdite)", "POST", "/login", await mobileLogin("prefet", "RP-N-PREFET_ETUDES", B));
+    record("G-5g", "Préfet A connexion Web sans code école", "POST", "/backoffice/login", await webLogin("RP-N-PREFET_ETUDES", null));
     record("G-6", "Admin School A tente de renommer un libellé global", "PATCH", "/backoffice/rbac/roles/:id/display-label",
       await http(`/backoffice/rbac/roles/${da.data?.id}/display-label`, { method: "PATCH", token: ADA, body: { displayLabel: "Censeur" } }));
     record("G-7", "Superadmin : accès données scolaires (élèves)", "GET", "/students",
@@ -397,9 +424,25 @@ async function main() {
     record("G-11", "Directeur (PRINCIPAL) attribue SCHOOL_ADMIN à la Secrétaire", "POST", "/backoffice/users/:id/roles/grant", g11);
     const g12 = await http(`/backoffice/users/${users.native_PRINCIPAL}/roles/grant`, { method: "POST", token: DIR, body: { role: "PROVISEUR" } });
     record("G-12", "Directeur s'auto-attribue PROVISEUR", "POST", "/backoffice/users/:id/roles/grant", g12);
-    const secW = await webLogin("RP-N-SECRETARY", A);
+    // G-13 (corrigé) : Secrétaire DISTINCTE, seul rôle SECRETARY (jamais promue), vérifié en SQL avant l'essai.
+    const sec2 = (
+      await pool.query(
+        `INSERT INTO users (school_id, user_code, first_name, last_name, role, status, password_hash, pin_hash, must_change_password, profile_payload)
+         VALUES ($1,'RP-SEC-2','Fictif','SEC2','SECRETARY','active',$2,$3,FALSE,'{"countryCode":"CD"}'::jsonb) RETURNING id`,
+        [schoolA.id, hashSecret(SECRET), hashSecret(PIN)],
+      )
+    ).rows[0].id;
+    await pool.query(`INSERT INTO user_roles (user_id, school_id, role_key, status) VALUES ($1,$2,'SECRETARY','active')`, [sec2, schoolA.id]);
+    const sec2Roles = await pool.query(`SELECT role_key FROM user_roles WHERE user_id = $1 AND status = 'active'`, [sec2]);
+    const secW = await webLogin("RP-SEC-2", A);
+    record("G-13-LOGIN", "Secrétaire distincte connexion Web", "POST", "/backoffice/login", secW, {
+      jwt: secW.data?.accessToken ? claims(secW.data.accessToken) : null,
+      sqlActiveRoleKeys: sec2Roles.rows.map((r) => r.role_key),
+    });
     const g13 = await http(`/backoffice/users/${users.native_TEACHER}/roles/grant`, { method: "POST", token: secW.data?.accessToken, body: { role: "PROVISEUR" } });
-    record("G-13", "Secrétaire attribue PROVISEUR à l'Enseignant", "POST", "/backoffice/users/:id/roles/grant", g13);
+    record("G-13", "Secrétaire distincte (SECRETARY seul) attribue PROVISEUR à l'Enseignant", "POST", "/backoffice/users/:id/roles/grant", g13);
+    const g13b = await http(`/backoffice/users/${users.native_TEACHER}/roles/grant`, { method: "POST", token: secW.data?.accessToken, body: { role: "Comptable" } });
+    record("G-13b", "Secrétaire distincte attribue Comptable (rôle inférieur) à l'Enseignant", "POST", "/backoffice/users/:id/roles/grant", g13b);
 
     // ---------- LOT E — renommage : portée globale du libellé ----------
     const roles = await http("/backoffice/establishment-roles?includeArchived=true", { token: SUP });

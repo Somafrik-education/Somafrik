@@ -169,7 +169,8 @@ diverge entre la session initiale et la session rafraîchie.
 - Dans tous les cas les **permissions sont l'union de tous les rôles actifs** de l'établissement
   ([B-MULTI-MOB-TEACHER+PREFET_ETUDES-teacher] : session « Enseignant » avec 76 permissions, celles du Préfet).
   Le « rôle de session » ne restreint que les règles de périmètre indexées sur le libellé (cf. SECURITY-ANALYSIS
-  §S-03).
+  §S-03). Révision 2 : l'union permet un contournement exécuté (Comptable + Enseignant lit tous les élèves sans
+  classe affectée, M-3/M-4) — reclassé **P0 sécurité** (RC-12).
 
 ## RC-17 — P2 — Menus et tableaux de bord serveur par libellé
 

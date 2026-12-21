@@ -1,61 +1,97 @@
-# RBAC-PROFILS-01 — Matrice de qualification
+# RBAC-PROFILS-01 — Matrice de qualification (révision 2)
 
-Base : `develop@8f17f00` (code produit identique à `398290d`). Banc : PostgreSQL 16 local jetable + `backend/server.js` réel (cf. `EVIDENCE.md` §2).
-Les identifiants entre crochets renvoient à `evidence/repro-run.json`.
+Base : `develop@8f17f00`. Banc : PostgreSQL 16 local jetable + `backend/server.js` réel (cf. `EVIDENCE.md` §2).
+Identifiants : `evidence/repro-run.json` (banc principal) ; `evidence/complements-run.json` (préfixes `K-`, `P-`,
+`X-`, `O-`, `D-`, `M-`).
 
-Règles :
-- **PASS** uniquement sur exécution HTTP réelle (ou moteur in-process sur la même base) avec résultat conforme.
-- **FAIL** : exécution reproduite avec résultat non conforme au besoin.
-- **NON TESTÉ** : pas d'exécution ; une analyse de code éventuelle est indiquée entre parenthèses mais **ne vaut pas PASS**.
-- Navigation Web / Mobile : aucun navigateur ni appareil n'a été piloté ⇒ **NON TESTÉ** pour tous les profils
-  (prédiction par code indiquée, cf. `ROOT-CAUSES.md` RC-10/RC-11).
+## 0. Critères (durcis après la revue CTO)
+
+| Colonne | PASS exige | Sinon |
+|---|---|---|
+| Création | Création par l'API (201) et ligne SQL | Compte ou rôle seedé en SQL ⇒ NON TESTÉ |
+| Attribution | Attribution par l'API (200), ligne `user_roles` active, **et** attribution conforme à la règle de délégation | Attribution possible par un attributeur moins privilégié ⇒ FAIL (S-01) |
+| Identification | `POST /api/identify` 200 avec le slug Mobile attendu | |
+| Authentification | Connexion 200 (Web et/ou Mobile selon le canal du profil) avec identifiants valides | |
+| JWT | `role` = libellé canonique, `roleKeys` exactes, `schoolCode` de l'établissement | |
+| Refresh | Refresh 200 **avec le jeton issu de la connexion du canal concerné** (Mobile réel pour les profils Mobile), claims et droits identiques | |
+| Droits effectifs | Au moins une opération autorisée exécutée (2xx) **et** une opération non accordée refusée (403), en HTTP | Liste de permissions lue sans opération ⇒ NON TESTÉ ; moteur in-process seul ⇒ NON TESTÉ (sauf pour établir un FAIL) |
+| Nav. Web / Mobile | Écran rendu dans un navigateur / appareil | Aucun rendu exécuté ⇒ NON TESTÉ pour tous |
+| Multirôle | Combinaison réelle en HTTP, droits et périmètre conformes | |
+| Isolation | Même compte, mêmes identifiants : établissement autorisé 2xx **et** établissement interdit refusé | Refus sans contrôle positif ⇒ NON TESTÉ |
+
+Statuts corrigés par rapport à la révision 1 : voir §5.
 
 ## 1. Profils natifs
 
 | Profil | Création | Attribution | Identification | Authentification | JWT | Refresh | Droits effectifs | Nav. Web | Nav. Mobile | Multirôle | Isolation |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| SUPER_ADMIN | NON TESTÉ (seed) | NON TESTÉ (seed) | n/a (pas de Mobile) | PASS Web [SETUP-1] | PASS [SETUP-1] | NON TESTÉ | PASS refus données scolaires [G-7] | NON TESTÉ | n/a | n/a | PASS [G-7] |
-| COUNTRY_ADMIN | NON TESTÉ (seed) | NON TESTÉ (seed) | n/a | PASS Web [G-8] | PASS `roleKeys:["COUNTRY_ADMIN"]` [G-8] | NON TESTÉ | PASS refus données scolaires [G-9] | NON TESTÉ | n/a | n/a | PASS [G-9] ; inter-pays NON TESTÉ |
-| SCHOOL_ADMIN | NON TESTÉ (seed) | PASS refus par Admin School [G-3] | NON TESTÉ | PASS Web [SETUP-2, SETUP-3] | PASS [SETUP-2] | NON TESTÉ | PASS contrôles [G-1, G-2, G-6] | NON TESTÉ | NON TESTÉ | NON TESTÉ | PASS [G-4] |
-| PROVISEUR | NON TESTÉ (seed) | **FAIL** sécurité : attribuable par Directeur [G-10] | PASS `principal` [B-NAT-IDENTIFY-PROVISEUR] | PASS Web + Mobile [B-NAT-WEB/MOB-PROVISEUR] | PASS [B-NAT-MOB-PROVISEUR] | PASS [B-NAT-REFRESH-PROVISEUR] | PASS 75 perms [B-NAT-EFF-PROVISEUR] | NON TESTÉ | NON TESTÉ | NON TESTÉ | NON TESTÉ |
-| PRINCIPAL (Directeur) | NON TESTÉ (seed) | NON TESTÉ | PASS `principal` | PASS Web + Mobile [B-NAT-*-PRINCIPAL] | PASS | PASS | PASS 80 perms ; **FAIL** délégation [G-10] | NON TESTÉ | NON TESTÉ | NON TESTÉ | PASS auto-attribution refusée [G-12] |
-| PREFET_ETUDES | NON TESTÉ (seed) | PASS [C-PREFET-GRANT, C-PREFET-DB] | PASS `prefet` [C-PREFET-IDENTIFY] | PASS Web + Mobile [B-NAT-*-PREFET_ETUDES, C-PREFET-WEB, C-RELOG-*] | PASS | PASS | PASS 76 perms ; révocation effective [C-REVOKE-2..4] | NON TESTÉ | NON TESTÉ | PASS (union) [B-MULTI-*-TEACHER+PREFET_ETUDES] | NON TESTÉ |
-| SECRETARY | NON TESTÉ (seed) | NON TESTÉ | PASS [B-NAT-IDENTIFY-SECRETARY] | PASS Web + Mobile | PASS | PASS | PASS 39 perms ; grant refusé [G-13] | NON TESTÉ | NON TESTÉ | NON TESTÉ | NON TESTÉ |
-| ACCOUNTANT | NON TESTÉ (seed) | NON TESTÉ | PASS `accountant` | PASS Web + Mobile | **FAIL** cohérence : `role:"accountant"` au login Mobile, `"Comptable"` après refresh (RC-13) | PASS | PASS 7 perms | NON TESTÉ | NON TESTÉ | PASS Web [B-MULTI-WEB-ACCOUNTANT+SUPERVISOR] | NON TESTÉ |
-| SUPERVISOR (Surveillant) | NON TESTÉ (seed) | PASS [C-SURVEILLANT-GRANT, C-SURVEILLANT-DB] | **FAIL** 403 [B-NAT-IDENTIFY-SUPERVISOR, C-SURVEILLANT-IDENTIFY] | **FAIL** Web 403, Mobile 401 [B-NAT-WEB/MOB-SUPERVISOR] | FAIL (non émis) | NON TESTÉ (pas de session) | PASS moteur 6 perms [C-SURVEILLANT-ENGINE] | NON TESTÉ (inatteignable) | NON TESTÉ (`roleHomeConfig` sans SUPERVISOR) | **FAIL** [B-MULTI-WEB-TEACHER+SUPERVISOR, B-MULTI-MOB-*-supervisor] | NON TESTÉ |
-| TEACHER | NON TESTÉ (seed) | NON TESTÉ | PASS `teacher` | PASS Web + Mobile | PASS | PASS | PASS 28 perms | NON TESTÉ | NON TESTÉ | **FAIL** périmètre (S-03, analyse + 76 perms en session `teacher`) [B-MULTI-MOB-TEACHER+PREFET_ETUDES-teacher] | NON TESTÉ |
-| PARENT | NON TESTÉ | NON TESTÉ | NON TESTÉ | NON TESTÉ | NON TESTÉ | NON TESTÉ | PASS isolation via tests existants à jeton forgé (`parentAttendanceIsolation`, EVIDENCE §4) | NON TESTÉ | NON TESTÉ | NON TESTÉ | PASS (test existant) |
-| STUDENT | NON TESTÉ | NON TESTÉ | NON TESTÉ | NON TESTÉ | NON TESTÉ | NON TESTÉ | NON TESTÉ | NON TESTÉ | NON TESTÉ | NON TESTÉ | NON TESTÉ |
+| SUPER_ADMIN | NON TESTÉ (seed) | NON TESTÉ (seed) | n/a | PASS Web [SETUP-1, K-SETUP-1] | PASS [SETUP-1] | NON TESTÉ | PASS : crée rôles/matrices 201/200 [C-1, O-1] ; élèves 403 [G-7] | NON TESTÉ | n/a | n/a | n/a (plateforme) ; refus scolaire PASS [G-7] |
+| COUNTRY_ADMIN | NON TESTÉ (seed) | NON TESTÉ (seed) | NON TESTÉ | PASS Web CD et BI [G-8, X-1, X-2] | PASS `COUNTRY_ADMIN`, `*` [X-1, X-2] | NON TESTÉ | PASS : établissements/utilisateurs du pays 200 [X-3..X-6] ; élèves 403 [G-9] | NON TESTÉ | NON TESTÉ | n/a | PASS inter-pays [X-3..X-11, X-15] |
+| SCHOOL_ADMIN | NON TESTÉ (seed) | NON TESTÉ (seed ; délivrance refusée par une école PASS [G-3]) | NON TESTÉ | PASS Web A, B, C [SETUP-2/3, K-SETUP-2..4] | PASS [SETUP-2] | NON TESTÉ | PASS : crée/attribue 201/200 [C-*-CREATE/GRANT] ; rôles, matrice, libellé 403 [G-1, G-2, G-6, O-5] | NON TESTÉ | NON TESTÉ | NON TESTÉ | PASS : propre école 200 [C-*-GRANT], autre école/pays 403 [G-4, X-12] ; utilisateurs limités [X-7, X-8] |
+| PROVISEUR | NON TESTÉ (seed) | **FAIL** sécurité : délivré par un Directeur moins privilégié [G-10, D-5] | PASS `principal` [B-NAT-IDENTIFY-PROVISEUR] | PASS Web + Mobile [B-NAT-WEB/MOB-PROVISEUR] | PASS | PASS Web + Mobile réel [B-NAT-REFRESH-, B-NAT-MREFRESH-PROVISEUR] | PASS : `Années Académiques:UPDATE` 200 via PROVISEUR [D-7] ; NON TESTÉ en refus | NON TESTÉ | NON TESTÉ | NON TESTÉ | NON TESTÉ |
+| PRINCIPAL (Directeur) | NON TESTÉ (seed) | NON TESTÉ | PASS `principal` | PASS Web + Mobile | PASS | PASS Web + Mobile réel | PASS : attribution 200 [G-10] ; année académique 403 [D-3] — **mais délègue au-delà de ses droits (S-01)** | NON TESTÉ | NON TESTÉ | NON TESTÉ | NON TESTÉ |
+| PREFET_ETUDES | NON TESTÉ (seed) ; par API voir C-PREFET | PASS [C-PREFET-GRANT, C-PREFET-DB] | PASS `prefet` [C-PREFET-IDENTIFY, G-5c] | PASS Web + Mobile [B-NAT-*-PREFET_ETUDES, C-RELOG-*, G-5a, G-5e] | PASS | PASS Web + Mobile réel | PASS : élèves 200 puis 403 après retrait [C-STUDENTS-*, C-REVOKE-3] et après surcharge [O-2] | NON TESTÉ | NON TESTÉ | PASS union [B-MULTI-*-TEACHER+PREFET_ETUDES] | PASS établissement [G-5a..g] et pays [X-13, X-14] |
+| SECRETARY | NON TESTÉ (seed) | NON TESTÉ | PASS `secretary` | PASS Web + Mobile [B-NAT-*-SECRETARY, G-13-LOGIN] | PASS | PASS Web + Mobile réel | NON TESTÉ (refus conformes [G-13, G-13b, D-4] ; aucune opération autorisée exécutée) | NON TESTÉ | NON TESTÉ | **FAIL** sécurité via délégation (S-01) [D-5..D-8] | NON TESTÉ |
+| ACCOUNTANT | NON TESTÉ (seed) | NON TESTÉ | PASS `accountant` | PASS Web + Mobile | **FAIL** `role:"accountant"` au login Mobile, `"Comptable"` au refresh [B-NAT-MOB-, B-NAT-MREFRESH-ACCOUNTANT] | PASS Web + Mobile réel (rôle corrigé au refresh) | NON TESTÉ (refus élèves conforme [M-2] ; aucune opération autorisée exécutée) | NON TESTÉ | NON TESTÉ | **FAIL** sécurité avec TEACHER [M-3, M-4] | NON TESTÉ |
+| SUPERVISOR (Surveillant) | NON TESTÉ (seed) | PASS [C-SURVEILLANT-GRANT, C-SURVEILLANT-DB] | **FAIL** 403 [B-NAT-IDENTIFY-SUPERVISOR] | **FAIL** Web 403, Mobile 401 | FAIL (non émis) | NON TESTÉ (aucune session) | NON TESTÉ (HTTP impossible) ; moteur : 6 permissions | NON TESTÉ | NON TESTÉ | **FAIL** [B-MULTI-WEB-TEACHER+SUPERVISOR, B-MULTI-MOB-*-supervisor] | NON TESTÉ |
+| TEACHER | NON TESTÉ (seed) | NON TESTÉ | PASS `teacher` | PASS Web + Mobile | PASS | PASS Web + Mobile réel ; réutilisation hors grâce révoquée [B-MREFRESH-REUSE-TEACHER*] | NON TESTÉ (refus sans classe conforme [M-1] ; aucune affectation seedée) | NON TESTÉ | NON TESTÉ | **FAIL** sécurité [M-3, M-4] | NON TESTÉ |
+| PARENT | NON TESTÉ (seed) | NON TESTÉ | PASS `parent_student` [P-PARENT-1] | PASS Mobile [P-PARENT-2] et Web espace famille [P-PARENT-7] ; mot de passe erroné 401, rôle non détenu 401 [P-PARENT-10/11] | PASS `PARENT`, école A [P-PARENT-2] | PASS Mobile réel [P-PARENT-3] | PASS : enfant lié 200 [P-PARENT-6b], liste = enfant [P-PARENT-5, -7b] ; non lié 404, back-office 403 [P-PARENT-6c, -7c] | NON TESTÉ | NON TESTÉ | NON TESTÉ | PASS : école A 200, école B 404/401, élève de B 404 [P-PARENT-6, -8, -9] |
+| STUDENT | NON TESTÉ (seed) | NON TESTÉ | PASS `student` [P-ELEVE-1] | PASS Mobile [P-ELEVE-2] et Web [P-ELEVE-7] ; refus 401 [P-ELEVE-10/11] | PASS `STUDENT`, école A | PASS Mobile réel [P-ELEVE-3] | PASS Mobile : sa fiche 200, autre élève 404, back-office 403 [P-ELEVE-5, -6b, -6c, -7c] | NON TESTÉ | NON TESTÉ | NON TESTÉ | PASS [P-ELEVE-6, -8, -9] |
 
-## 2. Profils personnalisés (créés par API)
+## 2. Profils personnalisés (créés par l'API)
 
 | Profil | Création | Attribution | Identification | Authentification | JWT | Refresh | Droits effectifs | Nav. Web | Nav. Mobile | Multirôle | Isolation |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Directeur adjoint (`DIRECTEUR_ADJOINT`) | PASS [C-1] ; matrice [C-3] | PASS [C-DIRADJ-GRANT, C-DIRADJ-DB] | **FAIL** 403 [C-DIRADJ-IDENTIFY] | **FAIL** Web 403 [C-DIRADJ-WEB] ; Mobile 401 pour 4 slugs [C-DIRADJ-MOB-*] | FAIL (non émis) | NON TESTÉ | PASS moteur 3 perms [C-DIRADJ-ENGINE] ; **FAIL** archivage sans effet [C-ARCH-1, C-ARCH-2] | NON TESTÉ | NON TESTÉ (alias Mobile `ADJOINT` ≠ clé serveur) | NON TESTÉ | PASS code établissement B refusé [G-5] |
-| Superviseur (`SUPERVISEUR`) | PASS [C-2] (permissions de création ignorées) | PASS [C-SUPERVISEUR-GRANT] | **FAIL** 403 | **FAIL** Web 403 / Mobile 401 | FAIL | NON TESTÉ | **FAIL** 0 perm [C-SUPERVISEUR-ENGINE] | NON TESTÉ | NON TESTÉ | NON TESTÉ | NON TESTÉ |
-| Conseiller pédagogique | PASS [C-ACC-1] ; matrice [C-ACC-2] | PASS [C-CONSPED-GRANT] mais clé accentuée [C-CONSPED-DB] | **FAIL** 403 | **FAIL** Web 403 / Mobile 401 | FAIL | NON TESTÉ | **FAIL** 0 perm : clé `CONSEILLER_PÉDAGOGIQUE` ≠ `CONSEILLER_PEDAGOGIQUE` [C-ACC-3, C-CONSPED-ENGINE] | NON TESTÉ | NON TESTÉ | NON TESTÉ | NON TESTÉ |
+| Directeur adjoint (`DIRECTEUR_ADJOINT`) | PASS [C-1, O-6] | PASS A et B [C-DIRADJ-GRANT, O-10-A/B] ; règle de délégation absente (S-01) | **FAIL** 403 [C-DIRADJ-IDENTIFY] | **FAIL** Web 403 [C-DIRADJ-WEB, O-15] ; Mobile 401 (4 slugs) | FAIL (non émis) | NON TESTÉ | NON TESTÉ en HTTP ; moteur : surcharges A/B appliquées [O-11, O-12] ; **FAIL** archivage sans effet [C-ARCH-2] | NON TESTÉ | NON TESTÉ | NON TESTÉ | NON TESTÉ en HTTP ; moteur : hors établissement `[]` [O-13] |
+| Superviseur (`SUPERVISEUR`) | PASS [C-2] (permissions de création ignorées) | PASS [C-SUPERVISEUR-GRANT] | **FAIL** 403 | **FAIL** Web 403 / Mobile 401 | FAIL | NON TESTÉ | **FAIL** (moteur) : 0 permission [C-SUPERVISEUR-ENGINE] | NON TESTÉ | NON TESTÉ | NON TESTÉ | NON TESTÉ |
+| Conseiller pédagogique | PASS [C-ACC-1, C-ACC-2] | PASS [C-CONSPED-GRANT] ; clé accentuée [C-CONSPED-DB] | **FAIL** 403 | **FAIL** Web 403 / Mobile 401 | FAIL | NON TESTÉ | **FAIL** (moteur) : 0 permission, clé `CONSEILLER_PÉDAGOGIQUE` ≠ `CONSEILLER_PEDAGOGIQUE` [C-ACC-3] | NON TESTÉ | NON TESTÉ | NON TESTÉ | NON TESTÉ |
 
-Transverse : redémarrage du dépôt après archivage ⇒ **FAIL** `USER_ROLES_MIGRATION_AMBIGUOUS` [C-BOOT-1].
-Renommage : **FAIL** besoin par établissement — « Censeur » visible en A et en B [E-1..E-3] ; identité technique
-conservée (PASS) ; contrôle d'accès au renommage global PASS [G-6].
+Transverse : redémarrage après archivage ⇒ **FAIL** `USER_ROLES_MIGRATION_AMBIGUOUS` [C-BOOT-1]. Renommage ⇒
+**FAIL** besoin par établissement (« Censeur » en A et B) [E-1..E-3] ; identité technique conservée (PASS).
 
-## 3. Parité Web / Mobile natif
+## 3. Surcharges RBAC par pays / établissement
 
-| Profil | Web (`/api/backoffice/login`) | Mobile (`/api/identify` + `/api/login`) | Parité | Cause |
+| Cas | Méthode | Observé | Statut |
+|---|---|---|---|
+| Surcharge **pays** CD sur PREFET_ETUDES (élèves retirés) | HTTP réel | A et B 403, C (BI) 200 [O-2] | PASS |
+| Surcharge **établissement** B (élèves rétablis) prime sur le pays | HTTP réel | B 200, A 403, C 200 [O-4] | PASS |
+| Surcharge réservée Superadmin | HTTP réel | Admin School A sur sa propre école 403 [O-5] | PASS |
+| Profil personnalisé : global (élèves, classes) + A (−élèves, +enseignants) + B (+présences) | Moteur in-process | A : Classes, Enseignants ; B : Classes, Élèves, Présences [O-11, O-12] ; lignes SQL [O-14] | NON TESTÉ en HTTP (connexion impossible, RC-01) ; moteur conforme |
+| Profil personnalisé évalué hors de son établissement | Moteur | `[]` [O-13] | NON TESTÉ en HTTP ; moteur conforme |
+
+## 4. Parité Web / Mobile natif
+
+| Profil | Web | Mobile | Parité | Cause |
 |---|---|---|---|---|
-| Proviseur, Directeur, Préfet, Secrétaire, Enseignant | 200 | 200 | PASS | — |
-| Comptable | 200 `Comptable` | 200 `accountant` puis `Comptable` au refresh | **FAIL** libellé JWT | RC-13 |
-| Surveillant natif | 403 | 403 / 401 | égalité dans l'échec | RC-01, RC-02 |
-| Rôles personnalisés | 403 | 403 / 401 | égalité dans l'échec | RC-01, RC-02, RC-04 |
-| TEACHER+SUPERVISOR | 403 | 200 en `teacher` seulement | **FAIL** | RC-01 (rôle primaire), RC-02 |
-| ACCOUNTANT+SUPERVISOR | 200 | 200 en `accountant`, 401 en `supervisor` | **FAIL** | RC-02 |
-| Navigation (menus/onglets) | statique par libellé + permissions | `roleHomeConfig`/`roleTabCatalog` statiques | NON TESTÉ (analyse : divergente) | RC-10, RC-11 |
-| Libellés effectifs | `effectiveRoleLabel` global | libellés Mobile codés (`canonicalRoleIdentity`) | NON TESTÉ (analyse : divergente) | RC-14 |
+| Proviseur, Directeur, Préfet, Secrétaire, Enseignant | 200 | 200 ; refresh Mobile réel 200, claims identiques | PASS | — |
+| Comptable | 200 `Comptable` | 200 `accountant`, `Comptable` après refresh Mobile | **FAIL** libellé JWT | RC-13 |
+| Parent | 200 (espace famille), liste = enfant | 200, liste = enfant | PASS | — |
+| Élève | 200, liste élèves **vide** | 200, liste = sa fiche | **FAIL** fonctionnel (fail-closed) | S-08 |
+| Surveillant natif, rôles personnalisés | 403 | 403 / 401 | égalité dans l'échec | RC-01, RC-02 |
+| TEACHER+SUPERVISOR | 403 | 200 en `teacher` seulement | **FAIL** | RC-01, RC-02 |
+| ACCOUNTANT+TEACHER | 200, tous les élèves | 200 (`teacher`), tous les élèves | égalité dans l'écart de sécurité | S-03 |
+| Navigation (menus / onglets) | statique par libellé + permissions | `roleHomeConfig` / `roleTabCatalog` statiques | NON TESTÉ (analyse : divergente) | RC-10, RC-11 |
 
-## 4. Synthèse
+## 5. Statuts corrigés depuis la révision 1
+
+| Cellule | Révision 1 | Révision 2 | Raison |
+|---|---|---|---|
+| Directeur adjoint — Isolation | PASS [G-5] | NON TESTÉ (HTTP) | G-5 utilisait un compte non authentifiable : le 401 ne prouvait rien. Remplacé par G-5a..g (Préfet, identifiants valides). |
+| SECRETARY — Droits effectifs | PASS 39 perms ; grant refusé [G-13] | NON TESTÉ | G-13 utilisait la Secrétaire promue PROVISEUR en G-10 ; rejoué avec une Secrétaire distincte (G-13, G-13b) ; aucune opération autorisée exécutée. |
+| Tous les profils — Refresh | PASS (jeton Web) | PASS uniquement avec le jeton du canal | Refresh rejoué avec les jetons Mobile réels (B-NAT-MREFRESH-*). |
+| PROVISEUR, PREFET, SECRETARY, ACCOUNTANT, TEACHER — Droits effectifs | PASS N perms | PASS seulement si opération 2xx + 403 exécutées | Une liste de permissions lue n'est pas une preuve d'effectivité. |
+| SCHOOL_ADMIN — Attribution | PASS refus [G-3] | NON TESTÉ | Un refus de délivrer SCHOOL_ADMIN ne qualifie pas l'attribution du profil. |
+| SUPER_ADMIN — Isolation | PASS [G-7] | n/a | G-7 est un refus de données scolaires, pas une isolation inter-établissements. |
+| PARENT — Droits / Isolation | PASS (test existant à jeton forgé) | PASS (HTTP réel, P-*) | Requalifié par exécution réelle, jeton issu de `/login`. |
+| TEACHER — Multirôle | FAIL (analyse) | FAIL (exécuté) | M-3, M-4. |
+| Directeur adjoint, Superviseur, Conseiller — Droits | PASS moteur | NON TESTÉ en HTTP / FAIL moteur | Le moteur seul n'établit pas un PASS. |
+
+## 6. Synthèse
 
 | Statut | Profils |
 |---|---|
-| Fonctionnels de bout en bout (auth + droits) | Proviseur, Directeur, Préfet, Secrétaire, Comptable, Enseignant, Admin School, Superadmin, Admin Pays (Web) |
+| Authentification et droits démontrés de bout en bout | Superadmin, Admin Pays, Admin School, Préfet, Parent, Élève (Mobile) |
+| Authentification démontrée, droits partiellement démontrés | Proviseur, Directeur, Secrétaire, Comptable, Enseignant |
 | Bloqués à l'authentification | Surveillant (natif), Directeur adjoint, Superviseur, Conseiller pédagogique, tout rôle personnalisé |
-| Non qualifiés | Parent, Élève (authentification) ; toutes navigations UI ; isolation inter-pays |
+| Écarts de sécurité P0 exécutés | Délégation (S-01 : D-3..D-8), union multirôle (S-03 : M-1..M-4) |
+| Non qualifiés | Toutes navigations UI ; isolation des profils sans contrôle positif (Proviseur, Directeur, Secrétaire, Comptable, Enseignant) |

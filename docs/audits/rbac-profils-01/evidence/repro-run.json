@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "generatedAt": "2026-12-21T17:24:20.311Z",
+  "generatedAt": "2026-12-21T17:42:51.528Z",
   "entries": [
     {
       "id": "SETUP-1",
@@ -53,7 +53,8 @@
         ],
         "schoolCode": "CD-2026-0971",
         "permissionsCount": 75
-      }
+      },
+      "refreshTokenIssued": true
     },
     {
       "id": "B-NAT-EFF-PROVISEUR",
@@ -78,6 +79,46 @@
         "schoolCode": "CD-2026-0971",
         "permissionsCount": 75
       }
+    },
+    {
+      "id": "B-NAT-MREFRESH-PROVISEUR",
+      "label": "Natif PROVISEUR refresh du jeton Mobile",
+      "request": "POST /api/auth/refresh",
+      "status": 200,
+      "loginJwt": {
+        "role": "Proviseur",
+        "roleKeys": [
+          "PROVISEUR"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 75
+      },
+      "jwt": {
+        "role": "Proviseur",
+        "roleKeys": [
+          "PROVISEUR"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 75
+      },
+      "rotated": true
+    },
+    {
+      "id": "B-NAT-MREFRESH-EFF-PROVISEUR",
+      "label": "Natif PROVISEUR droits avec le jeton Mobile rafraîchi",
+      "request": "GET /api/auth/effective-permissions",
+      "status": 200,
+      "roleKeys": [
+        "PROVISEUR"
+      ],
+      "permissionsCount": 75
+    },
+    {
+      "id": "B-NAT-MREFRESH-REPLAY-PROVISEUR",
+      "label": "Natif PROVISEUR rejeu immédiat de l'ancien jeton Mobile (fenêtre de grâce)",
+      "request": "POST /api/auth/refresh",
+      "status": 200,
+      "returnsCurrentRotatedToken": true
     },
     {
       "id": "B-NAT-WEB-PRINCIPAL",
@@ -112,7 +153,8 @@
         ],
         "schoolCode": "CD-2026-0971",
         "permissionsCount": 80
-      }
+      },
+      "refreshTokenIssued": true
     },
     {
       "id": "B-NAT-EFF-PRINCIPAL",
@@ -137,6 +179,46 @@
         "schoolCode": "CD-2026-0971",
         "permissionsCount": 80
       }
+    },
+    {
+      "id": "B-NAT-MREFRESH-PRINCIPAL",
+      "label": "Natif PRINCIPAL refresh du jeton Mobile",
+      "request": "POST /api/auth/refresh",
+      "status": 200,
+      "loginJwt": {
+        "role": "Directeur",
+        "roleKeys": [
+          "PRINCIPAL"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 80
+      },
+      "jwt": {
+        "role": "Directeur",
+        "roleKeys": [
+          "PRINCIPAL"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 80
+      },
+      "rotated": true
+    },
+    {
+      "id": "B-NAT-MREFRESH-EFF-PRINCIPAL",
+      "label": "Natif PRINCIPAL droits avec le jeton Mobile rafraîchi",
+      "request": "GET /api/auth/effective-permissions",
+      "status": 200,
+      "roleKeys": [
+        "PRINCIPAL"
+      ],
+      "permissionsCount": 80
+    },
+    {
+      "id": "B-NAT-MREFRESH-REPLAY-PRINCIPAL",
+      "label": "Natif PRINCIPAL rejeu immédiat de l'ancien jeton Mobile (fenêtre de grâce)",
+      "request": "POST /api/auth/refresh",
+      "status": 200,
+      "returnsCurrentRotatedToken": true
     },
     {
       "id": "B-NAT-WEB-PREFET_ETUDES",
@@ -171,7 +253,8 @@
         ],
         "schoolCode": "CD-2026-0971",
         "permissionsCount": 76
-      }
+      },
+      "refreshTokenIssued": true
     },
     {
       "id": "B-NAT-EFF-PREFET_ETUDES",
@@ -196,6 +279,46 @@
         "schoolCode": "CD-2026-0971",
         "permissionsCount": 76
       }
+    },
+    {
+      "id": "B-NAT-MREFRESH-PREFET_ETUDES",
+      "label": "Natif PREFET_ETUDES refresh du jeton Mobile",
+      "request": "POST /api/auth/refresh",
+      "status": 200,
+      "loginJwt": {
+        "role": "Préfet des études",
+        "roleKeys": [
+          "PREFET_ETUDES"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 76
+      },
+      "jwt": {
+        "role": "Préfet des études",
+        "roleKeys": [
+          "PREFET_ETUDES"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 76
+      },
+      "rotated": true
+    },
+    {
+      "id": "B-NAT-MREFRESH-EFF-PREFET_ETUDES",
+      "label": "Natif PREFET_ETUDES droits avec le jeton Mobile rafraîchi",
+      "request": "GET /api/auth/effective-permissions",
+      "status": 200,
+      "roleKeys": [
+        "PREFET_ETUDES"
+      ],
+      "permissionsCount": 76
+    },
+    {
+      "id": "B-NAT-MREFRESH-REPLAY-PREFET_ETUDES",
+      "label": "Natif PREFET_ETUDES rejeu immédiat de l'ancien jeton Mobile (fenêtre de grâce)",
+      "request": "POST /api/auth/refresh",
+      "status": 200,
+      "returnsCurrentRotatedToken": true
     },
     {
       "id": "B-NAT-WEB-SECRETARY",
@@ -230,7 +353,8 @@
         ],
         "schoolCode": "CD-2026-0971",
         "permissionsCount": 39
-      }
+      },
+      "refreshTokenIssued": true
     },
     {
       "id": "B-NAT-EFF-SECRETARY",
@@ -255,6 +379,46 @@
         "schoolCode": "CD-2026-0971",
         "permissionsCount": 39
       }
+    },
+    {
+      "id": "B-NAT-MREFRESH-SECRETARY",
+      "label": "Natif SECRETARY refresh du jeton Mobile",
+      "request": "POST /api/auth/refresh",
+      "status": 200,
+      "loginJwt": {
+        "role": "Secrétaire",
+        "roleKeys": [
+          "SECRETARY"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 39
+      },
+      "jwt": {
+        "role": "Secrétaire",
+        "roleKeys": [
+          "SECRETARY"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 39
+      },
+      "rotated": true
+    },
+    {
+      "id": "B-NAT-MREFRESH-EFF-SECRETARY",
+      "label": "Natif SECRETARY droits avec le jeton Mobile rafraîchi",
+      "request": "GET /api/auth/effective-permissions",
+      "status": 200,
+      "roleKeys": [
+        "SECRETARY"
+      ],
+      "permissionsCount": 39
+    },
+    {
+      "id": "B-NAT-MREFRESH-REPLAY-SECRETARY",
+      "label": "Natif SECRETARY rejeu immédiat de l'ancien jeton Mobile (fenêtre de grâce)",
+      "request": "POST /api/auth/refresh",
+      "status": 200,
+      "returnsCurrentRotatedToken": true
     },
     {
       "id": "B-NAT-WEB-ACCOUNTANT",
@@ -289,7 +453,8 @@
         ],
         "schoolCode": "CD-2026-0971",
         "permissionsCount": 7
-      }
+      },
+      "refreshTokenIssued": true
     },
     {
       "id": "B-NAT-EFF-ACCOUNTANT",
@@ -316,6 +481,46 @@
       }
     },
     {
+      "id": "B-NAT-MREFRESH-ACCOUNTANT",
+      "label": "Natif ACCOUNTANT refresh du jeton Mobile",
+      "request": "POST /api/auth/refresh",
+      "status": 200,
+      "loginJwt": {
+        "role": "accountant",
+        "roleKeys": [
+          "ACCOUNTANT"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 7
+      },
+      "jwt": {
+        "role": "Comptable",
+        "roleKeys": [
+          "ACCOUNTANT"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 7
+      },
+      "rotated": true
+    },
+    {
+      "id": "B-NAT-MREFRESH-EFF-ACCOUNTANT",
+      "label": "Natif ACCOUNTANT droits avec le jeton Mobile rafraîchi",
+      "request": "GET /api/auth/effective-permissions",
+      "status": 200,
+      "roleKeys": [
+        "ACCOUNTANT"
+      ],
+      "permissionsCount": 7
+    },
+    {
+      "id": "B-NAT-MREFRESH-REPLAY-ACCOUNTANT",
+      "label": "Natif ACCOUNTANT rejeu immédiat de l'ancien jeton Mobile (fenêtre de grâce)",
+      "request": "POST /api/auth/refresh",
+      "status": 200,
+      "returnsCurrentRotatedToken": true
+    },
+    {
       "id": "B-NAT-WEB-SUPERVISOR",
       "label": "Natif SUPERVISOR connexion Web",
       "request": "POST /api/backoffice/login",
@@ -336,7 +541,8 @@
       "request": "POST /api/login",
       "status": 401,
       "message": "Identifiant ou mot de passe incorrect.",
-      "jwt": null
+      "jwt": null,
+      "refreshTokenIssued": false
     },
     {
       "id": "B-NAT-WEB-TEACHER",
@@ -371,7 +577,8 @@
         ],
         "schoolCode": "CD-2026-0971",
         "permissionsCount": 28
-      }
+      },
+      "refreshTokenIssued": true
     },
     {
       "id": "B-NAT-EFF-TEACHER",
@@ -396,6 +603,70 @@
         "schoolCode": "CD-2026-0971",
         "permissionsCount": 28
       }
+    },
+    {
+      "id": "B-NAT-MREFRESH-TEACHER",
+      "label": "Natif TEACHER refresh du jeton Mobile",
+      "request": "POST /api/auth/refresh",
+      "status": 200,
+      "loginJwt": {
+        "role": "Enseignant",
+        "roleKeys": [
+          "TEACHER"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 28
+      },
+      "jwt": {
+        "role": "Enseignant",
+        "roleKeys": [
+          "TEACHER"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 28
+      },
+      "rotated": true
+    },
+    {
+      "id": "B-NAT-MREFRESH-EFF-TEACHER",
+      "label": "Natif TEACHER droits avec le jeton Mobile rafraîchi",
+      "request": "GET /api/auth/effective-permissions",
+      "status": 200,
+      "roleKeys": [
+        "TEACHER"
+      ],
+      "permissionsCount": 28
+    },
+    {
+      "id": "B-NAT-MREFRESH-REPLAY-TEACHER",
+      "label": "Natif TEACHER rejeu immédiat de l'ancien jeton Mobile (fenêtre de grâce)",
+      "request": "POST /api/auth/refresh",
+      "status": 200,
+      "returnsCurrentRotatedToken": true
+    },
+    {
+      "id": "B-MREFRESH-REUSE-TEACHER",
+      "label": "Enseignant : rejeu de l'ancien jeton Mobile après la fenêtre de grâce (16 s)",
+      "request": "POST /api/auth/refresh",
+      "status": 401,
+      "message": "Session expirée ou révoquée",
+      "code": "REFRESH_REUSE_DETECTED"
+    },
+    {
+      "id": "B-MREFRESH-REUSE-TEACHER-ACCESS",
+      "label": "Enseignant : jeton d'accès Mobile rafraîchi après détection de réutilisation",
+      "request": "GET /api/auth/effective-permissions",
+      "status": 401,
+      "message": "Session révoquée.",
+      "code": "SESSION_REVOKED"
+    },
+    {
+      "id": "B-MREFRESH-REUSE-TEACHER-NEW",
+      "label": "Enseignant : jeton de rafraîchissement courant après détection de réutilisation",
+      "request": "POST /api/auth/refresh",
+      "status": 401,
+      "message": "Session expirée ou révoquée",
+      "code": "SESSION_REVOKED"
     },
     {
       "id": "C-1",
@@ -991,11 +1262,66 @@
       "code": "TENANT_MISMATCH"
     },
     {
-      "id": "G-5",
-      "label": "Compte Directeur adjoint (A) avec code établissement B",
+      "id": "G-5a",
+      "label": "Préfet A, identifiants valides, code école A (autorisée) — Web",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Préfet des études",
+        "roleKeys": [
+          "PREFET_ETUDES"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 76
+      }
+    },
+    {
+      "id": "G-5b",
+      "label": "Préfet A, identifiants valides, code école B (interdite) — Web",
       "request": "POST /api/backoffice/login",
       "status": 401,
       "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "G-5c",
+      "label": "Préfet A identify, code école A (autorisée)",
+      "request": "POST /api/identify",
+      "status": 200
+    },
+    {
+      "id": "G-5d",
+      "label": "Préfet A identify, code école B (interdite)",
+      "request": "POST /api/identify",
+      "status": 404,
+      "message": "Aucun compte utilisateur trouvé. Contactez l'administration de l'établissement."
+    },
+    {
+      "id": "G-5e",
+      "label": "Préfet A connexion Mobile, code école A (autorisée)",
+      "request": "POST /api/login",
+      "status": 200,
+      "jwt": {
+        "role": "Préfet des études",
+        "roleKeys": [
+          "PREFET_ETUDES"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 76
+      }
+    },
+    {
+      "id": "G-5f",
+      "label": "Préfet A connexion Mobile, code école B (interdite)",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "G-5g",
+      "label": "Préfet A connexion Web sans code école",
+      "request": "POST /api/backoffice/login",
+      "status": 400,
+      "message": "Code établissement obligatoire pour ce compte"
     },
     {
       "id": "G-6",
@@ -1062,8 +1388,33 @@
       "code": "AUTO_GRANT_FORBIDDEN"
     },
     {
+      "id": "G-13-LOGIN",
+      "label": "Secrétaire distincte connexion Web",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Secrétaire",
+        "roleKeys": [
+          "SECRETARY"
+        ],
+        "schoolCode": "CD-2026-0971",
+        "permissionsCount": 39
+      },
+      "sqlActiveRoleKeys": [
+        "SECRETARY"
+      ]
+    },
+    {
       "id": "G-13",
-      "label": "Secrétaire attribue PROVISEUR à l'Enseignant",
+      "label": "Secrétaire distincte (SECRETARY seul) attribue PROVISEUR à l'Enseignant",
+      "request": "POST /api/backoffice/users/:id/roles/grant",
+      "status": 403,
+      "message": "Permission insuffisante pour cette fonctionnalité.",
+      "code": "PERMISSION_DENIED"
+    },
+    {
+      "id": "G-13b",
+      "label": "Secrétaire distincte attribue Comptable (rôle inférieur) à l'Enseignant",
       "request": "POST /api/backoffice/users/:id/roles/grant",
       "status": 403,
       "message": "Permission insuffisante pour cette fonctionnalité.",

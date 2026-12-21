@@ -1,0 +1,59 @@
+{
+  "ok": true,
+  "results": [
+    {
+      "id": "GUARD-1",
+      "label": "Opt-in absent",
+      "refused": true,
+      "error": "BenchRefused: Banc RBAC-PROFILS-01 refusé : opt-in absent : RBAC_PROFILS_01_DESTRUCTIVE_OK=somafrik_rbac_profils_01_selftest requis"
+    },
+    {
+      "id": "GUARD-2",
+      "label": "Opt-in pour une autre base",
+      "refused": true,
+      "error": "BenchRefused: Banc RBAC-PROFILS-01 refusé : opt-in absent : RBAC_PROFILS_01_DESTRUCTIVE_OK=somafrik_rbac_profils_01_selftest requis"
+    },
+    {
+      "id": "GUARD-3",
+      "label": "Nom de base hors convention (postgres)",
+      "refused": true,
+      "error": "BenchRefused: Banc RBAC-PROFILS-01 refusé : nom de base hors convention"
+    },
+    {
+      "id": "GUARD-4",
+      "label": "Hôte privé (10.0.0.5)",
+      "refused": true,
+      "error": "UnsafeTestDatabaseError: Banc destructif refusé : hôte non local"
+    },
+    {
+      "id": "GUARD-5",
+      "label": "Hôte fournisseur (render.com)",
+      "refused": true,
+      "error": "UnsafeTestDatabaseError: Banc destructif refusé : hôte de fournisseur distant"
+    },
+    {
+      "id": "GUARD-6",
+      "label": "Paramètre ?host= distant",
+      "refused": true,
+      "error": "UnsafeTestDatabaseError: Banc destructif refusé : paramètre host non local"
+    },
+    {
+      "id": "GUARD-7",
+      "label": "NODE_ENV=production",
+      "refused": true,
+      "error": "UnsafeTestDatabaseError: Banc destructif refusé : NODE_ENV=production"
+    },
+    {
+      "id": "GUARD-8",
+      "label": "Service Render (RENDER=true)",
+      "refused": true,
+      "error": "UnsafeTestDatabaseError: Banc destructif refusé : service Render"
+    },
+    {
+      "id": "GUARD-9",
+      "label": "Base existante sans marqueur",
+      "refused": true,
+      "error": "BenchRefused: Banc RBAC-PROFILS-01 refusé : base existante non marquée comme jetable par ce banc"
+    }
+  ]
+}
