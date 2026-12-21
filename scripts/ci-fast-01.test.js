@@ -48,12 +48,34 @@ test("lots : partition disjointe, union exacte, déterministe, quel que soit l'o
   assert.throws(() => plan.partition(["a"], 0), plan.PlanError);
 });
 
-test("lots : la matrice RBAC (fichier le plus long) est seule dans son lot sur 3 lots", () => {
+test("lots : équilibrage glouton vérifié sur l'inventaire courant, même quand la matrice n'est plus seule", () => {
   const shards = plan.partition(PG_FILES, 3, WEIGHTS);
-  const matrixShard = shards.find((files) => files.includes(MATRIX));
-  assert.deepEqual(matrixShard, [MATRIX]);
   const loads = shards.map((files) => files.reduce((sum, file) => sum + plan.weightOf(WEIGHTS, file), 0));
-  assert.ok(Math.max(...loads) <= plan.weightOf(WEIGHTS, MATRIX) + 1, `lots équilibrés sous la matrice : ${loads}`);
+  const maxLoad = Math.max(...loads);
+  const minLoad = Math.min(...loads);
+  // Le dernier fichier de chaque lot a été affecté au lot alors le plus léger.
+  // Le tri par poids décroissant implique qu'il est le plus léger de son lot.
+  // Donc l'écart final d'un lot au plus léger ne dépasse pas ce dernier poids.
+  for (const [index, files] of shards.entries()) {
+    if (!files.length) continue;
+    const lastWeight = Math.min(...files.map((file) => plan.weightOf(WEIGHTS, file)));
+    assert.ok(loads[index] - minLoad <= lastWeight + 1e-6, `lot ${index + 1} déséquilibré : ${loads}`);
+  }
+  // Borne indépendante du nombre de fichiers : soit le lot maximal contient
+  // un unique fichier, soit son dernier fichier pesait au plus le deuxième
+  // poids global. Au moment de son placement, la charge du lot choisi était
+  // au plus la moyenne des charges déjà placées.
+  const weights = PG_FILES.map((file) => plan.weightOf(WEIGHTS, file)).sort((a, b) => b - a);
+  const average = weights.reduce((sum, weight) => sum + weight, 0) / shards.length;
+  const bound = Math.max(weights[0], average + (1 - 1 / shards.length) * (weights[1] ?? 0));
+  assert.ok(maxLoad <= bound + 1e-6, `charges ${loads}, borne ${bound}`);
+});
+
+test("lots : la matrice lourde reste seule si possible et partage son lot quand il devient le plus léger", () => {
+  const files = [MATRIX, "a", "b", "c", "d", "e"];
+  const weights = { [MATRIX]: 100, a: 60, b: 60, c: 60, d: 60, e: 10 };
+  assert.deepEqual(plan.partition(files.slice(0, -1), 3, weights), [[MATRIX], ["a", "c"], ["b", "d"]]);
+  assert.deepEqual(plan.partition(files, 3, weights), [[MATRIX, "e"].sort(), ["a", "c"], ["b", "d"]]);
 });
 
 test("lots : un fichier sans poids mesuré reste planifié (poids par défaut)", () => {
