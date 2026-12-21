@@ -2,6 +2,7 @@ const { applySystemActivePeriod } = require("../lib/academicPeriods");
 const fs = require("fs");
 const path = require("path");
 const { Pool } = require("pg");
+const { initializeVirginTenantSchema, readTenantIntegrity, TenantIntegrityNotReadyError } = require("./tenantIntegrityFinal");
 const { hashSecret } = require("../services/credentialService");
 const { requireSameTenantRow } = require("./tenantSeedGuard");
 const {
@@ -133,16 +134,52 @@ class PostgresRepository {
     this.poolConfig = poolConfig;
     this.pool = new Pool(poolConfig);
     this.ready = false;
+    this.tenantIntegrity = null;
+    this.initPromise = null;
     this.cachedDataset = null;
   }
 
   async init() {
-    if (this.ready) {
-      return;
+    if (this.tenantIntegrity?.ready === false) {
+      throw new TenantIntegrityNotReadyError(this.tenantIntegrity);
     }
+    if (this.ready) return;
+    if (!this.initPromise) {
+      this.initPromise = this.initializeCanonicalSchema().finally(() => { this.initPromise = null; });
+    }
+    return this.initPromise;
+  }
 
-    const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
-    await this.query(schema);
+  // Non-conformité mémorisée jusqu'au redémarrage (pas de réparation au runtime).
+  async getTenantIntegrityReadiness() {
+    if (this.tenantIntegrity?.ready === false) return this.tenantIntegrity;
+    if (!this.ready) return { ready:false, code:"TENANT_INTEGRITY_NOT_READY", issues:[{state:"boot_incomplete"}] };
+    try {
+      const status = await readTenantIntegrity(this.pool);
+      if (this.tenantIntegrity?.ready !== false) this.tenantIntegrity = status;
+    } catch {
+      this.tenantIntegrity = { ready:false, code:"TENANT_INTEGRITY_NOT_READY", issues:[{state:"catalog_unavailable"}] };
+    }
+    return this.tenantIntegrity;
+  }
+
+  assertTenantIntegrityNotBlocked() {
+    if (this.tenantIntegrity?.ready === false) throw new TenantIntegrityNotReadyError(this.tenantIntegrity);
+  }
+
+  async initializeCanonicalSchema() {
+    // Décision vierge et contraintes sous verrou AVANT le moindre DDL/seed.
+    try {
+      this.tenantIntegrity = await initializeVirginTenantSchema(this.pool);
+    } catch (error) {
+      if (error instanceof TenantIntegrityNotReadyError) this.tenantIntegrity = error.integrity;
+      throw error;
+    }
+    this.assertTenantIntegrityNotBlocked();
+    if (!this.tenantIntegrity.installed) {
+      const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
+      await this.query(schema);
+    }
     await this.ensureStudentAccessCardsCanonicalSchema();
     await this.ensureStudentCardBatchesCanonicalSchema();
     await this.ensureIdempotencySchema();
@@ -208,6 +245,8 @@ class PostgresRepository {
     await this.ensureP1RgpdSchema();
     await this.ensureSupabaseDataApiLockdown();
     await this.ensureFunctionSearchPath();
+    this.tenantIntegrity = await readTenantIntegrity(this.pool);
+    this.assertTenantIntegrityNotBlocked();
     this.ready = true;
   }
 
@@ -320,6 +359,7 @@ class PostgresRepository {
   }
 
   async query(sql, params = []) {
+    this.assertTenantIntegrityNotBlocked();
     const current = getIdempotencyTx();
     if (current?.tx) {
       return current.tx.query(sql, params);
@@ -365,6 +405,7 @@ class PostgresRepository {
   }
 
   async withTransaction(fn) {
+    this.assertTenantIntegrityNotBlocked();
     const current = getIdempotencyTx();
     if (current?.tx) {
       return fn(current.tx);

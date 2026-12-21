@@ -5,8 +5,8 @@
  * (PostgreSQL réel, bases jetables, AUCUN mock).
  *
  * Les fichiers backend/db/migrations/20261210_tenant_integrity_h4_classes_academic_year.* sont exécutés par
- * `psql`, comme l'opérateur. Ils ne sont JAMAIS appliqués au démarrage : ce test le vérifie, puis vérifie
- * qu'un démarrage réel reste compatible une fois la FK posée.
+ * `psql`, comme l'opérateur. Une fixture legacy explicite permet de vérifier le préflight et
+ * le démarrage réel reste compatible une fois toutes les FK posées.
  *
  * Prérequis de la migration : clé parente uq_academic_years_school_id_id (LOT 1, PR #1215). Elle est posée
  * ici par une instruction équivalente (même nom, même forme, même marqueur) pour garder la PR indépendante.
@@ -21,6 +21,7 @@ const fs = require("node:fs");
 const { spawn, execFileSync } = require("node:child_process");
 const { Pool } = require("pg");
 const { createPostgresRepository } = require("./repositoryFactory");
+const { FKS, PARENTS, readTenantIntegrity } = require("./tenantIntegrityFinal");
 
 const DATABASE_URL = String(process.env.DATABASE_URL ?? "").trim();
 const skip = DATABASE_URL ? false : "DATABASE_URL absent (exécuter via npm run test:backend-baseline:pg)";
@@ -79,6 +80,32 @@ async function boot(name) {
     await repo.init();
   } finally {
     await repo.pool.end().catch(() => {});
+  }
+}
+
+
+// Fixture historique explicite : retrait des seuls objets du bootstrap neuf,
+// sur la base jetable créée et suivie par CE fichier, jamais dans le runtime.
+async function makeLegacyFixture(name) {
+  assert.ok(created.includes(name), "base non créée par ce banc");
+  const p = pool(name);
+  const client = await p.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query(`SELECT current_database() = $1 AND EXISTS (
+      SELECT 1 FROM pg_catalog.pg_database WHERE datname = 'somafrik_disposable_test_cluster'
+        AND pg_catalog.shobj_description(oid,'pg_database') = 'somafrik:disposable-test-cluster'
+    ) AS ok`, [name]);
+    assert.equal(rows[0].ok, true);
+    assert.equal((await readTenantIntegrity(client)).ready, true);
+    for (const [child,,,fk] of FKS) await client.query(`ALTER TABLE public.${child} DROP CONSTRAINT ${fk}`);
+    for (const [,index,reserved] of PARENTS) if (reserved) await client.query(`DROP INDEX public.${index}`);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
   }
 }
 
@@ -180,6 +207,7 @@ async function seedSchool(name, short) {
 async function database(suffix) {
   const name = await createDatabase(suffix);
   await boot(name);
+  await makeLegacyFixture(name);
   const A = await seedSchool(name, "A");
   const B = await seedSchool(name, "B");
   return { name, A, B };
@@ -239,9 +267,11 @@ test("H4-01. fichiers : aucune référence au démarrage, en-têtes opérateur, 
   assert.equal(refs.trim(), "");
 });
 
-test("H4-02. démarrage réel : FK absente ; écart H4 encore accepté ; préflight STOP sans clé parente puis GO", { skip }, async () => {
+test("H4-02. fixture legacy : FK absente ; écart H4 encore accepté ; préflight STOP sans clé parente puis GO", { skip }, async () => {
   const { name, A, B } = await database("boot");
-  assert.equal(await fkState(name), undefined, "le démarrage ne pose pas la FK");
+  assert.equal(await fkState(name), undefined, "la fixture legacy ne possède pas la FK");
+  await assert.rejects(boot(name), error => error.code === "TENANT_INTEGRITY_NOT_READY");
+  assert.equal(await fkState(name), undefined, "le démarrage ne répare pas la FK");
   // Sans FK, une classe de A peut référencer l'année de B : c'est l'écart H4.
   const leak = await insertClass(name, A.schoolId, B.yearId);
   await pool(name).query("DELETE FROM classes WHERE id = $1", [leak.rows[0].id]); // ligne créée par CE test uniquement
@@ -295,7 +325,18 @@ test("H4-04. validation, readiness, idempotence, démarrage réel compatible, re
   await psqlOk(name, F.validate);
   assert.equal((await fkState(name)).validated, true);
 
-  // Démarrage réel avec la FK posée : compatible, FK conservée.
+  // H4 seul ne suffit pas : fournir le témoin complémentaire des 7 FK LOT 1.
+  await assert.rejects(boot(name), error => error.code === "TENANT_INTEGRITY_NOT_READY");
+  for (const [tbl,index,reserved] of PARENTS) {
+    if (!reserved || tbl === "academic_years") continue;
+    await pool(name).query(`CREATE UNIQUE INDEX ${index} ON public.${tbl} (school_id,id)`);
+    await pool(name).query(`COMMENT ON INDEX public.${index} IS 'somafrik:security-tenant-01:schema'`);
+  }
+  for (const [child,col,parent,fk] of FKS.slice(0,7)) {
+    await pool(name).query(`ALTER TABLE public.${child} ADD CONSTRAINT ${fk} FOREIGN KEY (school_id,${col}) REFERENCES public.${parent}(school_id,id)`);
+    await pool(name).query(`COMMENT ON CONSTRAINT ${fk} ON public.${child} IS 'somafrik:security-tenant-01:schema'`);
+  }
+  // Démarrage réel avec le schéma complet : H4 migrée conservée.
   await boot(name);
   assert.equal((await fkState(name)).note, MARKER);
   assert.equal((await readiness(name)).READY.ok, true);

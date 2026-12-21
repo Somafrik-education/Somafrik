@@ -18,6 +18,7 @@ async function runOnce(repository, logger = console) {
   if (!store || typeof store.withTransaction !== "function") return [];
   running = true;
   try {
+    if (typeof repository?.getTenantIntegrityReadiness === "function" && !(await repository.getTenantIntegrityReadiness()).ready) return [];
     try {
       await sweepPaymentDueOutbox(store, {
         limit: Number(process.env.COMMUNICATION_PAYMENT_DUE_SWEEP_BATCH || 100),
