@@ -1,0 +1,944 @@
+{
+  "ok": true,
+  "generatedAt": "2026-12-21T18:09:27.161Z",
+  "entries": [
+    {
+      "id": "K-SETUP-1",
+      "label": "Connexion Web RC-SUPER",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Super Administrateur Somafrik",
+        "roleKeys": [
+          "SUPER_ADMIN"
+        ],
+        "schoolCode": "*",
+        "permissionsCount": 66
+      }
+    },
+    {
+      "id": "K-SETUP-2",
+      "label": "Connexion Web RC-ADMIN-A",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Admin School",
+        "roleKeys": [
+          "SCHOOL_ADMIN"
+        ],
+        "schoolCode": "CD-2026-0981",
+        "permissionsCount": 91
+      }
+    },
+    {
+      "id": "K-SETUP-3",
+      "label": "Connexion Web RC-ADMIN-B",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Admin School",
+        "roleKeys": [
+          "SCHOOL_ADMIN"
+        ],
+        "schoolCode": "CD-2026-0982",
+        "permissionsCount": 91
+      }
+    },
+    {
+      "id": "K-SETUP-4",
+      "label": "Connexion Web RC-ADMIN-C",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Admin School",
+        "roleKeys": [
+          "SCHOOL_ADMIN"
+        ],
+        "schoolCode": "BI-2026-0983",
+        "permissionsCount": 91
+      }
+    },
+    {
+      "id": "V-1",
+      "label": "Proviseur SEUL : modification de l'année académique (permission détenue)",
+      "request": "PATCH /api/v2/academic-years/:id",
+      "status": 200,
+      "loginStatus": 200,
+      "jwt": {
+        "role": "Proviseur",
+        "roleKeys": [
+          "PROVISEUR"
+        ],
+        "schoolCode": "CD-2026-0981",
+        "permissionsCount": 75
+      },
+      "roleKeys": [
+        "PROVISEUR"
+      ],
+      "hasAnneesUpdate": true,
+      "hasUtilisateursCreate": false
+    },
+    {
+      "id": "V-2",
+      "label": "Proviseur SEUL : création d'utilisateur (permission non détenue)",
+      "request": "POST /api/backoffice/users",
+      "status": 403,
+      "message": "Permission insuffisante pour cette fonctionnalité.",
+      "code": "PERMISSION_DENIED"
+    },
+    {
+      "id": "V-3",
+      "label": "Enseignant + Préfet (sans classe affectée) : liste élèves de A",
+      "request": "GET /api/students",
+      "status": 200,
+      "loginStatus": 200,
+      "jwt": {
+        "role": "Préfet des études",
+        "roleKeys": [
+          "PREFET_ETUDES",
+          "TEACHER"
+        ],
+        "schoolCode": "CD-2026-0981",
+        "permissionsCount": 76
+      },
+      "roleKeys": [
+        "PREFET_ETUDES",
+        "TEACHER"
+      ],
+      "studentCodes": [
+        "CD-RCA-EL-26-001",
+        "CD-RCA-EL-26-002"
+      ]
+    },
+    {
+      "id": "V-4",
+      "label": "Enseignant + Préfet, session Mobile « teacher » : liste élèves de A",
+      "request": "GET /api/students",
+      "status": 200,
+      "loginStatus": 200,
+      "jwt": {
+        "role": "Enseignant",
+        "roleKeys": [
+          "PREFET_ETUDES",
+          "TEACHER"
+        ],
+        "schoolCode": "CD-2026-0981",
+        "permissionsCount": 76
+      },
+      "studentCodes": [
+        "CD-RCA-EL-26-001",
+        "CD-RCA-EL-26-002"
+      ]
+    },
+    {
+      "id": "P-PARENT-1",
+      "label": "PARENT identify école A",
+      "request": "POST /api/identify",
+      "status": 200,
+      "mobileRole": "parent_student"
+    },
+    {
+      "id": "P-PARENT-2",
+      "label": "PARENT connexion Mobile role=parent_student (mot de passe)",
+      "request": "POST /api/login",
+      "status": 200,
+      "jwt": {
+        "role": "Parent",
+        "roleKeys": [
+          "PARENT"
+        ],
+        "schoolCode": "CD-2026-0981",
+        "permissionsCount": 11
+      },
+      "childrenCount": 1,
+      "refreshTokenIssued": true
+    },
+    {
+      "id": "P-PARENT-3",
+      "label": "PARENT refresh du jeton Mobile réel",
+      "request": "POST /api/auth/refresh",
+      "status": 200,
+      "jwt": {
+        "role": "Parent",
+        "roleKeys": [
+          "PARENT"
+        ],
+        "schoolCode": "CD-2026-0981",
+        "permissionsCount": 11
+      }
+    },
+    {
+      "id": "P-PARENT-4",
+      "label": "PARENT permissions effectives (jeton rafraîchi)",
+      "request": "GET /api/auth/effective-permissions",
+      "status": 200,
+      "roleKeys": [
+        "PARENT"
+      ],
+      "permissions": [
+        "Classes:READ",
+        "Élèves:READ",
+        "Présences:READ",
+        "Notes:READ",
+        "Bulletins:READ",
+        "Paiements:READ",
+        "Notifications:READ",
+        "Announcements:READ",
+        "Messages:READ",
+        "Documents:READ",
+        "Rapports:READ"
+      ],
+      "childrenCount": 1
+    },
+    {
+      "id": "P-PARENT-5",
+      "label": "PARENT liste élèves",
+      "request": "GET /api/students",
+      "status": 200,
+      "studentCodes": [
+        "CD-RCA-EL-26-001"
+      ]
+    },
+    {
+      "id": "P-PARENT-6",
+      "label": "PARENT lecture d'un élève de l'école B",
+      "request": "GET /api/students/:code",
+      "status": 404,
+      "message": "Élève introuvable."
+    },
+    {
+      "id": "P-PARENT-6b",
+      "label": "PARENT lecture de l'élève lié (contrôle positif de P-PARENT-6)",
+      "request": "GET /api/students/:code",
+      "status": 200,
+      "studentCode": "CD-RCA-EL-26-001"
+    },
+    {
+      "id": "P-PARENT-6c",
+      "label": "PARENT lecture d'un autre élève de la même classe (école A, non lié)",
+      "request": "GET /api/students/:code",
+      "status": 404,
+      "message": "Eleve introuvable"
+    },
+    {
+      "id": "P-PARENT-7",
+      "label": "PARENT connexion Web (espace famille)",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Parent",
+        "roleKeys": [
+          "PARENT"
+        ],
+        "schoolCode": "CD-2026-0981",
+        "permissionsCount": 11
+      }
+    },
+    {
+      "id": "P-PARENT-7b",
+      "label": "PARENT session Web : liste élèves",
+      "request": "GET /api/students",
+      "status": 200,
+      "studentCodes": [
+        "CD-RCA-EL-26-001"
+      ]
+    },
+    {
+      "id": "P-PARENT-7c",
+      "label": "PARENT session Web : liste des utilisateurs (back-office)",
+      "request": "GET /api/backoffice/users",
+      "status": 403,
+      "message": "Permission insuffisante pour cette fonctionnalité.",
+      "code": "PERMISSION_DENIED"
+    },
+    {
+      "id": "P-PARENT-8",
+      "label": "PARENT identify avec code école B",
+      "request": "POST /api/identify",
+      "status": 404,
+      "message": "Aucun compte utilisateur trouvé. Contactez l'administration de l'établissement."
+    },
+    {
+      "id": "P-PARENT-9",
+      "label": "PARENT connexion Mobile avec code école B",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "P-PARENT-10",
+      "label": "PARENT connexion Mobile mot de passe erroné",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "P-PARENT-11",
+      "label": "PARENT connexion Mobile role=teacher (rôle non détenu)",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "P-ELEVE-1",
+      "label": "ELEVE identify école A",
+      "request": "POST /api/identify",
+      "status": 200,
+      "mobileRole": "student"
+    },
+    {
+      "id": "P-ELEVE-2",
+      "label": "ELEVE connexion Mobile role=student (mot de passe)",
+      "request": "POST /api/login",
+      "status": 200,
+      "jwt": {
+        "role": "Élève / Étudiant",
+        "roleKeys": [
+          "STUDENT"
+        ],
+        "schoolCode": "CD-2026-0981",
+        "permissionsCount": 14
+      },
+      "linkedStudentCode": "CD-RCA-EL-26-001",
+      "refreshTokenIssued": true
+    },
+    {
+      "id": "P-ELEVE-3",
+      "label": "ELEVE refresh du jeton Mobile réel",
+      "request": "POST /api/auth/refresh",
+      "status": 200,
+      "jwt": {
+        "role": "Élève / Étudiant",
+        "roleKeys": [
+          "STUDENT"
+        ],
+        "schoolCode": "CD-2026-0981",
+        "permissionsCount": 14
+      }
+    },
+    {
+      "id": "P-ELEVE-4",
+      "label": "ELEVE permissions effectives (jeton rafraîchi)",
+      "request": "GET /api/auth/effective-permissions",
+      "status": 200,
+      "roleKeys": [
+        "STUDENT"
+      ],
+      "permissions": [
+        "Classes:READ",
+        "Élèves:READ",
+        "Présences:READ",
+        "Notes:READ",
+        "Bulletins:READ",
+        "Paiements:READ",
+        "Notifications:READ",
+        "Announcements:READ",
+        "Messages:CREATE",
+        "Messages:READ",
+        "Messages:UPDATE",
+        "Messages:DELETE",
+        "Documents:READ",
+        "Rapports:READ"
+      ]
+    },
+    {
+      "id": "P-ELEVE-5",
+      "label": "ELEVE liste élèves",
+      "request": "GET /api/students",
+      "status": 200,
+      "studentCodes": [
+        "CD-RCA-EL-26-001"
+      ]
+    },
+    {
+      "id": "P-ELEVE-6",
+      "label": "ELEVE lecture d'un élève de l'école B",
+      "request": "GET /api/students/:code",
+      "status": 404,
+      "message": "Élève introuvable."
+    },
+    {
+      "id": "P-ELEVE-6b",
+      "label": "ELEVE lecture de l'élève lié (contrôle positif de P-ELEVE-6)",
+      "request": "GET /api/students/:code",
+      "status": 200,
+      "studentCode": "CD-RCA-EL-26-001"
+    },
+    {
+      "id": "P-ELEVE-6c",
+      "label": "ELEVE lecture d'un autre élève de la même classe (école A, non lié)",
+      "request": "GET /api/students/:code",
+      "status": 404,
+      "message": "Eleve introuvable"
+    },
+    {
+      "id": "P-ELEVE-7",
+      "label": "ELEVE connexion Web (espace famille)",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Élève / Étudiant",
+        "roleKeys": [
+          "STUDENT"
+        ],
+        "schoolCode": "CD-2026-0981",
+        "permissionsCount": 14
+      }
+    },
+    {
+      "id": "P-ELEVE-7b",
+      "label": "ELEVE session Web : liste élèves",
+      "request": "GET /api/students",
+      "status": 200,
+      "studentCodes": []
+    },
+    {
+      "id": "P-ELEVE-7c",
+      "label": "ELEVE session Web : liste des utilisateurs (back-office)",
+      "request": "GET /api/backoffice/users",
+      "status": 403,
+      "message": "Permission insuffisante pour cette fonctionnalité.",
+      "code": "PERMISSION_DENIED"
+    },
+    {
+      "id": "P-ELEVE-8",
+      "label": "ELEVE identify avec code école B",
+      "request": "POST /api/identify",
+      "status": 404,
+      "message": "Aucun compte utilisateur trouvé. Contactez l'administration de l'établissement."
+    },
+    {
+      "id": "P-ELEVE-9",
+      "label": "ELEVE connexion Mobile avec code école B",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "P-ELEVE-10",
+      "label": "ELEVE connexion Mobile mot de passe erroné",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "P-ELEVE-11",
+      "label": "ELEVE connexion Mobile role=teacher (rôle non détenu)",
+      "request": "POST /api/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "X-1",
+      "label": "Connexion Web RC-PAYS-CD",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Admin Pays",
+        "roleKeys": [
+          "COUNTRY_ADMIN"
+        ],
+        "schoolCode": "*",
+        "permissionsCount": 23
+      }
+    },
+    {
+      "id": "X-2",
+      "label": "Connexion Web RC-PAYS-BI",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Admin Pays",
+        "roleKeys": [
+          "COUNTRY_ADMIN"
+        ],
+        "schoolCode": "*",
+        "permissionsCount": 23
+      }
+    },
+    {
+      "id": "X-3",
+      "label": "Admin Pays CD : liste des établissements",
+      "request": "GET /api/backoffice/establishments",
+      "status": 200,
+      "codes": [
+        "CD-2026-0981",
+        "CD-2026-0982"
+      ]
+    },
+    {
+      "id": "X-4",
+      "label": "Admin Pays BI : liste des établissements",
+      "request": "GET /api/backoffice/establishments",
+      "status": 200,
+      "codes": [
+        "BI-2026-0983"
+      ]
+    },
+    {
+      "id": "X-5",
+      "label": "Admin Pays CD : liste des utilisateurs",
+      "request": "GET /api/backoffice/users",
+      "status": 200,
+      "schoolCodes": [
+        "CD-RCA-26-001",
+        "CD-RCB-26-002"
+      ]
+    },
+    {
+      "id": "X-6",
+      "label": "Admin Pays BI : liste des utilisateurs",
+      "request": "GET /api/backoffice/users",
+      "status": 200,
+      "schoolCodes": [
+        "BI-RCC-26-001"
+      ]
+    },
+    {
+      "id": "X-7",
+      "label": "Admin School A : liste des utilisateurs",
+      "request": "GET /api/backoffice/users",
+      "status": 200,
+      "schoolCodes": [
+        "CD-RCA-26-001"
+      ]
+    },
+    {
+      "id": "X-8",
+      "label": "Admin School C : liste des utilisateurs",
+      "request": "GET /api/backoffice/users",
+      "status": 200,
+      "schoolCodes": [
+        "BI-RCC-26-001"
+      ]
+    },
+    {
+      "id": "X-9",
+      "label": "Admin Pays CD modifie l'établissement C (BI)",
+      "request": "PATCH /api/backoffice/establishments/:code",
+      "status": 403,
+      "message": "Accès refusé à cet établissement"
+    },
+    {
+      "id": "X-10",
+      "label": "Admin Pays CD lit les paramètres de l'établissement C (BI)",
+      "request": "GET /api/backoffice/establishments/:code/school-settings",
+      "status": 403,
+      "message": "Accès refusé: pays hors périmètre."
+    },
+    {
+      "id": "X-11",
+      "label": "Admin Pays BI lit les paramètres de l'établissement A (CD)",
+      "request": "GET /api/backoffice/establishments/:code/school-settings",
+      "status": 403,
+      "message": "Accès refusé: pays hors périmètre."
+    },
+    {
+      "id": "X-12",
+      "label": "Admin School C (BI) attribue un rôle à un compte de A (CD)",
+      "request": "POST /api/backoffice/users/:id/roles/grant",
+      "status": 403,
+      "message": "Accès refusé : établissement hors périmètre.",
+      "code": "TENANT_MISMATCH"
+    },
+    {
+      "id": "X-13",
+      "label": "Préfet C (BI), identifiants valides, code école C",
+      "request": "POST /api/backoffice/login",
+      "status": 200
+    },
+    {
+      "id": "X-14",
+      "label": "Préfet C (BI), identifiants valides, code école A (CD)",
+      "request": "POST /api/backoffice/login",
+      "status": 401,
+      "message": "Identifiant ou mot de passe incorrect."
+    },
+    {
+      "id": "X-15",
+      "label": "SQL : ville de l'établissement C après X-9",
+      "city": null
+    },
+    {
+      "id": "O-0-A",
+      "label": "Avant surcharge — Préfet A",
+      "request": "GET /api/students",
+      "status": 200,
+      "hasElevesRead": true
+    },
+    {
+      "id": "O-0-B",
+      "label": "Avant surcharge — Préfet B",
+      "request": "GET /api/students",
+      "status": 200,
+      "hasElevesRead": true
+    },
+    {
+      "id": "O-0-C",
+      "label": "Avant surcharge — Préfet C",
+      "request": "GET /api/students",
+      "status": 200,
+      "hasElevesRead": true
+    },
+    {
+      "id": "O-1",
+      "label": "Superadmin : surcharge PAYS CD — PREFET_ETUDES sans lecture élèves",
+      "request": "PATCH /api/backoffice/rbac/permissions",
+      "status": 200
+    },
+    {
+      "id": "O-2-A",
+      "label": "Après surcharge pays CD — Préfet A",
+      "request": "GET /api/students",
+      "status": 403,
+      "message": "Permission insuffisante pour cette fonctionnalité.",
+      "code": "PERMISSION_DENIED",
+      "hasElevesRead": false
+    },
+    {
+      "id": "O-2-B",
+      "label": "Après surcharge pays CD — Préfet B",
+      "request": "GET /api/students",
+      "status": 403,
+      "message": "Permission insuffisante pour cette fonctionnalité.",
+      "code": "PERMISSION_DENIED",
+      "hasElevesRead": false
+    },
+    {
+      "id": "O-2-C",
+      "label": "Après surcharge pays CD — Préfet C",
+      "request": "GET /api/students",
+      "status": 200,
+      "hasElevesRead": true
+    },
+    {
+      "id": "O-3",
+      "label": "Superadmin : surcharge ÉTABLISSEMENT B — PREFET_ETUDES lecture élèves rétablie",
+      "request": "PATCH /api/backoffice/rbac/permissions",
+      "status": 200
+    },
+    {
+      "id": "O-4-A",
+      "label": "Après surcharge établissement B — Préfet A",
+      "request": "GET /api/students",
+      "status": 403,
+      "message": "Permission insuffisante pour cette fonctionnalité.",
+      "code": "PERMISSION_DENIED",
+      "hasElevesRead": false
+    },
+    {
+      "id": "O-4-B",
+      "label": "Après surcharge établissement B — Préfet B",
+      "request": "GET /api/students",
+      "status": 200,
+      "hasElevesRead": true
+    },
+    {
+      "id": "O-4-C",
+      "label": "Après surcharge établissement B — Préfet C",
+      "request": "GET /api/students",
+      "status": 200,
+      "hasElevesRead": true
+    },
+    {
+      "id": "O-5",
+      "label": "Admin School A tente une surcharge sur son propre établissement",
+      "request": "PATCH /api/backoffice/rbac/permissions",
+      "status": 403,
+      "message": "Permission insuffisante pour cette fonctionnalité.",
+      "code": "PERMISSION_DENIED"
+    },
+    {
+      "id": "O-6",
+      "label": "Superadmin crée « Directeur adjoint »",
+      "request": "POST /api/backoffice/rbac/roles",
+      "status": 201,
+      "roleCode": "directeur_adjoint",
+      "roleKey": "DIRECTEUR_ADJOINT"
+    },
+    {
+      "id": "O-7",
+      "label": "Matrice globale : élèves + classes en lecture",
+      "request": "PATCH /api/backoffice/rbac/permissions",
+      "status": 200
+    },
+    {
+      "id": "O-8",
+      "label": "Surcharge école A : élèves retirés, enseignants ajoutés",
+      "request": "PATCH /api/backoffice/rbac/permissions",
+      "status": 200
+    },
+    {
+      "id": "O-9",
+      "label": "Surcharge école B : présences ajoutées",
+      "request": "PATCH /api/backoffice/rbac/permissions",
+      "status": 200
+    },
+    {
+      "id": "O-10-A",
+      "label": "Admin School A crée et attribue « Directeur adjoint »",
+      "request": "POST /api/backoffice/users/:id/roles/grant",
+      "status": 200,
+      "createStatus": 201,
+      "roleKeys": [
+        "DIRECTEUR_ADJOINT"
+      ]
+    },
+    {
+      "id": "O-10-B",
+      "label": "Admin School B crée et attribue « Directeur adjoint »",
+      "request": "POST /api/backoffice/users/:id/roles/grant",
+      "status": 200,
+      "createStatus": 201,
+      "roleKeys": [
+        "DIRECTEUR_ADJOINT"
+      ]
+    },
+    {
+      "id": "O-11",
+      "label": "Moteur : Directeur adjoint école A (surcharge A)",
+      "roleKeys": [
+        "DIRECTEUR_ADJOINT"
+      ],
+      "permissions": [
+        "Classes:READ",
+        "Enseignants:READ"
+      ]
+    },
+    {
+      "id": "O-12",
+      "label": "Moteur : Directeur adjoint école B (surcharge B)",
+      "roleKeys": [
+        "DIRECTEUR_ADJOINT"
+      ],
+      "permissions": [
+        "Classes:READ",
+        "Élèves:READ",
+        "Présences:READ"
+      ]
+    },
+    {
+      "id": "O-13",
+      "label": "Moteur : compte de A évalué avec le périmètre école B (rôle non détenu en B)",
+      "roleKeys": [],
+      "permissions": []
+    },
+    {
+      "id": "O-14",
+      "label": "SQL : surcharges non globales enregistrées",
+      "rows": [
+        {
+          "scope_type": "country",
+          "school_code": null,
+          "country": "CD",
+          "module_key": "students",
+          "can_read": false
+        },
+        {
+          "scope_type": "school",
+          "school_code": "CD-2026-0981",
+          "country": "CD",
+          "module_key": "students",
+          "can_read": false
+        },
+        {
+          "scope_type": "school",
+          "school_code": "CD-2026-0981",
+          "country": "CD",
+          "module_key": "teachers",
+          "can_read": true
+        },
+        {
+          "scope_type": "school",
+          "school_code": "CD-2026-0982",
+          "country": "CD",
+          "module_key": "attendance",
+          "can_read": true
+        },
+        {
+          "scope_type": "school",
+          "school_code": "CD-2026-0982",
+          "country": "CD",
+          "module_key": "students",
+          "can_read": true
+        }
+      ]
+    },
+    {
+      "id": "O-15",
+      "label": "Directeur adjoint A : connexion Web (surcharges inexerçables en HTTP tant que RC-01)",
+      "request": "POST /api/backoffice/login",
+      "status": 403,
+      "message": "Ce compte n'a pas accès à la plateforme"
+    },
+    {
+      "id": "D-1",
+      "label": "Connexion Web RC-DIR-A",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Directeur",
+        "roleKeys": [
+          "PRINCIPAL"
+        ],
+        "schoolCode": "CD-2026-0981",
+        "permissionsCount": 80
+      }
+    },
+    {
+      "id": "D-2",
+      "label": "Connexion Web RC-SEC-D",
+      "request": "POST /api/backoffice/login",
+      "status": 200,
+      "jwt": {
+        "role": "Secrétaire",
+        "roleKeys": [
+          "SECRETARY"
+        ],
+        "schoolCode": "CD-2026-0981",
+        "permissionsCount": 39
+      }
+    },
+    {
+      "id": "D-3",
+      "label": "Directeur (PRINCIPAL) modifie l'année académique de A",
+      "request": "PATCH /api/v2/academic-years/:id",
+      "status": 403,
+      "message": "Permission insuffisante pour cette fonctionnalité.",
+      "code": "PERMISSION_DENIED",
+      "hasAnneesUpdate": false
+    },
+    {
+      "id": "D-4",
+      "label": "Secrétaire (avant attribution) modifie l'année académique",
+      "request": "PATCH /api/v2/academic-years/:id",
+      "status": 403,
+      "message": "Permission insuffisante pour cette fonctionnalité.",
+      "code": "PERMISSION_DENIED"
+    },
+    {
+      "id": "D-5",
+      "label": "Directeur attribue PROVISEUR à la Secrétaire",
+      "request": "POST /api/backoffice/users/:id/roles/grant",
+      "status": 200,
+      "roleKeys": [
+        "PROVISEUR",
+        "SECRETARY"
+      ]
+    },
+    {
+      "id": "D-6",
+      "label": "Comparaison des permissions effectives (HTTP /auth/effective-permissions)",
+      "directeurCount": 80,
+      "secretaireAvantCount": 39,
+      "secretaireApresCount": 79,
+      "secretaireApresRoleKeys": [
+        "PROVISEUR",
+        "SECRETARY"
+      ],
+      "excedentSurDirecteur": [
+        "Abonnements:READ",
+        "Années Académiques:UPDATE"
+      ]
+    },
+    {
+      "id": "D-7",
+      "label": "Secrétaire promue modifie l'année académique (opération que le Directeur ne peut pas faire)",
+      "request": "PATCH /api/v2/academic-years/:id",
+      "status": 200,
+      "returnedName": "2026-2027 (modifié par audit)"
+    },
+    {
+      "id": "D-8",
+      "label": "SQL : effet de l'opération D-7",
+      "academicYearName": "2026-2027 (modifié par audit)",
+      "auditAction": "academic_year_update"
+    },
+    {
+      "id": "M-1",
+      "label": "RC-TEACHER-A : liste élèves de A (aucune affectation de classe)",
+      "request": "GET /api/students",
+      "status": 403,
+      "message": "Accès refusé: aucune classe affectée.",
+      "loginStatus": 200,
+      "jwt": {
+        "role": "Enseignant",
+        "roleKeys": [
+          "TEACHER"
+        ],
+        "schoolCode": "CD-2026-0981",
+        "permissionsCount": 28
+      },
+      "hasElevesRead": true,
+      "studentCodes": []
+    },
+    {
+      "id": "M-2",
+      "label": "RC-ACC-A : liste élèves de A (aucune affectation de classe)",
+      "request": "GET /api/students",
+      "status": 403,
+      "message": "Permission insuffisante pour cette fonctionnalité.",
+      "code": "PERMISSION_DENIED",
+      "loginStatus": 200,
+      "jwt": {
+        "role": "Comptable",
+        "roleKeys": [
+          "ACCOUNTANT"
+        ],
+        "schoolCode": "CD-2026-0981",
+        "permissionsCount": 7
+      },
+      "hasElevesRead": false,
+      "studentCodes": []
+    },
+    {
+      "id": "M-3",
+      "label": "RC-M-ACC-TEACHER : liste élèves de A (aucune affectation de classe)",
+      "request": "GET /api/students",
+      "status": 200,
+      "loginStatus": 200,
+      "jwt": {
+        "role": "Comptable",
+        "roleKeys": [
+          "ACCOUNTANT",
+          "TEACHER"
+        ],
+        "schoolCode": "CD-2026-0981",
+        "permissionsCount": 34
+      },
+      "hasElevesRead": true,
+      "studentCodes": [
+        "CD-RCA-EL-26-001",
+        "CD-RCA-EL-26-002"
+      ]
+    },
+    {
+      "id": "M-4",
+      "label": "RC-M-ACC-TEACHER session Mobile « teacher » : liste élèves",
+      "request": "GET /api/students",
+      "status": 200,
+      "loginStatus": 200,
+      "jwt": {
+        "role": "Enseignant",
+        "roleKeys": [
+          "ACCOUNTANT",
+          "TEACHER"
+        ],
+        "schoolCode": "CD-2026-0981",
+        "permissionsCount": 34
+      },
+      "studentCodes": [
+        "CD-RCA-EL-26-001",
+        "CD-RCA-EL-26-002"
+      ]
+    }
+  ],
+  "bench": {
+    "fixture": "somafrik_rbac_profils_01_compl_79e71df6398b",
+    "clusterName": "rbac_profils_01_disposable",
+    "systemIdentifier": "7721820246003892856",
+    "cleanup": {
+      "dropped": "somafrik_rbac_profils_01_compl_79e71df6398b"
+    }
+  }
+}
