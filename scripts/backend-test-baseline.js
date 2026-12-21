@@ -35,6 +35,8 @@ const crypto = require("node:crypto");
 const { spawnSync } = require("node:child_process");
 const guards = require("./backend-test-baseline-guards");
 const plan = require("./backend-test-baseline-plan");
+// #1219 : identifiant système du cluster de test vérifié, transmis aux tests (db/demoBootApproval.js).
+const DISPOSABLE_TEST_CLUSTER_ENV = "SOMAFRIK_TEST_DISPOSABLE_CLUSTER_SYSTEM_IDENTIFIER";
 
 const ROOT = path.resolve(__dirname, "..");
 const BACKEND = path.join(ROOT, "backend");
@@ -137,12 +139,16 @@ async function verifyTestCluster(clusterUrl) {
     );
     const databases = await client.query("SELECT datname FROM pg_database ORDER BY datname");
     const version = await client.query("SHOW server_version");
+    const control = await client.query("SELECT system_identifier::text AS id FROM pg_control_system()");
     guards.assertDedicatedTestCluster({
       currentDatabase: current.rows[0]?.name,
       sentinelComment: comment.rows[0]?.comment ?? null,
       databases: databases.rows.map((row) => row.datname),
     });
-    return { serverVersion: version.rows[0]?.server_version ?? "inconnue" };
+    return {
+      serverVersion: version.rows[0]?.server_version ?? "inconnue",
+      systemIdentifier: String(control.rows[0]?.id ?? ""),
+    };
   } finally {
     await client.end();
   }
@@ -557,8 +563,12 @@ async function main() {
       notes.push(`Variables de base retirées de l'environnement des tests : ${sanitized.removed.map((key) => `\`${key}\``).join(", ")}.`);
     }
     try {
-      const { serverVersion } = await verifyTestCluster(clusterUrl);
+      const { serverVersion, systemIdentifier } = await verifyTestCluster(clusterUrl);
       notes.push(`Cluster de test vérifié (base sentinelle, commentaire, bases toutes de test) — PostgreSQL ${serverVersion}.`);
+      // #1219 (arbitrage CTO, option 2) : approbation indépendante du bootstrap Démo des
+      // bases jetables, limitée au cluster vérifié ci-dessus (db/demoBootApproval.js).
+      env[DISPOSABLE_TEST_CLUSTER_ENV] = systemIdentifier;
+      notes.push(`Bootstrap Démo des bases jetables approuvé pour ce seul cluster vérifié (\`${DISPOSABLE_TEST_CLUSTER_ENV}\`).`);
     } catch (error) {
       fail(error instanceof guards.BaselineGuardError ? error.message : `Cluster de test injoignable : ${error.message}`);
     }

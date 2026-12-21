@@ -839,9 +839,12 @@ test("A07-32 Pays + Établissement + Rôle → matrice complète (ADMIN-02C / MA
   assert.match(page, /rbacApi\.getConfigured\(\{ roleKey: selectedRoleKey, countryCode, schoolCode \}\)/);
 });
 
-test("A07-33 33 modules du catalogue visibles dans une seule matrice (ADMIN-02C / MATRIX-03/04, CARTE-PR3-A1, NFC-ROLES-ACCESS-01)", () => {
+test("A07-33 35 modules du catalogue visibles dans une seule matrice (ADMIN-02C / MATRIX-03/04, CARTE-PR3-A1, NFC-ROLES-ACCESS-01, PEDAGO-PROGRESSION-01)", () => {
   const modules = listFunctionalModules();
-  assert.equal(modules.length, 33);
+  // PEDAGO-PROGRESSION-01 : + pedagogical_progress et pedagogical_progress_validation (aucun droit par défaut).
+  assert.equal(modules.length, 35);
+  assert.ok(modules.some((row) => row.moduleKey === "pedagogical_progress"), "progression pédagogique");
+  assert.ok(modules.some((row) => row.moduleKey === "pedagogical_progress_validation"), "validation, droit distinct");
   assert.ok(modules.some((row) => row.moduleKey === "roll_call" && row.moduleName === "Présences — Effectuer l'appel (NFC/QR)"), "droit d'appel dédié");
   assert.ok(modules.some((row) => row.moduleKey === "users"));
   assert.ok(modules.some((row) => row.moduleKey === "students"));

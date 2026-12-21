@@ -21,6 +21,8 @@ const smokeApp =
     ? path.resolve(__dirname, "App.helpUxSmoke.tsx")
     : process.env.SOMAFRIK_COMMUNICATION_UX_SMOKE_ENTRY === "1"
       ? path.resolve(__dirname, "App.communicationUxSmoke.tsx")
+      : process.env.SOMAFRIK_PEDAGO_UX_SMOKE_ENTRY === "1"
+        ? path.resolve(__dirname, "App.pedagoUxSmoke.tsx")
       : process.env.SOMAFRIK_GUIDED_SETUP_UX_SMOKE_ENTRY === "1"
         ? path.resolve(__dirname, "App.guidedSetupUxSmoke.tsx")
         : process.env.SOMAFRIK_RC_NATIVE_PROOF_ENTRY === "1"
