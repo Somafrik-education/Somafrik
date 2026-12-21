@@ -7,7 +7,7 @@
 | Élément | Valeur |
 |---|---|
 | Dépôt | `Somafrik-education/Somafrik` |
-| Base | `develop` @ `8f17f001acea68741cc0e0fd35ccd49dcdf096a3` (merge #1218, 2026-12-21) ; exécution initiale sur `398290d` (merge #1211), code produit identique, banc rejoué sans différence (`EVIDENCE.md` §1) |
+| Base | `develop` @ `5fe03152c882bf204782326df39eabc48f721c34` (merge #1215, intégré par merge) ; révision 1 sur `8f17f00` et `398290d` ; code produit audité identique, bancs rejoués sans différence (`EVIDENCE.md` §1) |
 | Branche | `audit/rbac-profils-01` |
 | Date | 2026-12-21 |
 | Priorité | P0 (chantier Pédagogie gelé) |
@@ -107,9 +107,9 @@ navigateur ni émulateur lancé ; analyse de code uniquement), surcharges RBAC d
 
 | PR | Objet | Interaction |
 |---|---|---|
-| #1200 `fix/rbac-login-01-custom-roles` (DRAFT/HOLD, non modifiée) | Connexion Web des rôles personnalisés, clés canoniques, garde d'archivage | **Recouvre RC-01 (Web), RC-04, RC-05 partiel, RC-06, RC-07.** 55 commits de retard ; 1 conflit textuel (`userRolesSchema.js`, avec #1219) ; ouvre l'admission **avant** la correction de RC-08/RC-12 : ne doit pas être fusionnée en l'état. Analyse : `IMPLEMENTATION-PLAN.md` §4. |
+| #1200 `fix/rbac-login-01-custom-roles` (DRAFT/HOLD, non modifiée) | Connexion Web des rôles personnalisés, clés canoniques, garde d'archivage | **Recouvre RC-01 (Web), RC-04, RC-05 partiel, RC-06, RC-07.** 60 commits de retard sur `5fe0315` ; 1 conflit textuel (`userRolesSchema.js`, avec #1219) ; ouvre l'admission **avant** la correction de RC-08/RC-12 : ne doit pas être fusionnée en l'état. Analyse : `IMPLEMENTATION-PLAN.md` §4. |
 | #1195 PARITE-WEB-MOBILE-RECOVERY-01 | Refresh Élève, parité | Touche `issueRefreshedAccessToken` (même zone que RC-13). Ordonner après A2. |
-| #1215 / #1217 / #1220 SECURITY-TENANT-01 (#1218 fusionnée dans `develop@8f17f00`, documentaire) | FK composites, `user_code`, rôle RO | Aucune collision de fichier attendue avec les PR proposées ; la migration de libellés par établissement (L1) doit suivre leurs conventions de FK composites `(school_id, …)`. |
+| #1217 / #1220 SECURITY-TENANT-01 (#1218 et #1215 fusionnées ; #1215 : migrations FK composites livrées non activées) | FK composites, `user_code`, rôle RO | Aucune collision de fichier attendue avec les PR proposées ; la migration de libellés par établissement (L1) doit suivre leurs conventions de FK composites `(school_id, …)`. |
 | #1202, #1194 | Mobile Notes, NFC | Aucune interaction directe. |
 
 ## 5. Gouvernance Git

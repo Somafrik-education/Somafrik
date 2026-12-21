@@ -1,6 +1,6 @@
 # RBAC-PROFILS-01 — Inventaire des profils (LOT A)
 
-Base : `develop@8f17f00` (code produit identique à `398290d`). Sources : code, schéma, banc PostgreSQL (`evidence/repro-run.json`, entrée `INV-1`, `INV-2`).
+Base : `develop@8f17f00` (code produit audité identique à `398290d` et à `5fe0315`). Sources : code, schéma, banc PostgreSQL (`evidence/repro-run.json`, entrée `INV-1`, `INV-2`).
 
 ## 1. Modèle de données
 

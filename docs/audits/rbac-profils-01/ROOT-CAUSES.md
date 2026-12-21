@@ -1,7 +1,7 @@
 # RBAC-PROFILS-01 — Causes racines (LOT B / C)
 
 Chaque cause cite la requête HTTP, le code de réponse observé sur PostgreSQL 16 jetable
-(`evidence/repro-run.json`, identifiant entre crochets) et la référence source sur `develop@8f17f00` (code produit identique à `398290d`).
+(`evidence/repro-run.json`, identifiant entre crochets) et la référence source sur `develop@8f17f00` (code produit audité identique à `398290d` et à `5fe0315` : les numéros de ligne restent valides).
 
 ---
 

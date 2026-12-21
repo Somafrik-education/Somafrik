@@ -1,6 +1,6 @@
 # RBAC-PROFILS-01 — Matrice de qualification (révision 2)
 
-Base : `develop@8f17f00`. Banc : PostgreSQL 16 local jetable + `backend/server.js` réel (cf. `EVIDENCE.md` §2).
+Base : `develop@5fe0315` (code produit audité identique à `8f17f00`). Banc : PostgreSQL 16 local jetable + `backend/server.js` réel (cf. `EVIDENCE.md` §2).
 Identifiants : `evidence/repro-run.json` (banc principal) ; `evidence/complements-run.json` (préfixes `K-`, `P-`,
 `X-`, `O-`, `D-`, `M-`).
 

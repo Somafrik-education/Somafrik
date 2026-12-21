@@ -115,9 +115,9 @@ Rôles démo hors carte live (RC-16), `assertBackOfficeReader` mort, `normalizeP
 |---|---|
 | Tête #1200 | `a6a189fa43aa693dbc18816bb1b84ce109cc94e2` (DRAFT) |
 | Base déclarée / merge-base | `05329844e67b1d8fc23ac8ca75cbf4c03a5e3cda` |
-| `develop` | `8f17f001acea68741cc0e0fd35ccd49dcdf096a3` |
-| Écart | 55 commits de `develop` absents de #1200 ; 6 commits propres à #1200 |
-| GitHub | `mergeable: false`, `mergeable_state: dirty` |
+| `develop` | `5fe03152c882bf204782326df39eabc48f721c34` (analyse refaite après la fusion de #1215 ; résultat identique à celle sur `8f17f00`) |
+| Écart | 60 commits de `develop` absents de #1200 ; 6 commits propres à #1200 |
+| GitHub | `mergeable: false`, `mergeable_state: dirty` (relevé sur `8f17f00`) ; recalcul en cours (`null`, `unknown`) au relevé sur `5fe0315` |
 | Méthode | `git merge-tree --write-tree origin/develop <tête #1200>` (aucune écriture dans la PR ni dans `develop`) |
 
 Conflits textuels : **1 fichier, 1 zone**.
@@ -132,7 +132,7 @@ Fichiers modifiés des deux côtés, fusion automatique sans conflit, **revue s�
 |---|---|---|---|
 | `backend/db/postgresRepository.js` | +459/−179 (SECURITY-TENANT-01 : provenance, init) | +3 : création de l'index normalisé après `STUDENT_ROLE_LOCK_TRIGGER_SQL` | Ordre d'init conservé (l. 750-752 de l'arbre fusionné) ; l'index unique peut échouer sur une base contenant déjà des doublons équivalents : inventaire RO préalable (C1) |
 | `backend/server.js` | +9 | +29 : `resolveDynamicWebRoleAccess`, `attachCustomRoleReadScope` sur `/api/classes`, `/api/classes/:code/students`, `/api/students` | `customRoleReadScope` ouvre la liste complète de l'établissement à tout rôle personnalisé lisant `students`/`classes` : acceptable seulement si la portée « établissement » du rôle personnalisé est explicite (D5) ; à rejouer avec M-3/M-4 version personnalisée |
-| `package.json` | +1 script | +1 script | Aucun conflit ; vérifier l'affectation du nouveau test HTTP (942 lignes) aux shards CI (cf. incident `scripts/ci-fast-01.test.js` sur #1215) |
+| `package.json` | +1 script | +1 script | Aucun conflit ; vérifier l'affectation du nouveau test HTTP (942 lignes) aux shards CI (`scripts/ci-fast-01.test.js`, modifié par #1215 fusionnée : équilibre des shards PostgreSQL) |
 
 Conflits fonctionnels avec le présent plan :
 

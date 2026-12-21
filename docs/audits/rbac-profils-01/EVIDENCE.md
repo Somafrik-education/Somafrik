@@ -6,10 +6,14 @@
 |---|---|
 | Dépôt | `Somafrik-education/Somafrik` |
 | Branche | `audit/rbac-profils-01` (PR #1234, DRAFT / HOLD / NO MERGE) |
-| Base (`origin/develop`) | `8f17f001acea68741cc0e0fd35ccd49dcdf096a3` (inchangée depuis la révision 1) |
+| Base (`origin/develop`) | `5fe03152c882bf204782326df39eabc48f721c34` (merge #1215), intégrée dans la branche par un commit de merge (aucune réécriture) |
+| Bases précédentes | `398290d` puis `8f17f00` (révision 1) ; écart avec `5fe0315` : migrations SECURITY-TENANT-01 non activées (`backend/db/migrations/20261208_*`, non chargées par `repository.init()`), leurs tests, `scripts/ci-fast-01.test.js` — aucun fichier produit audité |
 | Commit révision 1 | `6cdd7cf99b6e4f48021c90c904b3530cd5697e95` |
 | HEAD, merge-base, ahead/behind, diffstat | dans la description de #1234 (un fichier ne peut pas contenir le SHA du commit qui le crée) ; recalculables par §1.1 |
 | Fichiers hors `docs/audits/rbac-profils-01/` | 0 (aucune modification produit) |
+
+Les trois scripts ont été rejoués intégralement sur `5fe0315` après le merge : 163 + 84 entrées, **0 écart de
+statut** avec l'exécution sur `8f17f00` ; garde 9/9 refus. Les fichiers `evidence/*.json` sont les sorties sur `5fe0315`.
 
 ### 1.1 Vérification indépendante
 
