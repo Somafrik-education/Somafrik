@@ -218,11 +218,12 @@ function createClientsPgStore(repo) {
           `SELECT id, role_code, role_name, status FROM establishment_roles ORDER BY id${lock ? " FOR SHARE" : ""}`,
         );
       },
+      // Dépôt lié à la transaction : le moteur RBAC lit sous les verrous de la
+      // décision (jamais une autre connexion du pool).
       delegationRepository() {
-        if (client && typeof client.query === "function" && typeof repo.createTxScope === "function") {
-          return repo.createTxScope(client);
-        }
-        return repo;
+        if (!client || typeof client.query !== "function") return null;
+        if (typeof repo.createTxScope === "function") return repo.createTxScope(client);
+        return { query, one, all };
       },
       async listActiveUserRoleKeys(userId) {
         const rows = await all(

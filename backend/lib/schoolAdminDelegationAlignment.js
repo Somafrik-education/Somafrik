@@ -17,16 +17,16 @@
  * Leur délégation relève de l'autorité administrative bornée de delegationGuard
  * (SCHOOL_ADMIN_DELEGATION_AUTHORITY), qui ne confère aucun droit d'exécution.
  *
- * UNION des flags (jamais de retrait). Application UNIQUE, marquée dans
- * `rbac_bootstrap_markers` : une décision ultérieure du Superadmin (retrait d'un de
- * ces jetons, surcharge pays/établissement) n'est jamais annulée au redémarrage.
+ * UNION des flags (jamais de retrait), sur les seules lignes encore détenues par
+ * l'amorçage. Toute écriture du Superadmin (retrait d'un de ces jetons) rend la
+ * ligne humaine : elle n'est plus jamais complétée au redémarrage. Aucune table ni
+ * marqueur supplémentaire (la base reste « vierge » pour le seed démo #1219).
  * Les surcharges pays/établissement existantes ne sont pas touchées : elles restent
  * prioritaires et D4 s'applique alors avec elles.
  */
 
 const { orCrud, crudEquals } = require("./planningRbacCanonical");
 
-const SCHOOL_ADMIN_ALIGNMENT_MARKER = "rbac-profils-01-s1-school-admin-alignment";
 const SCHOOL_ADMIN_ALIGNMENT_UPDATED_BY = "bootstrap-rbac-profils-01-s1";
 
 const SCHOOL_ADMIN_DELEGATION_ALIGNMENT = Object.freeze([
@@ -35,32 +35,6 @@ const SCHOOL_ADMIN_DELEGATION_ALIGNMENT = Object.freeze([
   Object.freeze({ moduleKey: "subscriptions", crud: Object.freeze({ canCreate: false, canRead: true, canUpdate: false, canDelete: false }) }),
   Object.freeze({ moduleKey: "unpaid", crud: Object.freeze({ canCreate: false, canRead: true, canUpdate: false, canDelete: false }) }),
 ]);
-
-const MARKER_TABLE_SQL = `
-CREATE TABLE IF NOT EXISTS rbac_bootstrap_markers (
-  marker_key TEXT PRIMARY KEY,
-  applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  details JSONB
-)`;
-
-async function markerApplied(repo) {
-  if (typeof repo?.query !== "function") return false;
-  await repo.query(MARKER_TABLE_SQL);
-  const result = await repo.query("SELECT 1 FROM rbac_bootstrap_markers WHERE marker_key = $1", [
-    SCHOOL_ADMIN_ALIGNMENT_MARKER,
-  ]);
-  return Boolean(result?.rows?.length ?? result?.rowCount);
-}
-
-async function writeMarker(repo, changed) {
-  if (typeof repo?.query !== "function") return;
-  await repo.query(
-    `INSERT INTO rbac_bootstrap_markers (marker_key, details)
-     VALUES ($1, $2::jsonb)
-     ON CONFLICT (marker_key) DO NOTHING`,
-    [SCHOOL_ADMIN_ALIGNMENT_MARKER, JSON.stringify({ changed, updatedBy: SCHOOL_ADMIN_ALIGNMENT_UPDATED_BY })],
-  );
-}
 
 /**
  * Ligne posée par l'amorçage (aucune décision humaine) : complétable.
@@ -102,18 +76,14 @@ async function alignSchoolAdminGrants(store) {
 }
 
 /**
- * PostgreSQL : appliqué une seule fois (marqueur posé après l'union).
- * Mémoire (aucun `query`) : appliqué à chaque démarrage, l'état ne persiste pas.
+ * Idempotent : une ligne déjà alignée n'est pas réécrite ; une ligne humaine n'est
+ * jamais modifiée. `repo` conservé pour la signature d'appel (non utilisé).
  */
-async function reconcileSchoolAdminDelegationAlignment(store, repo) {
-  if (await markerApplied(repo)) return 0;
-  const changed = await alignSchoolAdminGrants(store);
-  await writeMarker(repo, changed);
-  return changed;
+async function reconcileSchoolAdminDelegationAlignment(store, _repo) {
+  return alignSchoolAdminGrants(store);
 }
 
 module.exports = {
-  SCHOOL_ADMIN_ALIGNMENT_MARKER,
   SCHOOL_ADMIN_ALIGNMENT_UPDATED_BY,
   SCHOOL_ADMIN_DELEGATION_ALIGNMENT,
   reconcileSchoolAdminDelegationAlignment,

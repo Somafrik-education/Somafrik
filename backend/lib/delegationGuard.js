@@ -23,13 +23,16 @@
  *   garanti côté acteur (aucune couverture). Toute incertitude joue contre l'acteur.
  * - Exceptions plateforme explicites et bornées (vérifiées sur les rôles actifs en
  *   base, pas sur le libellé de session) : Superadmin ⇒ COUNTRY_ADMIN, SCHOOL_ADMIN ;
- *   Admin Pays ⇒ SCHOOL_ADMIN. Aucune autre exception.
+ *   Admin Pays ⇒ SCHOOL_ADMIN. Autorité administrative de délégation SCHOOL_ADMIN,
+ *   bornée à trois rôles natifs et trois droits, sans droit d'exécution
+ *   (SCHOOL_ADMIN_DELEGATION_AUTHORITY, arbitrage CTO). Aucune autre exception.
  * - Atomicité : comptes acteur et cible verrouillés (ordre stable), verrous
  *   consultatifs partagés sur les portées RBAC concernées (exclusifs côté écriture de
  *   matrice) et lignes du catalogue en FOR SHARE, le tout dans la transaction de
  *   l'écriture : une décision ne peut pas s'appuyer sur un état modifié avant COMMIT.
  */
 
+const { createFunctionalRbacPgStore } = require("../db/functionalRbacPgStore");
 const { createClientsError } = require("./clientsManagement");
 const { toRoleKey, isKnownRoleKey } = require("./userRoleLifecycle");
 const { functionalRbacScopeLockKey } = require("./functionalRbacManagement");
@@ -266,8 +269,10 @@ async function evaluateDelegation(tx, principal, { operation, targetRoleKey, req
   // exactement sur l'établissement cible, les surcharges établissement seraient
   // ignorées en silence. Refus (PostgreSQL ; le store mémoire dérive ses
   // identifiants du code et reste cohérent avec lui-même).
-  if (typeof repo.query === "function" && typeof repo.getFunctionalRbacStore === "function") {
-    const resolvedScope = await repo.getFunctionalRbacStore().resolveCountryAndSchool({ schoolCode });
+  if (typeof repo.query === "function") {
+    const scopeStore =
+      typeof repo.getFunctionalRbacStore === "function" ? repo.getFunctionalRbacStore() : createFunctionalRbacPgStore(repo);
+    const resolvedScope = await scopeStore.resolveCountryAndSchool({ schoolCode });
     if (String(resolvedScope?.school?.id ?? "") !== schoolId) {
       return { allowed: false, reason: DELEGATION_REASON.TARGET_SCHOOL_UNRESOLVED };
     }
