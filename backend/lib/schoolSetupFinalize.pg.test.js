@@ -351,6 +351,10 @@ test(
     process.env.SOMAFRIK_SKIP_DEMO_SEED = "true";
     let restarted = null;
     try {
+      const { initializeVirginTenantSchema } = require("../db/tenantIntegrityFinal");
+      const integrity = await initializeVirginTenantSchema(pool);
+      assert.equal(integrity.installed, true);
+      assert.equal(integrity.ready, true);
       await pool.query(`
         CREATE TABLE school_setup_progress (
           school_id UUID PRIMARY KEY,

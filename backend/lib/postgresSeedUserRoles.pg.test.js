@@ -197,7 +197,7 @@ async function main() {
   try {
     await reset.query("DROP SCHEMA public CASCADE");
     await reset.query("CREATE SCHEMA public");
-    await reset.query("CREATE EXTENSION IF NOT EXISTS pgcrypto");
+    // Le boot vierge installe lui-même pgcrypto et les FK.
   } finally {
     await reset.end();
   }

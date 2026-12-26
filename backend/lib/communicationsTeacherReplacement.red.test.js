@@ -108,22 +108,6 @@ function withDatabaseName(databaseUrl, databaseName) {
   return parsed.toString();
 }
 
-function ignoreLatePgErrors(pool) {
-  if (pool && typeof pool.on === "function") {
-    pool.on("error", () => {});
-  }
-}
-
-async function endPool(pool) {
-  if (!pool || typeof pool.end !== "function") return;
-  ignoreLatePgErrors(pool);
-  try {
-    await pool.end();
-  } catch {
-    /* already closed */
-  }
-}
-
 let isolatedPgMutex = Promise.resolve();
 
 async function withIsolatedPg(run) {
@@ -133,27 +117,30 @@ async function withIsolatedPg(run) {
     }
     const dbName = `somafrik_tr_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
     const admin = new Pool({ connectionString: withDatabaseName(DATABASE_URL, "postgres") });
-    ignoreLatePgErrors(admin);
-    await admin.query(`CREATE DATABASE ${dbName}`);
-    await endPool(admin);
+    try {
+      await admin.query(`CREATE DATABASE ${dbName}`);
+    } finally {
+      await admin.end();
+    }
     const url = withDatabaseName(DATABASE_URL, dbName);
     const pool = new Pool({ connectionString: url });
-    ignoreLatePgErrors(pool);
     try {
-      await pool.query("DROP SCHEMA public CASCADE");
-      await pool.query("CREATE SCHEMA public");
-      await pool.query(read("backend/db/schema.sql"));
+      const { initializeVirginTenantSchema } = require("../db/tenantIntegrityFinal");
+      const integrity = await initializeVirginTenantSchema(pool);
+      assert.equal(integrity.installed, true, "fixture vierge requise");
+      assert.equal(integrity.ready, true);
       await pool.query(PEDAGOGY_SCHEMA_SQL);
       await ensureClientsCanonicalBootstrap(pool, { info() {}, error() {} });
       return { skipped: false, ...(await run(pool)) };
     } finally {
-      await endPool(pool);
+      await pool.end();
       const drop = new Pool({ connectionString: withDatabaseName(DATABASE_URL, "postgres") });
-      ignoreLatePgErrors(drop);
       try {
-        await drop.query(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
+        const { waitForNoDatabaseSessions } = require("./pgTestLifecycle");
+        assert.equal(await waitForNoDatabaseSessions(drop, dbName), 0, "fixture encore connectée");
+        await drop.query(`DROP DATABASE IF EXISTS ${dbName}`);
       } finally {
-        await endPool(drop);
+        await drop.end();
       }
     }
   };
@@ -168,12 +155,10 @@ async function withIsolatedPg(run) {
 async function withRepo(pool, fn) {
   const { createPostgresRepository } = require("../db/repositoryFactory");
   const repo = createPostgresRepository(pool.options.connectionString);
-  ignoreLatePgErrors(repo.pool);
-  await repo.init();
   try {
+    await repo.init();
     return await fn(repo);
   } finally {
-    ignoreLatePgErrors(repo.pool);
     await repo.close();
   }
 }
@@ -258,10 +243,16 @@ async function seedReplacementFixtures(pool) {
       ($1,$4,'STU-A1','Eleve','A1','active'),($2,$4,'STU-A2','Eleve','A2','active'),($3,$5,'STU-B','Eleve','B','active')`,
     [STUDENT_A1, STUDENT_A2, STUDENT_B, SCHOOL_A, SCHOOL_B],
   );
+  // La classe B de l'école A ne peut pas être utilisée par un élève de l'école B.
+  await assert.rejects(pool.query(
+    `INSERT INTO enrollments (school_id,student_id,class_id,academic_year_id,enrollment_date,status)
+     VALUES ($1,$2,$3,$4,$5,'active')`,
+    [SCHOOL_B, STUDENT_B, CLASS_B, YEAR_B, OCCURRENCE],
+  ), error => error.code === "23503" && error.constraint === "enrollments_class_tenant_fk");
   await pool.query(
     `INSERT INTO enrollments (school_id,student_id,class_id,academic_year_id,enrollment_date,status) VALUES
       ($1,$2,$3,$4,$5,'active'),($1,$6,$3,$4,$5,'active'),($7,$8,$9,$10,$5,'active')`,
-    [SCHOOL_A, STUDENT_A1, CLASS_A, YEAR_A, OCCURRENCE, STUDENT_A2, SCHOOL_B, STUDENT_B, CLASS_B, YEAR_B],
+    [SCHOOL_A, STUDENT_A1, CLASS_A, YEAR_A, OCCURRENCE, STUDENT_A2, SCHOOL_B, STUDENT_B, CLASS_OTHER, YEAR_B],
   );
   const contactA = (await pool.query(
     `INSERT INTO contacts (school_id,country_id,first_name,last_name,contact_type,phone,status,user_id)
