@@ -31,7 +31,7 @@ Motifs (`details.reason`) : `EXCEEDS_ACTOR` (avec `details.excess[]`), `ACTOR_NO
 |---|---|---|
 | Superadmin → `COUNTRY_ADMIN`, `SCHOOL_ADMIN` | Rôle `SUPER_ADMIN` **relu en base** (jamais le libellé de session) ; aucun autre rôle | S1-16 |
 | Admin Pays → `SCHOOL_ADMIN` | `COUNTRY_ADMIN` relu en base ; pays et validation Superadmin inchangés | S1-07, S1-16 |
-| **Autorité administrative de délégation** SCHOOL_ADMIN (arbitrage CTO, révision 2) | Acteur : `SCHOOL_ADMIN` actif **dans l'établissement cible**. Cibles : `PROVISEUR`, `PRINCIPAL` → `Affectations:DELETE`, `Bulletins:DELETE` ; `PREFET_ETUDES` → les mêmes + `Enseignants:DELETE`. Clé native exacte (code catalogue), jamais un rôle personnalisé. Aucun autre jeton excusé. **Aucun droit d'exécution** : l'Admin School ne peut toujours pas supprimer affectations, enseignants ni bulletins | S1-15X (attributions, 403 d'exécution, audit `delegation.delegatedByAuthority`, 6 contournements refusés) |
+| **Autorité administrative de délégation** SCHOOL_ADMIN (arbitrages CTO, révisions 2 et 3) | Acteur : `SCHOOL_ADMIN` actif **dans l'établissement cible**. Cibles : `PROVISEUR`, `PRINCIPAL` → `Affectations:DELETE`, `Bulletins:DELETE`, `Notes:CREATE` ; `PREFET_ETUDES` → les mêmes + `Enseignants:DELETE` ; `TEACHER` → `Notes:CREATE`. Clé native exacte (code catalogue), jamais un rôle personnalisé. Aucun autre jeton excusé. **Aucun droit d'exécution** : l'Admin School ne peut toujours ni supprimer affectations, enseignants ou bulletins, ni créer d'évaluations | S1-15X (attributions, 403 d'exécution dont `POST /evaluations`, audit `delegation.delegatedByAuthority`, 8 contournements refusés) |
 
 L'autorité de délégation est **distincte des permissions d'exécution** : elle n'apparaît ni dans la matrice, ni dans
 `/auth/effective-permissions`, ni dans les jetons. Les règles canoniques de pédagogie (`pedagogyGovernanceService` : pas de
@@ -41,8 +41,13 @@ sont **inchangés**.
 ## 3. Alignement de la matrice SCHOOL_ADMIN (arbitrage CTO)
 
 Mesure sur `develop` : SCHOOL_ADMIN ne couvrait **aucun** rôle de personnel. `schoolAdminDelegationAlignment.js` ajoute au niveau
-**global** uniquement six jetons sans conflit canonique : `Notes:CREATE`, `Notes:DELETE`, `Présences:CREATE`, `Présences:DELETE`,
+**global** uniquement cinq jetons sans conflit canonique ni test existant : `Notes:DELETE`, `Présences:CREATE`, `Présences:DELETE`,
 `Abonnements:READ`, `Impayés:READ`.
+
+`Notes:CREATE`, initialement retenu (révision 2), a été **retiré** (révision 3) : il ouvrait à l'Admin School la création
+d'évaluations (`POST /api/evaluations` → 201), contraire au contrat existant (`monoT1.notesPresences` : « admin établissement
+(pas de permission de création) : 403 » ; référence `MONO-T1-RBAC-MATRIX`, seule cellule modifiée). Conflit détecté par la CI,
+remonté au CTO, résolu par l'extension bornée de l'autorité de délégation ci-dessus. Aucun test existant modifié.
 
 - Union de drapeaux, jamais de retrait, sur les seules lignes encore détenues par l'amorçage (`updatedBy` vide, `bootstrap*`) :
   un retrait ultérieur par le Superadmin rend la ligne humaine et n'est jamais annulé au redémarrage. Aucune table ni marqueur
@@ -128,7 +133,7 @@ RED (base `4ede7f6`, mode relevé) : `evidence/red-base-4ede7f6.txt` — 124 éc
    Sans effet pratique tant que la connexion des rôles personnalisés est fermée (#1200, A1/A2).
 3. **Surcharges existantes** : une surcharge pays / établissement qui retire un droit à SCHOOL_ADMIN restreint ses délégations
    (refus documentés, sans dérogation).
-4. **Valeurs par défaut Web** (`web/src/lib/internalRoleDefaults.ts`) : non alignées sur les six droits ; utilisées seulement sans
+4. **Valeurs par défaut Web** (`web/src/lib/internalRoleDefaults.ts`) : non alignées sur les cinq droits ; utilisées seulement sans
    source canonique ; le serveur fait autorité.
 5. **Catalogue mémoire** : l'archivage concurrent n'est sérialisé qu'en PostgreSQL (`FOR SHARE`) ; le mode mémoire est mono-processus.
 6. **Rôles famille** (PARENT, STUDENT) hors D4 par arbitrage : gouvernés par leurs contrôles métier.

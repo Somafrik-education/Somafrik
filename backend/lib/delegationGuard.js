@@ -24,7 +24,7 @@
  * - Exceptions plateforme explicites et bornées (vérifiées sur les rôles actifs en
  *   base, pas sur le libellé de session) : Superadmin ⇒ COUNTRY_ADMIN, SCHOOL_ADMIN ;
  *   Admin Pays ⇒ SCHOOL_ADMIN. Autorité administrative de délégation SCHOOL_ADMIN,
- *   bornée à trois rôles natifs et trois droits, sans droit d'exécution
+ *   bornée à quatre rôles natifs et quatre droits, sans droit d'exécution
  *   (SCHOOL_ADMIN_DELEGATION_AUTHORITY, arbitrage CTO). Aucune autre exception.
  * - Atomicité : comptes acteur et cible verrouillés (ordre stable), verrous
  *   consultatifs partagés sur les portées RBAC concernées (exclusifs côté écriture de
@@ -73,16 +73,18 @@ const PLATFORM_DELEGATION_EXCEPTIONS = Object.freeze({
  * d'exécution) : un SCHOOL_ADMIN actif dans l'établissement cible peut attribuer
  * ces rôles NATIFS bien qu'il ne détienne pas les droits listés, qu'il ne peut
  * toujours pas exercer (gouvernance pédagogique : pas de suppression d'enseignants
- * ni d'affectations ; bulletins C+R+U). Bornes :
+ * ni d'affectations ; bulletins C+R+U ; pas de création d'évaluations — Notes:CREATE,
+ * contrat MONO-T1 « admin établissement : pas de permission de création »). Bornes :
  *   - acteur : SCHOOL_ADMIN relu en base dans l'établissement cible, et uniquement lui ;
  *   - cible : clé native exacte (code catalogue identique), jamais un rôle personnalisé ;
  *   - jetons : uniquement ceux listés ; tout autre excédent reste refusé ;
  *   - aucun autre établissement (rôles de l'acteur lus dans l'établissement cible).
  */
 const SCHOOL_ADMIN_DELEGATION_AUTHORITY = Object.freeze({
-  PROVISEUR: Object.freeze(["Affectations:DELETE", "Bulletins:DELETE"]),
-  PRINCIPAL: Object.freeze(["Affectations:DELETE", "Bulletins:DELETE"]),
-  PREFET_ETUDES: Object.freeze(["Affectations:DELETE", "Bulletins:DELETE", "Enseignants:DELETE"]),
+  PROVISEUR: Object.freeze(["Affectations:DELETE", "Bulletins:DELETE", "Notes:CREATE"]),
+  PRINCIPAL: Object.freeze(["Affectations:DELETE", "Bulletins:DELETE", "Notes:CREATE"]),
+  PREFET_ETUDES: Object.freeze(["Affectations:DELETE", "Bulletins:DELETE", "Enseignants:DELETE", "Notes:CREATE"]),
+  TEACHER: Object.freeze(["Notes:CREATE"]),
 });
 
 const DELEGATION_OPERATIONS = Object.freeze(["grant", "revoke", "provision", "reassign", "reactivate", "catalogue"]);

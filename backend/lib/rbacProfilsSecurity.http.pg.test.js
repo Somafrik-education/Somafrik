@@ -287,7 +287,7 @@ async function seed(pool) {
 
 /** Empreinte des tables d'autorisation et d'identité (toute écriture la change). */
 async function fingerprint(pool) {
-  const tables = ["users", "user_roles", "role_module_permissions", "establishment_roles", "academic_years", "teachers"];
+  const tables = ["users", "user_roles", "role_module_permissions", "establishment_roles", "academic_years", "teachers", "evaluations"];
   const out = {};
   for (const table of tables) {
     const { rows } = await pool.query(
@@ -730,14 +730,21 @@ async function main() {
     ok("S1-15 Admin School : rôles d'établissement natifs attribuables et révocables");
 
     // ── S1-15X : autorité administrative de délégation (arbitrage CTO), sans droit d'exécution ──
-    const DELETE_TOKENS = ["Affectations:DELETE", "Enseignants:DELETE", "Bulletins:DELETE"];
+    // Droits sous autorité, jamais exercés par l'Admin School.
+    const DELETE_TOKENS = ["Affectations:DELETE", "Enseignants:DELETE", "Bulletins:DELETE", "Notes:CREATE"];
     const adminEff = await effective(ADA);
     for (const token of DELETE_TOKENS) {
       check(!(adminEff.permissions ?? []).includes(token), `S1-15X Admin School n'exerce pas ${token}`);
     }
-    for (const token of ["Notes:CREATE", "Notes:DELETE", "Présences:CREATE", "Présences:DELETE", "Abonnements:READ", "Impayés:READ"]) {
-      check((adminEff.permissions ?? []).includes(token), `S1-15X Admin School détient ${token} (alignement six droits)`);
+    for (const token of ["Notes:DELETE", "Présences:CREATE", "Présences:DELETE", "Abonnements:READ", "Impayés:READ"]) {
+      check((adminEff.permissions ?? []).includes(token), `S1-15X Admin School détient ${token} (alignement cinq droits)`);
     }
+    await expectRefusedNoWrite(
+      "S1-15X Admin School crée une évaluation",
+      () => http("/evaluations", { method: "POST", token: ADA, body: {} }),
+      403,
+      "PERMISSION_DENIED",
+    );
     await expectRefusedNoWrite(
       "S1-15X Admin School supprime une affectation",
       () => http("/assignments/00000000-0000-4000-8000-000000000001", { method: "DELETE", token: ADA }),
@@ -746,9 +753,10 @@ async function main() {
     );
     await expectRefusedNoWrite("S1-15X Admin School supprime un enseignant", () => http("/teachers/SX-AUCUN", { method: "DELETE", token: ADA }), 403, "PERMISSION_DENIED");
     for (const [role, expected] of [
-      ["PROVISEUR", ["Affectations:DELETE", "Bulletins:DELETE"]],
-      ["PRINCIPAL", ["Affectations:DELETE", "Bulletins:DELETE"]],
-      ["PREFET_ETUDES", ["Affectations:DELETE", "Bulletins:DELETE", "Enseignants:DELETE"]],
+      ["PROVISEUR", ["Affectations:DELETE", "Bulletins:DELETE", "Notes:CREATE"]],
+      ["PRINCIPAL", ["Affectations:DELETE", "Bulletins:DELETE", "Notes:CREATE"]],
+      ["PREFET_ETUDES", ["Affectations:DELETE", "Bulletins:DELETE", "Enseignants:DELETE", "Notes:CREATE"]],
+      ["TEACHER", ["Notes:CREATE"]],
     ]) {
       const target = await http("/backoffice/users", { method: "POST", token: ADA, body: { firstName: "S15X", lastName: role, email: `s15x.${role.toLowerCase()}@exemple.invalid` } });
       expectStatus(target, 201, `S1-15X création cible ${role}`);
@@ -815,13 +823,50 @@ async function main() {
       excess: ["Abonnements:UPDATE"],
     });
     const listed = (otherRight.data?.details?.excess ?? []).map((entry) => entry.permission);
-    check(!listed.includes("Affectations:DELETE") && !listed.includes("Bulletins:DELETE"), "S1-15X seuls les droits hors autorité sont excédentaires");
+    check(
+      JSON.stringify(listed) === JSON.stringify(["Abonnements:UPDATE"]),
+      `S1-15X seuls les droits hors autorité sont excédentaires (reçu ${listed.join(", ")})`,
+    );
+    // Notes:CREATE : jamais excusé pour un rôle natif hors autorité ni pour un rôle personnalisé.
+    const targetB3 = await http("/backoffice/users", { method: "POST", token: ADB, body: { firstName: "S15X", lastName: "B3", email: "s15x.b3@exemple.invalid" } });
+    expectStatus(targetB3, 201, "S1-15X cible B3");
+    expectStatus(
+      await http("/backoffice/rbac/permissions", {
+        method: "PATCH",
+        token: SUP,
+        body: { roleKey: "SUPERVISOR", scopeType: "school", schoolId: S.B.id, grants: [{ moduleKey: "grades", canRead: true, canCreate: true }] },
+      }),
+      200,
+      "S1-15X surcharge B : SUPERVISOR avec Notes:CREATE",
+    );
+    const supervisorRefusal = await expectEscalationRefused(
+      "S1-15X contournement : SUPERVISOR portant Notes:CREATE",
+      () => grant(ADB, targetB3.data.id, "SUPERVISOR"),
+      { reason: "EXCEEDS_ACTOR", excess: ["Notes:CREATE"] },
+    );
+    const supervisorExcess = (supervisorRefusal.data?.details?.excess ?? []).map((entry) => entry.permission);
+    check(JSON.stringify(supervisorExcess) === JSON.stringify(["Notes:CREATE"]), `S1-15X SUPERVISOR : seul Notes:CREATE excède (reçu ${supervisorExcess.join(", ")})`);
+    const saisie = await http("/backoffice/rbac/roles", { method: "POST", token: SUP, body: { roleName: "Saisie S1", permissions: ["Notes:READ", "Notes:CREATE"] } });
+    expectStatus(saisie, [200, 201], "S1-15X création rôle personnalisé Saisie S1");
+    expectStatus(
+      await http("/backoffice/rbac/permissions", {
+        method: "PATCH",
+        token: SUP,
+        body: { roleKey: saisie.data?.roleCode, scopeType: "global", grants: [{ moduleKey: "grades", canRead: true, canCreate: true }] },
+      }),
+      200,
+      "S1-15X matrice Saisie S1",
+    );
+    await expectEscalationRefused("S1-15X contournement : rôle personnalisé portant Notes:CREATE", () => grant(ADB, targetB3.data.id, "Saisie S1"), {
+      reason: "EXCEEDS_ACTOR",
+      excess: ["Notes:CREATE"],
+    });
     await expectEscalationRefused("S1-15X contournement : le Directeur n'a pas l'autorité (PREFET_ETUDES)", () => grant(DIR2, U["SX-T10-A"], "PREFET_ETUDES"), {
       reason: "EXCEEDS_ACTOR",
     });
     await expectRefusedNoWrite("S1-15X contournement : autre établissement", () => grant(ADA, targetB1.data.id, "PROVISEUR"), 403, "TENANT_MISMATCH");
     await expectRefusedNoWrite("S1-15X contournement : auto-attribution", () => grant(ADA, U["SX-ADMIN-A"], "PROVISEUR"), 403, "AUTO_GRANT_FORBIDDEN");
-    ok("S1-15X autorité de délégation bornée : 3 rôles natifs, 3 droits, sans exécution, contournements refusés");
+    ok("S1-15X autorité de délégation bornée : 4 rôles natifs, 4 droits, sans exécution, contournements refusés");
 
     // ── G-13 / G-13b ──
     await expectRefusedNoWrite("G-13 Secrétaire attribue PROVISEUR", () => grant(SEC2, U["SX-TEACHER-A"], "PROVISEUR"), 403, "PERMISSION_DENIED");

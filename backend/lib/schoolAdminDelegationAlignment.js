@@ -2,18 +2,19 @@
 
 /**
  * RBAC-PROFILS-01 / S1 — alignement de la matrice canonique SCHOOL_ADMIN
- * (arbitrage CTO : « Aligner la matrice », restreint à six droits sans conflit).
+ * (arbitrages CTO : six droits retenus, puis Notes:CREATE retiré pour non-régression).
  *
  * Sous la règle D4, l'Admin School ne peut attribuer que des rôles dont il détient
  * lui-même les droits. Mesuré sur la matrice canonique de `develop`, il ne couvrait
  * aucun rôle de personnel. Ce module lui ajoute, au niveau GLOBAL uniquement, les
- * six jetons manquants sans conflit avec une règle canonique :
- *   Notes:CREATE, Notes:DELETE, Présences:CREATE, Présences:DELETE  (Enseignant…)
- *   Abonnements:READ                                                 (Secrétaire)
- *   Impayés:READ                                                     (Comptable)
+ * cinq jetons manquants sans conflit avec une règle canonique ni un test existant :
+ *   Notes:DELETE, Présences:CREATE, Présences:DELETE  (Enseignant, Surveillant…)
+ *   Abonnements:READ                                  (Secrétaire)
+ *   Impayés:READ                                      (Comptable)
  *
- * Affectations:DELETE, Enseignants:DELETE et Bulletins:DELETE ne sont PAS accordés :
- * ils restent interdits à l'Admin School (gouvernance pédagogique, bulletins C+R+U).
+ * Ne sont PAS accordés, et restent interdits à l'Admin School : Affectations:DELETE,
+ * Enseignants:DELETE (gouvernance pédagogique), Bulletins:DELETE (bulletins C+R+U),
+ * Notes:CREATE (création d'évaluations, contrat MONO-T1 : 403 pour l'admin).
  * Leur délégation relève de l'autorité administrative bornée de delegationGuard
  * (SCHOOL_ADMIN_DELEGATION_AUTHORITY), qui ne confère aucun droit d'exécution.
  *
@@ -30,7 +31,7 @@ const { orCrud, crudEquals } = require("./planningRbacCanonical");
 const SCHOOL_ADMIN_ALIGNMENT_UPDATED_BY = "bootstrap-rbac-profils-01-s1";
 
 const SCHOOL_ADMIN_DELEGATION_ALIGNMENT = Object.freeze([
-  Object.freeze({ moduleKey: "grades", crud: Object.freeze({ canCreate: true, canRead: false, canUpdate: false, canDelete: true }) }),
+  Object.freeze({ moduleKey: "grades", crud: Object.freeze({ canCreate: false, canRead: false, canUpdate: false, canDelete: true }) }),
   Object.freeze({ moduleKey: "attendance", crud: Object.freeze({ canCreate: true, canRead: false, canUpdate: false, canDelete: true }) }),
   Object.freeze({ moduleKey: "subscriptions", crud: Object.freeze({ canCreate: false, canRead: true, canUpdate: false, canDelete: false }) }),
   Object.freeze({ moduleKey: "unpaid", crud: Object.freeze({ canCreate: false, canRead: true, canUpdate: false, canDelete: false }) }),
