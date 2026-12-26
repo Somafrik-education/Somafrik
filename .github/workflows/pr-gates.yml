@@ -287,6 +287,18 @@ jobs:
       - name: Install dependencies
         run: npm run ci:install
 
+      - name: Declare the Finance test job cluster disposable (sentinel comment)
+        if: needs.scope.outputs.finance == 'true'
+        env:
+          PGPASSWORD: somafrik123
+        run: |
+          set -euo pipefail
+          # This service is created for this job only. Refuse an existing sentinel.
+          psql -h localhost -U somafrik -d postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE DATABASE somafrik_disposable_test_cluster"
+          psql -h localhost -U somafrik -d somafrik_disposable_test_cluster -v ON_ERROR_STOP=1 \
+            -c "COMMENT ON DATABASE somafrik_disposable_test_cluster IS 'somafrik:disposable-test-cluster'"
+
       - name: Dependency audit
         if: needs.scope.outputs.dependencies == 'true'
         run: npm run audit:ci

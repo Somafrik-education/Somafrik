@@ -256,11 +256,13 @@ test("H4-01. fichiers : aucune référence au démarrage, en-têtes opérateur, 
   for (const file of [F.apply, F.validate, F.rollback]) {
     assert.match(fs.readFileSync(path.join(MIGRATIONS, file), "utf8"), /pg_try_advisory_(xact_)?lock\(735011, 1208\)/, file);
   }
-  // Aucune référence à ces fichiers dans le code exécuté au démarrage ou au déploiement.
+  // Aucune référence dans le code runtime/déploiement. Seuls les deux bancs opérateur
+  // explicitement nommés peuvent exécuter ces scripts sur leurs fixtures jetables.
   let refs = "";
   try {
     refs = execFileSync("git", ["grep", "-l", BASE, "--", "backend", "scripts", "package.json", ":!backend/db/migrations",
-      ":!backend/db/secTenantClassYearH4.migration.pg.test.js"], { cwd: path.resolve(__dirname, "../.."), encoding: "utf8" });
+      ":!backend/db/secTenantClassYearH4.migration.pg.test.js",
+      ":!backend/db/secTenantIntegrityL1.migration.pg.test.js"], { cwd: path.resolve(__dirname, "../.."), encoding: "utf8" });
   } catch (error) {
     if (error.status !== 1) throw error; // 1 = aucune occurrence
   }
