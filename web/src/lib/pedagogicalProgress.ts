@@ -68,7 +68,9 @@ export function chapterActions(chapter: Pick<Chapter, "teachingStatus" | "valida
   ) {
     actions.push("submit");
   }
-  if (chapter.teachingStatus === "completed" || chapter.validationStatus === "validated") actions.push("reopen");
+  // Une nouvelle déclaration peut effacer le statut de validation, mais pas le pourcentage validé.
+  const hasValidation = chapter.validatedPercent !== null && chapter.validatedPercent !== undefined;
+  if (chapter.teachingStatus === "completed" || hasValidation) actions.push("reopen");
   return actions;
 }
 
