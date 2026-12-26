@@ -13,7 +13,7 @@ const notifications = require("./pedagogicalProgressNotifications");
 const store = require("../db/pedagogicalProgressPgStore");
 const access = require("./pedagogicalProgressAccess");
 const { PROGRESS, VALIDATION, SETTINGS } = require("./pedagogicalProgressRbacPolicy");
-const { computeProgramProgress, WEIGHTING_METHODS, NOT_PROVIDED_LABEL } = require("./pedagogicalProgressCalculation");
+const { computeProgramProgress, WEIGHTING_METHODS, NOT_PROVIDED_LABEL, validatedProgramStatus } = require("./pedagogicalProgressCalculation");
 const {
   PEDAGO_ERROR,
   createHttpError,
@@ -1186,7 +1186,7 @@ function createPedagogicalProgressService({ repository }) {
       const course = {
         schoolCourseId: row.id,
         subjectName: row.subject_name,
-        status: progress.status,
+        status: validatedOnly ? validatedProgramStatus(progress) : progress.status,
         statusLabel: notProvided ? NOT_PROVIDED_LABEL : progress.statusLabel,
         // Chiffre principal : progression validée.
         validatedPercent: progress.validatedPercent,
