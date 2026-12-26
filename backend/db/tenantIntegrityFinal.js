@@ -202,7 +202,8 @@ async function initializeVirginTenantSchema(pool) {
     if (virgin) {
       const environment = await client.query("SELECT (" + REPLICATION_SQL + ") AS ok");
       if (environment.rows[0]?.ok !== true) throw new TenantIntegrityNotReadyError({ ready:false, code:"TENANT_INTEGRITY_NOT_READY", issues:[{kind:"environment",name:"session_replication_role",state:"not_origin"}] });
-      await client.query("SET LOCAL search_path TO public, pg_catalog, pg_temp");
+      // pg_catalog implicite en premier (UUID natif), public reste le schéma de création.
+      await client.query("SET LOCAL search_path TO public, pg_temp");
       await client.query(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
       await client.query(schemaDdl());
     }

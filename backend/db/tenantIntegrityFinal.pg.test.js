@@ -49,7 +49,13 @@ before(async () => {
 after(async () => {
   for (const pool of pools) await pool.end();
   if (admin) {
-    try { for (const name of created.reverse()) await admin.query("DROP DATABASE " + name + " WITH (FORCE)"); }
+    try {
+      const { waitForNoDatabaseSessions } = require("../lib/pgTestLifecycle");
+      for (const name of created.reverse()) {
+        assert.equal(await waitForNoDatabaseSessions(admin,name),0,"fixture encore connectée");
+        await admin.query("DROP DATABASE " + name);
+      }
+    }
     finally { await admin.end(); }
   }
 });
@@ -70,6 +76,13 @@ async function fixture(pool) {
 test("FINAL-INTEGRITY PG: boot vierge concurrent, 8 FK validées, rejet SQL strict et témoin", {skip}, async () => {
   const pool = await database("fresh");
   const results = await Promise.all([initializeVirginTenantSchema(pool),initializeVirginTenantSchema(pool)]);
+  const { rows: uuidDefaults } = await pool.query(`
+    SELECT count(*)::int AS n FROM pg_catalog.pg_depend d
+    WHERE d.classid='pg_catalog.pg_attrdef'::regclass
+      AND d.refclassid='pg_catalog.pg_proc'::regclass
+      AND d.refobjid=pg_catalog.to_regprocedure('public.gen_random_uuid()')
+  `);
+  assert.equal(uuidDefaults[0].n,0,"aucun DEFAULT lié à la fonction publique pgcrypto révocable");
   assert.deepEqual(results.map(x=>x.installed).sort(),[false,true]);
   assert.ok(results.every(x=>x.ready));
   assert.deepEqual(await readTenantIntegrity(pool),{ready:true,code:null,issues:[]});
