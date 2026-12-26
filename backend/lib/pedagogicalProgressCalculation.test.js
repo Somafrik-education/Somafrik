@@ -2,7 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { computeProgramProgress, buildChapterTree, NOT_PROVIDED_LABEL } = require("./pedagogicalProgressCalculation");
+const { computeProgramProgress, buildChapterTree, NOT_PROVIDED_LABEL, validatedProgramStatus } = require("./pedagogicalProgressCalculation");
 
 let seq = 0;
 function chapter(overrides = {}) {
@@ -139,4 +139,19 @@ test("retard : fin prévue dépassée et chapitre non terminé", () => {
   assert.equal(result.chapters.late.late, true);
   assert.equal(result.chapters.done.late, false);
   assert.equal(result.counts.late, 1);
+});
+
+
+test("statut familial validé : indépendant de la déclaration et des arrondis du programme", () => {
+  assert.equal(validatedProgramStatus(computeProgramProgress({ chapters: [] })), "not_provided");
+  const done = chapter({ declaredPercent: 100, teachingStatus: "completed" });
+  const calculate = (chapters, weightingMethod) => validatedProgramStatus(computeProgramProgress({ chapters, weightingMethod }));
+  assert.equal(calculate([done]), "not_started");
+  assert.equal(calculate([{ ...done, validatedPercent: 50 }]), "in_progress");
+  assert.equal(calculate([{ ...done, validatedPercent: 100 }]), "completed");
+  const root = chapter({ id: "parent" });
+  const child = chapter({ parentChapterId: root.id, declaredPercent: 100, teachingStatus: "completed", validatedPercent: 100 });
+  assert.equal(calculate([root, child]), "completed");
+  assert.equal(calculate([root, child, chapter({ parentChapterId: root.id })]), "in_progress");
+  assert.equal(calculate([{ ...done, weight: 100000, validatedPercent: 100 }, chapter({ weight: 1 })], "weight"), "in_progress");
 });
