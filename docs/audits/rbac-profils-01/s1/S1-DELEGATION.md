@@ -122,7 +122,7 @@ aucun SKIP). Inclus d'office par `ci-pg-select` (`SECURITY_CORE`).
 | S1-15, S1-15X | Admin School : tous les rôles natifs ; autorité de délégation bornée, sans exécution, contournements |
 | G-13 / G-13b, FAM-1..4, S1-16, AUDIT | Secrétaire, rôles famille, Superadmin / Admin Pays, journal sans secret |
 
-RED (base `4ede7f6`, mode relevé) : `evidence/red-base-4ede7f6.txt` — 124 écarts. GREEN au HEAD : `evidence/green-head.txt`.
+RED (base `4ede7f6`, mode relevé) : `evidence/red-base-4ede7f6.txt` — 138 écarts. GREEN au HEAD : `evidence/green-head.txt`.
 
 ## 7. Risques résiduels
 
@@ -137,3 +137,16 @@ RED (base `4ede7f6`, mode relevé) : `evidence/red-base-4ede7f6.txt` — 124 éc
    source canonique ; le serveur fait autorité.
 5. **Catalogue mémoire** : l'archivage concurrent n'est sérialisé qu'en PostgreSQL (`FOR SHARE`) ; le mode mémoire est mono-processus.
 6. **Rôles famille** (PARENT, STUDENT) hors D4 par arbitrage : gouvernés par leurs contrôles métier.
+
+## 8. Preuves d'exécution (HEAD final)
+
+Environnement local identique à la CI (`NODE_ENV=test`, `SOMAFRIK_DEMO_SEED_AUTHORIZED=true`), cluster PostgreSQL 16 jetable
+neuf, boucle locale uniquement :
+
+| Contrôle | Résultat |
+|---|---|
+| Baseline unit | 3039 PASS, 0 FAIL, 4 SKIP (les 4 préexistants sur la base) |
+| Baseline PostgreSQL complète | 643 PASS, 0 FAIL, 0 SKIP (banc S1 inclus : 20 groupes OK) |
+| Scripts `verify-*` (7) | OK, scripts inchangés |
+| CI GitHub au même SHA | verte (shards PostgreSQL 288 + 335 + 20 PASS, 0 FAIL) |
+

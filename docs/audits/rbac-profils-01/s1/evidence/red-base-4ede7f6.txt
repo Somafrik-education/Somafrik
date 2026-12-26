@@ -89,15 +89,15 @@
 ÉCART S1-14 catalogue établissement Directeur exclut SUPERVISOR
 ÉCART S1-14 catalogue établissement Directeur exclut TEACHER
 ÉCART S1-14 catalogue établissement Directeur exclut INTENDANT_S1
-ÉCART S1-15X Admin School détient Notes:CREATE (alignement six droits)
-ÉCART S1-15X Admin School détient Notes:DELETE (alignement six droits)
-ÉCART S1-15X Admin School détient Présences:CREATE (alignement six droits)
-ÉCART S1-15X Admin School détient Présences:DELETE (alignement six droits)
-ÉCART S1-15X Admin School détient Abonnements:READ (alignement six droits)
-ÉCART S1-15X Admin School détient Impayés:READ (alignement six droits)
+ÉCART S1-15X Admin School détient Notes:DELETE (alignement cinq droits)
+ÉCART S1-15X Admin School détient Présences:CREATE (alignement cinq droits)
+ÉCART S1-15X Admin School détient Présences:DELETE (alignement cinq droits)
+ÉCART S1-15X Admin School détient Abonnements:READ (alignement cinq droits)
+ÉCART S1-15X Admin School détient Impayés:READ (alignement cinq droits)
 ÉCART S1-15X audit PROVISEUR : droits délégués sous autorité 
 ÉCART S1-15X audit PRINCIPAL : droits délégués sous autorité 
 ÉCART S1-15X audit PREFET_ETUDES : droits délégués sous autorité 
+ÉCART S1-15X audit TEACHER : droits délégués sous autorité 
 ÉCART S1-15X contournement : rôle personnalisé portant Affectations:DELETE : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
 ÉCART S1-15X contournement : rôle personnalisé portant Affectations:DELETE : motif EXCEEDS_ACTOR (reçu undefined)
 ÉCART S1-15X contournement : rôle personnalisé portant Affectations:DELETE : excédent Affectations:DELETE attendu (reçu )
@@ -116,10 +116,24 @@
 ÉCART S1-15X contournement : PROVISEUR élargi d'un autre droit : aucune écriture sur users
 ÉCART S1-15X contournement : PROVISEUR élargi d'un autre droit : aucune écriture sur user_roles
 ÉCART S1-15X contournement : PROVISEUR élargi d'un autre droit : refus journalisé (survit au rollback)
+ÉCART S1-15X seuls les droits hors autorité sont excédentaires (reçu )
+ÉCART S1-15X contournement : SUPERVISOR portant Notes:CREATE : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-15X contournement : SUPERVISOR portant Notes:CREATE : motif EXCEEDS_ACTOR (reçu undefined)
+ÉCART S1-15X contournement : SUPERVISOR portant Notes:CREATE : excédent Notes:CREATE attendu (reçu )
+ÉCART S1-15X contournement : SUPERVISOR portant Notes:CREATE : aucune écriture sur users
+ÉCART S1-15X contournement : SUPERVISOR portant Notes:CREATE : aucune écriture sur user_roles
+ÉCART S1-15X contournement : SUPERVISOR portant Notes:CREATE : refus journalisé (survit au rollback)
+ÉCART S1-15X SUPERVISOR : seul Notes:CREATE excède (reçu )
+ÉCART S1-15X contournement : rôle personnalisé portant Notes:CREATE : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-15X contournement : rôle personnalisé portant Notes:CREATE : motif EXCEEDS_ACTOR (reçu undefined)
+ÉCART S1-15X contournement : rôle personnalisé portant Notes:CREATE : excédent Notes:CREATE attendu (reçu )
+ÉCART S1-15X contournement : rôle personnalisé portant Notes:CREATE : aucune écriture sur users
+ÉCART S1-15X contournement : rôle personnalisé portant Notes:CREATE : aucune écriture sur user_roles
+ÉCART S1-15X contournement : rôle personnalisé portant Notes:CREATE : refus journalisé (survit au rollback)
 ÉCART S1-15X contournement : le Directeur n'a pas l'autorité (PREFET_ETUDES) : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
 ÉCART S1-15X contournement : le Directeur n'a pas l'autorité (PREFET_ETUDES) : motif EXCEEDS_ACTOR (reçu undefined)
 ÉCART S1-15X contournement : le Directeur n'a pas l'autorité (PREFET_ETUDES) : aucune écriture sur users
 ÉCART S1-15X contournement : le Directeur n'a pas l'autorité (PREFET_ETUDES) : aucune écriture sur user_roles
 ÉCART S1-15X contournement : le Directeur n'a pas l'autorité (PREFET_ETUDES) : refus journalisé (survit au rollback)
 ÉCART AUDIT refus journalisés
-rbacProfilsSecurity.http.pg.test.js: REPRO 124 écart(s)
+rbacProfilsSecurity.http.pg.test.js: REPRO 138 écart(s)
