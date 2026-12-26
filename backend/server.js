@@ -2059,7 +2059,11 @@ app.post("/api/backoffice/establishment-roles/:roleId/archive", requireAuth, req
 }));
 
 app.get("/api/establishment-roles/assignable", requireAuth, requirePermission("GET /api/establishment-roles/assignable"), asyncHandler(async (req, res) => {
-  const roles = await repository.listEstablishmentRoles({ schoolAssignableOnly: true });
+  const catalogue = await repository.listEstablishmentRoles({ schoolAssignableOnly: true });
+  // RBAC-PROFILS-01 / S1 (D4) : même règle que l'écriture d'attribution.
+  const { filterDelegableRoles } = require("./lib/userRoleLifecycleService");
+  const { grantKeyOfCatalogRole } = require("./lib/delegationGuard");
+  const roles = await filterDelegableRoles(repository.getClientsStore(), req.principal, catalogue, grantKeyOfCatalogRole);
   res.json({ roles });
 }));
 

@@ -288,6 +288,28 @@ function createClientsMemoryStore(seed = {}) {
       async lockUserById(id) {
         return this.getUserById(id);
       },
+      // RBAC-PROFILS-01 / S1 (D4) — mêmes primitives que le store PostgreSQL.
+      // Mémoire : exécution séquentielle, verrous sans objet.
+      async lockUsersForDelegation() {
+        return [];
+      },
+      async lockDelegationRbacScopes() {
+        return undefined;
+      },
+      async listDelegationCatalogRows() {
+        const rolesStore = resolveEstablishmentRolesStore();
+        if (!rolesStore || typeof rolesStore.listRoles !== "function") return [];
+        const roles = await rolesStore.listRoles({ includeArchived: true });
+        return (roles ?? []).map((role) => ({
+          id: role.id,
+          role_code: role.roleCode ?? role.role_code,
+          role_name: role.roleName ?? role.role_name,
+          status: role.status,
+        }));
+      },
+      delegationRepository() {
+        return store?.rootRepository || seed.rootRepository || null;
+      },
       async listActiveUserRoleKeys(userId) {
         return tables.userRoles
           .filter((row) => row.user_id === userId && row.status === "active" && !row.revoked_at)
@@ -1252,6 +1274,9 @@ function createClientsMemoryStore(seed = {}) {
   const txApi = bind();
   store = {
     bind,
+    async recordAuditDetached(entry) {
+      auditLog.push({ ...entry });
+    },
     getEstablishmentRolesStore: resolveEstablishmentRolesStore,
     getSchoolByCode: (code) => txApi.getSchoolByCode(code),
     getSchoolById: (id) => txApi.getSchoolById(id),

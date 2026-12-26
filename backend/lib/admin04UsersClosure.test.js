@@ -6,7 +6,7 @@
  * displayLabel visuel uniquement — jamais en entrée RBAC.
  */
 
-const { test } = require("node:test");
+const { test, before } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -48,7 +48,23 @@ const SCHOOL_ADMIN = {
 };
 const AUDIT = { ipAddress: "127.0.0.1", userAgent: "admin04-u04" };
 
+// RBAC-PROFILS-01 / S1 : D4 relit les rôles actifs des acteurs en base.
+const { getDelegationRootRepository, seedDelegationActors } = require("./delegationTestRepository");
+let delegationRoot = null;
+before(async () => {
+  delegationRoot = await getDelegationRootRepository();
+});
+const DELEGATION_ACTORS = [
+  { userId: "super", roleKey: "SUPER_ADMIN", schoolId: null },
+  { userId: "admin-pays", roleKey: "COUNTRY_ADMIN", schoolId: null },
+  { userId: "admin-school", roleKey: "SCHOOL_ADMIN", schoolId: "school-cd" },
+];
+
 function buildStore(seed = {}) {
+  return seedDelegationActors(buildBareStore(seed), delegationRoot, DELEGATION_ACTORS);
+}
+
+function buildBareStore(seed = {}) {
   return createClientsMemoryStore({
     platformSchools: [
       {

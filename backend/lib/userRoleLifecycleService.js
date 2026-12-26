@@ -51,6 +51,13 @@ const {
   isStudentRoleLockedError,
 } = require("./studentRoleLock");
 
+const {
+  assertDelegationWithinAuthority,
+  evaluateDelegation,
+  recordDelegationRefusal,
+  grantKeyOfCatalogRole,
+} = require("./delegationGuard");
+
 const SCHOOL_ADMIN_KEY = "SCHOOL_ADMIN";
 const TEACHER_KEY = "TEACHER";
 const STUDENT_KEY = "STUDENT";
@@ -393,6 +400,31 @@ async function deactivateTeacherProfile(tx, teacher) {
   await tx.deactivateTeacherProfile(teacher.id);
 }
 
+async function lockActorAndTarget(tx, principal, targetUserId) {
+  if (typeof tx.lockUsersForDelegation === "function") {
+    await tx.lockUsersForDelegation([actorUserId(principal), targetUserId].filter(Boolean));
+    return;
+  }
+  if (typeof tx.lockUserById === "function") {
+    await tx.lockUserById(targetUserId);
+  }
+}
+
+/** Refus D4 : journalisé hors transaction (survit au ROLLBACK), puis relancé. */
+async function withDelegationRefusalAudit(store, principal, operation, existing, auditMeta, run) {
+  try {
+    return await run();
+  } catch (error) {
+    await recordDelegationRefusal(store, principal, error, {
+      operation,
+      targetUserId: existing?.id,
+      schoolCode: asTrimmed(existing?.school_login_code || existing?.school_code),
+      auditMeta,
+    });
+    throw error;
+  }
+}
+
 async function grantRole(store, userId, rawPayload, principal, auditMeta) {
   const existing = await store.getUserById(userId);
   if (!existing) {
@@ -413,10 +445,8 @@ async function grantRole(store, userId, rawPayload, principal, auditMeta) {
   assertNotSelfTarget(attached, existing.id);
   const schoolCode = asTrimmed(existing.school_login_code || existing.school_code);
 
-  return store.withTransaction(async (tx) => {
-    if (typeof tx.lockUserById === "function") {
-      await tx.lockUserById(existing.id);
-    }
+  return withDelegationRefusalAudit(store, principal, "grant", existing, auditMeta, () => store.withTransaction(async (tx) => {
+    await lockActorAndTarget(tx, principal, existing.id);
     const locked = await tx.getUserById(existing.id);
     if (!locked) {
       throw createUserRoleError(404, "Utilisateur introuvable.", USER_ROLE_ERROR.USER_NOT_FOUND);
@@ -450,6 +480,14 @@ async function grantRole(store, userId, rawPayload, principal, auditMeta) {
         USER_ROLE_ERROR.INVALID_TENANT_SCOPE,
       );
     }
+
+    // RBAC-PROFILS-01 / S1 (D4) : contrôle dans la transaction de l'écriture.
+    const delegationDecision = await assertDelegationWithinAuthority(tx, principal, {
+      operation: "grant",
+      targetRoleKey: roleKey,
+      requestedRole: rawPayload?.role ?? rawPayload?.roleKey,
+      school: school ?? (locked.school_id ? { id: locked.school_id } : null),
+    });
 
     await assertCanonicalStudentRolesLocked(tx, locked.id, {
       operation: "grant",
@@ -525,6 +563,10 @@ async function grantRole(store, userId, rawPayload, principal, auditMeta) {
         roleKeys: afterKeys,
         operation: "GRANT",
         teacher: teacherEffect,
+        // RBAC-PROFILS-01 / S1 : délégation sous autorité administrative bornée (sans droit d'exécution).
+        ...(delegationDecision?.delegatedByAuthority
+          ? { delegation: { exception: delegationDecision.exception, delegatedByAuthority: delegationDecision.delegatedByAuthority } }
+          : {}),
         actor: actorUserId(principal),
         grantedAt: new Date().toISOString(),
       },
@@ -533,7 +575,7 @@ async function grantRole(store, userId, rawPayload, principal, auditMeta) {
     });
 
     return hydrated;
-  });
+  }));
 }
 
 async function revokeRole(store, userId, rawPayload, principal, auditMeta) {
@@ -568,10 +610,8 @@ async function revokeRole(store, userId, rawPayload, principal, auditMeta) {
     throw createUserRoleError(403, "Rôle plateforme interdit pour ce principal.", USER_ROLE_ERROR.PLATFORM_ROLE_FORBIDDEN);
   }
 
-  return store.withTransaction(async (tx) => {
-    if (typeof tx.lockUserById === "function") {
-      await tx.lockUserById(existing.id);
-    }
+  return withDelegationRefusalAudit(store, principal, "revoke", existing, auditMeta, () => store.withTransaction(async (tx) => {
+    await lockActorAndTarget(tx, principal, existing.id);
     const locked = await tx.getUserById(existing.id);
     if (!locked) {
       throw createUserRoleError(404, "Utilisateur introuvable.", USER_ROLE_ERROR.USER_NOT_FOUND);
@@ -595,6 +635,14 @@ async function revokeRole(store, userId, rawPayload, principal, auditMeta) {
     if (!school && schoolCode && schoolCode !== "*") {
       school = await tx.getSchoolByCode(schoolCode);
     }
+    // RBAC-PROFILS-01 / S1 (D4) : pas de retrait d'un rôle hors de sa propre autorité.
+    await assertDelegationWithinAuthority(tx, principal, {
+      operation: "revoke",
+      targetRoleKey: roleKey,
+      requestedRole: rawPayload?.role ?? rawPayload?.roleKey,
+      school: school ?? (locked.school_id ? { id: locked.school_id } : null),
+    });
+
     let teacher = null;
     if (roleKey === TEACHER_KEY && school) {
       teacher = await assertTeacherRevokeAllowed(tx, locked, school);
@@ -647,7 +695,7 @@ async function revokeRole(store, userId, rawPayload, principal, auditMeta) {
     });
 
     return hydrated;
-  });
+  }));
 }
 
 async function listAssignableRolesForPrincipal(store, principal) {
@@ -662,7 +710,7 @@ async function listAssignableRolesForPrincipal(store, principal) {
   }
   if (typeof store.listEstablishmentAssignableRoles === "function") {
     const catalogue = await store.listEstablishmentAssignableRoles(principal);
-    return catalogue
+    const candidates = catalogue
       .map((row) => ({
         roleKey: toRoleKey(row.roleCode || row.roleName),
         roleName: row.roleName,
@@ -675,6 +723,10 @@ async function listAssignableRolesForPrincipal(store, principal) {
           !isForbiddenAssignRoleKey(row.roleName) &&
           !isPlatformRoleKey(row.roleKey),
       );
+    // RBAC-PROFILS-01 / S1 (D4) : le catalogue n'expose que ce que l'écriture acceptera.
+    return filterDelegableRoles(store, principal, candidates, (row) =>
+      grantKeyOfCatalogRole({ roleCode: row.roleKey, roleName: row.roleName }),
+    );
   }
   const defaults = ["SCHOOL_ADMIN", "PROVISEUR", "PRINCIPAL", "PREFET_ETUDES", "ACCOUNTANT", "SECRETARY", "SUPERVISOR", "TEACHER"];
   const allowed = isSuperAdminPrincipal(principal)
@@ -687,7 +739,47 @@ async function listAssignableRolesForPrincipal(store, principal) {
     .map((roleKey) => ({ roleKey, roleName: toRoleLabel(roleKey) }));
 }
 
+/**
+ * RBAC-PROFILS-01 / S1 (D4) — filtre un catalogue de rôles selon la règle de
+ * délégation, pour l'établissement du principal (lecture seule, sans verrou).
+ * Le contrôle de l'écriture reste seul décisif ; ce filtre ne le remplace pas.
+ * Superadmin : catalogue inchangé (compétence plateforme). Établissement
+ * introuvable ou primitive absente : liste vide (fail-closed).
+ */
+async function filterDelegableRoles(store, principal, roles, keyOf) {
+  if (isSuperAdminPrincipal(principal)) return roles;
+  const ctx = typeof store?.bind === "function" ? store.bind({}) : store;
+  const schoolId = asTrimmed(principal?.schoolId);
+  let school = null;
+  if (schoolId && typeof ctx?.getSchoolById === "function") {
+    school = await ctx.getSchoolById(schoolId);
+  }
+  if (!school) {
+    const code = asTrimmed(principal?.schoolCode);
+    if (code && code !== "*" && typeof ctx?.getSchoolByCode === "function") {
+      school = await ctx.getSchoolByCode(code);
+    }
+  }
+  const kept = [];
+  for (const role of roles ?? []) {
+    let decision;
+    try {
+      decision = await evaluateDelegation(ctx, principal, {
+        operation: "catalogue",
+        targetRoleKey: keyOf(role),
+        school,
+        lock: false,
+      });
+    } catch {
+      decision = { allowed: false };
+    }
+    if (decision.allowed) kept.push(role);
+  }
+  return kept;
+}
+
 module.exports = {
+  filterDelegableRoles,
   hydrateUser,
   hydrateUserRow,
   loadRoleKeys,

@@ -1,0 +1,381 @@
+"use strict";
+
+/**
+ * RBAC-PROFILS-01 / S1 — délégation contrôlée (arbitrage CTO D4).
+ *
+ * Règle : un acteur ne peut attribuer, retirer ou réactiver un rôle que si les
+ * droits effectifs de ce rôle, dans l'établissement cible, sont couverts par ses
+ * propres droits effectifs dans ce même établissement :
+ *
+ *   pour chaque jeton Module:ACTION du rôle cible, au moins un rôle ACTIF de
+ *   l'acteur porte ce jeton avec une portée métier couvrant celle du rôle cible.
+ *
+ * - Droits effectifs : moteur RBAC canonique (`resolveEffectivePermissionsForPrincipal`,
+ *   précédence établissement > pays > global, capacités héritées), évalué rôle par
+ *   rôle dans la transaction de l'écriture. Aucun moteur parallèle.
+ * - Rôles de l'acteur : relus en base (user_roles actifs de l'établissement cible),
+ *   jamais depuis le jeton ni depuis le client.
+ * - Identité des rôles : clé canonique du catalogue (`role_code`), jamais un libellé
+ *   visible. Rôle cible absent, archivé, dupliqué ou dont la clé est ambiguë ⇒ refus.
+ * - Portée métier (D5, réutilisée sans être refondue — S2) : TEACHER = classes
+ *   affectées, PARENT = famille, STUDENT = soi ; autre rôle natif d'établissement =
+ *   établissement. Rôle personnalisé : établissement côté cible (majorant), non
+ *   garanti côté acteur (aucune couverture). Toute incertitude joue contre l'acteur.
+ * - Exceptions plateforme explicites et bornées (vérifiées sur les rôles actifs en
+ *   base, pas sur le libellé de session) : Superadmin ⇒ COUNTRY_ADMIN, SCHOOL_ADMIN ;
+ *   Admin Pays ⇒ SCHOOL_ADMIN. Aucune autre exception.
+ * - Atomicité : comptes acteur et cible verrouillés (ordre stable), verrous
+ *   consultatifs partagés sur les portées RBAC concernées (exclusifs côté écriture de
+ *   matrice) et lignes du catalogue en FOR SHARE, le tout dans la transaction de
+ *   l'écriture : une décision ne peut pas s'appuyer sur un état modifié avant COMMIT.
+ */
+
+const { createClientsError } = require("./clientsManagement");
+const { toRoleKey, isKnownRoleKey } = require("./userRoleLifecycle");
+const { functionalRbacScopeLockKey } = require("./functionalRbacManagement");
+
+const PRIVILEGE_ESCALATION = "PRIVILEGE_ESCALATION";
+
+const DELEGATION_REASON = Object.freeze({
+  EXCEEDS_ACTOR: "EXCEEDS_ACTOR",
+  ACTOR_UNRESOLVED: "ACTOR_UNRESOLVED",
+  ACTOR_NOT_IN_TARGET_SCHOOL: "ACTOR_NOT_IN_TARGET_SCHOOL",
+  TARGET_UNRESOLVED: "TARGET_UNRESOLVED",
+  TARGET_SCHOOL_UNRESOLVED: "TARGET_SCHOOL_UNRESOLVED",
+  RESOLUTION_UNAVAILABLE: "RESOLUTION_UNAVAILABLE",
+});
+
+const BUSINESS_SCOPE = Object.freeze({
+  ESTABLISHMENT: "establishment",
+  ASSIGNED_CLASSES: "assigned_classes",
+  FAMILY: "family",
+  SELF: "self",
+});
+
+/** Rôles dont la portée métier est restreinte (par clé canonique, jamais par libellé). */
+const RESTRICTED_BUSINESS_SCOPE = Object.freeze({
+  TEACHER: BUSINESS_SCOPE.ASSIGNED_CLASSES,
+  PARENT: BUSINESS_SCOPE.FAMILY,
+  STUDENT: BUSINESS_SCOPE.SELF,
+});
+
+/** Exceptions plateforme D4, explicites et bornées. */
+const PLATFORM_DELEGATION_EXCEPTIONS = Object.freeze({
+  SUPER_ADMIN: Object.freeze(["COUNTRY_ADMIN", "SCHOOL_ADMIN"]),
+  COUNTRY_ADMIN: Object.freeze(["SCHOOL_ADMIN"]),
+});
+
+/**
+ * Autorité administrative de délégation (arbitrage CTO, distincte des permissions
+ * d'exécution) : un SCHOOL_ADMIN actif dans l'établissement cible peut attribuer
+ * ces rôles NATIFS bien qu'il ne détienne pas les droits listés, qu'il ne peut
+ * toujours pas exercer (gouvernance pédagogique : pas de suppression d'enseignants
+ * ni d'affectations ; bulletins C+R+U). Bornes :
+ *   - acteur : SCHOOL_ADMIN relu en base dans l'établissement cible, et uniquement lui ;
+ *   - cible : clé native exacte (code catalogue identique), jamais un rôle personnalisé ;
+ *   - jetons : uniquement ceux listés ; tout autre excédent reste refusé ;
+ *   - aucun autre établissement (rôles de l'acteur lus dans l'établissement cible).
+ */
+const SCHOOL_ADMIN_DELEGATION_AUTHORITY = Object.freeze({
+  PROVISEUR: Object.freeze(["Affectations:DELETE", "Bulletins:DELETE"]),
+  PRINCIPAL: Object.freeze(["Affectations:DELETE", "Bulletins:DELETE"]),
+  PREFET_ETUDES: Object.freeze(["Affectations:DELETE", "Bulletins:DELETE", "Enseignants:DELETE"]),
+});
+
+const DELEGATION_OPERATIONS = Object.freeze(["grant", "revoke", "provision", "reassign", "reactivate", "catalogue"]);
+
+function asTrimmed(value) {
+  return String(value ?? "").trim();
+}
+
+function actorIdOf(principal) {
+  return asTrimmed(principal?.sub || principal?.id || principal?.userId);
+}
+
+function escalationError(reason, details = {}) {
+  const message =
+    reason === DELEGATION_REASON.EXCEEDS_ACTOR
+      ? "Délégation refusée : ce rôle donne des droits que vous ne détenez pas dans cet établissement."
+      : "Délégation refusée : droits ou périmètre impossibles à établir de façon fiable.";
+  return createClientsError(403, message, PRIVILEGE_ESCALATION, { reason, ...details });
+}
+
+function isPrivilegeEscalationError(error) {
+  return error?.code === PRIVILEGE_ESCALATION;
+}
+
+function businessScopeOf(roleKey, side) {
+  const key = toRoleKey(roleKey);
+  if (RESTRICTED_BUSINESS_SCOPE[key]) return RESTRICTED_BUSINESS_SCOPE[key];
+  if (isKnownRoleKey(key)) return BUSINESS_SCOPE.ESTABLISHMENT;
+  // Rôle personnalisé : portée non garantie par le code actuel (S2).
+  return side === "target" ? BUSINESS_SCOPE.ESTABLISHMENT : null;
+}
+
+function scopeCovers(actorScope, targetScope) {
+  if (!actorScope || !targetScope) return false;
+  if (actorScope === BUSINESS_SCOPE.ESTABLISHMENT) return true;
+  return actorScope === targetScope;
+}
+
+/**
+ * Catalogue : une clé n'est résolue que si une seule entrée active s'y rattache,
+ * par son code ou par son nom canonique ; deux entrées distinctes ⇒ ambiguïté.
+ */
+function indexCatalog(rows = []) {
+  const byCode = new Map();
+  const byName = new Map();
+  for (const row of rows) {
+    const status = asTrimmed(row.status).toLowerCase() || "active";
+    if (status !== "active") continue;
+    const id = String(row.id ?? row.role_code ?? row.roleCode ?? "");
+    const codeKey = toRoleKey(row.role_code ?? row.roleCode);
+    const nameKey = toRoleKey(row.role_name ?? row.roleName);
+    if (codeKey) byCode.set(codeKey, [...(byCode.get(codeKey) ?? []), { id, row }]);
+    if (nameKey) byName.set(nameKey, [...(byName.get(nameKey) ?? []), { id, row }]);
+  }
+  return {
+    resolve(roleKey) {
+      const key = toRoleKey(roleKey);
+      // Clé native = code ; clé d'un rôle personnalisé = nom canonique (assertGrantableRole).
+      // Résolue seulement si UNE entrée active y correspond, par code ou par nom.
+      const matches = this.matches(key);
+      return matches.length === 1 ? matches[0] : null;
+    },
+    matches(roleKey) {
+      const key = toRoleKey(roleKey);
+      const found = new Map();
+      for (const entry of [...(byCode.get(key) ?? []), ...(byName.get(key) ?? [])]) found.set(entry.id, entry.row);
+      return [...found.values()];
+    },
+  };
+}
+
+/**
+ * Clé sous laquelle une entrée de catalogue serait attribuée (même dérivation que
+ * assertGrantableRole : clé native, sinon nom canonique du catalogue).
+ */
+function grantKeyOfCatalogRole(role = {}) {
+  const code = role.roleCode ?? role.role_code ?? role.roleKey;
+  if (isKnownRoleKey(code)) return toRoleKey(code);
+  return toRoleKey(role.roleName ?? role.role_name ?? code);
+}
+
+function permissionTokens(resolved) {
+  return new Set(Array.isArray(resolved?.permissions) ? resolved.permissions.map(String) : []);
+}
+
+/**
+ * Contexte transactionnel attendu (fourni par les stores clients) :
+ *   delegationRepository()                  dépôt lié à la transaction (moteur RBAC)
+ *   listActiveUserRoleKeysForSchool(id, s)  rôles actifs relus en base
+ *   listActiveUserRoleKeys(id)              (plateforme)
+ *   listDelegationCatalogRows()             catalogue (FOR SHARE en PostgreSQL)
+ *   lockDelegationRbacScopes(keys)          verrous consultatifs partagés (PostgreSQL)
+ * Toute primitive absente ⇒ refus (fail-closed).
+ */
+async function resolveRoleRights(repo, roleKey, school) {
+  const { resolveEffectivePermissionsForPrincipal } = require("./functionalRbacService");
+  // Évaluation interne d'un jeu de rôles explicite (aucun sujet, aucun jeton).
+  const resolved = await resolveEffectivePermissionsForPrincipal(repo, {
+    roleKeys: [roleKey],
+    schoolId: school.id,
+    schoolCode: school.code,
+  });
+  const keys = (resolved?.roleKeys ?? []).map((key) => toRoleKey(key));
+  if (!keys.includes(toRoleKey(roleKey))) return null;
+  return resolved;
+}
+
+function requirePrimitive(tx, name) {
+  if (typeof tx?.[name] !== "function") {
+    throw escalationError(DELEGATION_REASON.RESOLUTION_UNAVAILABLE, { primitive: name });
+  }
+  return tx[name].bind(tx);
+}
+
+async function platformException(tx, actorId, targetKey) {
+  const listAll = requirePrimitive(tx, "listActiveUserRoleKeys");
+  const live = ((await listAll(actorId)) ?? []).map((key) => toRoleKey(key));
+  for (const [platformKey, allowed] of Object.entries(PLATFORM_DELEGATION_EXCEPTIONS)) {
+    if (live.includes(platformKey) && allowed.includes(targetKey)) {
+      return `PLATFORM_${platformKey}`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Évalue (sans lever) la délégation d'un rôle. `lock` : verrouillage transactionnel.
+ * @returns {Promise<{allowed: boolean, reason?: string, excess?: object[], exception?: string}>}
+ */
+async function evaluateDelegation(tx, principal, { operation, targetRoleKey, requestedRole, school, lock = true }) {
+  if (!DELEGATION_OPERATIONS.includes(operation)) {
+    throw new Error(`opération de délégation inconnue : ${operation}`);
+  }
+  const targetKey = toRoleKey(targetRoleKey);
+  const actorId = actorIdOf(principal);
+  if (!targetKey) return { allowed: false, reason: DELEGATION_REASON.TARGET_UNRESOLVED };
+  if (!actorId) return { allowed: false, reason: DELEGATION_REASON.ACTOR_UNRESOLVED };
+
+  const exception = await platformException(tx, actorId, targetKey);
+  if (exception) return { allowed: true, exception };
+
+  const schoolId = asTrimmed(school?.id);
+  const schoolCode = asTrimmed(school?.school_code ?? school?.schoolCode ?? school?.code);
+  if (!schoolId || !schoolCode || schoolCode === "*") {
+    return { allowed: false, reason: DELEGATION_REASON.TARGET_SCHOOL_UNRESOLVED };
+  }
+
+  const listForSchool = requirePrimitive(tx, "listActiveUserRoleKeysForSchool");
+  const listCatalog = requirePrimitive(tx, "listDelegationCatalogRows");
+  const delegationRepository = requirePrimitive(tx, "delegationRepository");
+
+  const actorKeys = [...new Set(((await listForSchool(actorId, schoolId)) ?? []).map((key) => toRoleKey(key)).filter(Boolean))];
+  if (!actorKeys.length) return { allowed: false, reason: DELEGATION_REASON.ACTOR_NOT_IN_TARGET_SCHOOL };
+
+  if (lock) {
+    const lockScopes = requirePrimitive(tx, "lockDelegationRbacScopes");
+    const countryId = asTrimmed(school?.country_id ?? school?.countryId) || null;
+    const keys = [];
+    for (const roleKey of [...actorKeys, targetKey]) {
+      keys.push(functionalRbacScopeLockKey({ roleKey, scopeType: "global", countryId: null, schoolId: null }));
+      if (countryId) keys.push(functionalRbacScopeLockKey({ roleKey, scopeType: "country", countryId, schoolId: null }));
+      keys.push(functionalRbacScopeLockKey({ roleKey, scopeType: "school", countryId, schoolId }));
+    }
+    await lockScopes([...new Set(keys)].sort());
+  }
+
+  const catalog = indexCatalog(await listCatalog({ lock }));
+  const resolvedTarget = catalog.resolve(targetKey);
+  if (!resolvedTarget) return { allowed: false, reason: DELEGATION_REASON.TARGET_UNRESOLVED };
+  // La saisie du client (libellé, code) ne doit désigner qu'une seule entrée, la même.
+  const requestedKey = toRoleKey(requestedRole);
+  if (requestedKey && requestedKey !== targetKey && !isKnownRoleKey(requestedKey)) {
+    const requestedMatches = catalog.matches(requestedKey);
+    if (requestedMatches.length !== 1 || requestedMatches[0] !== resolvedTarget) {
+      return { allowed: false, reason: DELEGATION_REASON.TARGET_UNRESOLVED };
+    }
+  }
+
+  const repo = delegationRepository();
+  if (!repo) return { allowed: false, reason: DELEGATION_REASON.RESOLUTION_UNAVAILABLE };
+  const scopeSchool = { id: schoolId, code: schoolCode };
+
+  // Le moteur canonique résout l'établissement par son code : s'il ne retombe pas
+  // exactement sur l'établissement cible, les surcharges établissement seraient
+  // ignorées en silence. Refus (PostgreSQL ; le store mémoire dérive ses
+  // identifiants du code et reste cohérent avec lui-même).
+  if (typeof repo.query === "function" && typeof repo.getFunctionalRbacStore === "function") {
+    const resolvedScope = await repo.getFunctionalRbacStore().resolveCountryAndSchool({ schoolCode });
+    if (String(resolvedScope?.school?.id ?? "") !== schoolId) {
+      return { allowed: false, reason: DELEGATION_REASON.TARGET_SCHOOL_UNRESOLVED };
+    }
+  }
+
+  const target = await resolveRoleRights(repo, targetKey, scopeSchool);
+  if (!target) return { allowed: false, reason: DELEGATION_REASON.TARGET_UNRESOLVED };
+  const targetScope = businessScopeOf(targetKey, "target");
+
+  const carriers = [];
+  for (const roleKey of actorKeys) {
+    if (!catalog.resolve(roleKey)) continue; // rôle acteur non canonique : aucun droit délégable
+    const rights = await resolveRoleRights(repo, roleKey, scopeSchool);
+    if (!rights) continue;
+    carriers.push({ roleKey, scope: businessScopeOf(roleKey, "actor"), tokens: permissionTokens(rights) });
+  }
+  if (!carriers.length) return { allowed: false, reason: DELEGATION_REASON.ACTOR_UNRESOLVED };
+
+  const targetRow = catalog.resolve(targetKey);
+  const authority =
+    carriers.some((carrier) => carrier.roleKey === "SCHOOL_ADMIN") &&
+    toRoleKey(targetRow?.role_code ?? targetRow?.roleCode) === targetKey &&
+    Object.prototype.hasOwnProperty.call(SCHOOL_ADMIN_DELEGATION_AUTHORITY, targetKey)
+      ? SCHOOL_ADMIN_DELEGATION_AUTHORITY[targetKey]
+      : [];
+  const delegatedByAuthority = [];
+  const excess = [];
+  for (const token of [...permissionTokens(target)].sort()) {
+    const holders = carriers.filter((carrier) => carrier.tokens.has(token));
+    if (holders.some((carrier) => scopeCovers(carrier.scope, targetScope))) continue;
+    if (authority.includes(token)) {
+      delegatedByAuthority.push(token);
+      continue;
+    }
+    excess.push({
+      permission: token,
+      targetScope,
+      actorScopes: holders.map((carrier) => carrier.scope ?? "unresolved"),
+    });
+  }
+  if (excess.length) return { allowed: false, reason: DELEGATION_REASON.EXCEEDS_ACTOR, excess };
+  return {
+    allowed: true,
+    actorRoleKeys: actorKeys,
+    targetScope,
+    ...(delegatedByAuthority.length ? { exception: "SCHOOL_ADMIN_DELEGATION_AUTHORITY", delegatedByAuthority } : {}),
+  };
+}
+
+/** Lève 403 PRIVILEGE_ESCALATION si la délégation n'est pas couverte. */
+async function assertDelegationWithinAuthority(tx, principal, { operation, targetRoleKey, requestedRole, school }) {
+  const decision = await evaluateDelegation(tx, principal, { operation, targetRoleKey, requestedRole, school, lock: true });
+  if (!decision.allowed) {
+    throw escalationError(decision.reason, {
+      operation,
+      roleKey: toRoleKey(targetRoleKey),
+      ...(decision.excess ? { excess: decision.excess } : {}),
+    });
+  }
+  return decision;
+}
+
+/**
+ * Journal du refus, hors de la transaction métier annulée (le refus doit survivre
+ * au ROLLBACK). Aucun secret ni jeton : acteur, cible, rôle, motif, excédent.
+ */
+async function recordDelegationRefusal(store, principal, error, { operation, targetUserId, schoolCode, auditMeta }) {
+  if (!isPrivilegeEscalationError(error)) return;
+  const writer = typeof store?.recordAuditDetached === "function" ? store.recordAuditDetached.bind(store) : null;
+  if (!writer) return;
+  try {
+    await writer({
+      schoolCode: schoolCode && schoolCode !== "*" ? schoolCode : null,
+      userId: actorIdOf(principal) || null,
+      action: "delegation_refused",
+      entityType: "user_role",
+      entityId: targetUserId ? String(targetUserId) : null,
+      oldValue: null,
+      newValue: {
+        operation,
+        code: PRIVILEGE_ESCALATION,
+        reason: error.details?.reason ?? null,
+        roleKey: error.details?.roleKey ?? null,
+        excess: (error.details?.excess ?? []).map((entry) => entry.permission),
+        actor: actorIdOf(principal) || null,
+        refusedAt: new Date().toISOString(),
+      },
+      ipAddress: auditMeta?.ipAddress,
+      userAgent: auditMeta?.userAgent,
+    });
+  } catch {
+    // Le refus HTTP reste prioritaire : l'échec du journal ne doit pas l'annuler.
+  }
+}
+
+module.exports = {
+  PRIVILEGE_ESCALATION,
+  DELEGATION_REASON,
+  BUSINESS_SCOPE,
+  RESTRICTED_BUSINESS_SCOPE,
+  PLATFORM_DELEGATION_EXCEPTIONS,
+  SCHOOL_ADMIN_DELEGATION_AUTHORITY,
+  businessScopeOf,
+  scopeCovers,
+  indexCatalog,
+  grantKeyOfCatalogRole,
+  evaluateDelegation,
+  assertDelegationWithinAuthority,
+  recordDelegationRefusal,
+  isPrivilegeEscalationError,
+};

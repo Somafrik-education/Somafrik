@@ -199,6 +199,31 @@ function createClientsPgStore(repo) {
       async lockUserById(id) {
         return one(`SELECT id FROM users WHERE id = $1 FOR UPDATE`, [id]);
       },
+      // RBAC-PROFILS-01 / S1 (D4) — primitives transactionnelles de délégation.
+      async lockUsersForDelegation(ids) {
+        const list = [...new Set((ids ?? []).map((id) => uuidOrNull(id)).filter(Boolean))].sort();
+        if (!list.length) return [];
+        // Ordre stable (id) : pas d'interblocage entre attributions croisées.
+        return all(`SELECT id FROM users WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`, [list]);
+      },
+      async lockDelegationRbacScopes(keys) {
+        // Partagé ici, exclusif dans lockFunctionalRbacScope : une écriture de matrice
+        // concurrente attend la fin de l'attribution (et inversement).
+        for (const key of keys ?? []) {
+          await one("SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 88224601)) AS locked", [key]);
+        }
+      },
+      async listDelegationCatalogRows({ lock = true } = {}) {
+        return all(
+          `SELECT id, role_code, role_name, status FROM establishment_roles ORDER BY id${lock ? " FOR SHARE" : ""}`,
+        );
+      },
+      delegationRepository() {
+        if (client && typeof client.query === "function" && typeof repo.createTxScope === "function") {
+          return repo.createTxScope(client);
+        }
+        return repo;
+      },
       async listActiveUserRoleKeys(userId) {
         const rows = await all(
           `SELECT role_key
@@ -1662,6 +1687,33 @@ function createClientsPgStore(repo) {
     getCanonicalLinkedStudentByUserId: (id) => bind({}).getCanonicalLinkedStudentByUserId(id),
     withTransaction(fn) {
       return repo.withTransaction((tx) => fn(bind(tx)));
+    },
+    /**
+     * RBAC-PROFILS-01 / S1 : journal écrit sur une connexion distincte de la
+     * transaction métier, pour qu'un refus de délégation survive au ROLLBACK.
+     */
+    async recordAuditDetached(entry) {
+      const pool = repo.pool && typeof repo.pool.query === "function" ? repo.pool : null;
+      if (!pool) return bind({}).recordClientsAudit(entry);
+      const schoolCode = asTrimmed(entry.schoolCode).toUpperCase();
+      const school = schoolCode
+        ? (await pool.query("SELECT id FROM schools WHERE school_code = $1 OR upper(btrim(login_code)) = $1 LIMIT 1", [schoolCode])).rows[0]
+        : null;
+      await pool.query(
+        `INSERT INTO audit_logs (school_id, user_id, action, entity_type, entity_id, old_value, new_value, ip_address, user_agent, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9,NOW())`,
+        [
+          school?.id ?? null,
+          uuidOrNull(entry.userId),
+          entry.action,
+          entry.entityType,
+          entry.entityId,
+          entry.oldValue ? JSON.stringify(entry.oldValue) : null,
+          entry.newValue ? JSON.stringify(entry.newValue) : null,
+          entry.ipAddress || null,
+          entry.userAgent || null,
+        ],
+      );
     },
     async listUsers(scope) {
       const params = [];

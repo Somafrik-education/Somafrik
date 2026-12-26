@@ -63,7 +63,37 @@ const {
   sqlOneFromStore,
 } = require("./usersSchoolScope");
 
+const {
+  assertDelegationWithinAuthority,
+  recordDelegationRefusal,
+} = require("./delegationGuard");
+
 const SCHOOL_ADMIN_ROLE = "Admin School";
+
+/** RBAC-PROFILS-01 / S1 : rôles famille liés à un objet métier, hors D4 (arbitrage CTO). */
+const DELEGATION_FAMILY_ROLE_KEYS = Object.freeze(["PARENT", "STUDENT"]);
+
+async function withDelegationAudit(store, principal, operation, target, auditMeta, run) {
+  try {
+    return await run();
+  } catch (error) {
+    await recordDelegationRefusal(store, principal, error, {
+      operation,
+      targetUserId: target?.id ?? null,
+      schoolCode: asTrimmed(target?.school_login_code || target?.school_code || target?.schoolCode),
+      auditMeta,
+    });
+    throw error;
+  }
+}
+
+async function lockDelegationParties(tx, principal, targetUserId) {
+  if (typeof tx.lockUsersForDelegation === "function") {
+    await tx.lockUsersForDelegation([actorUserId(principal), targetUserId].filter(Boolean));
+  } else if (typeof tx.lockUserById === "function") {
+    await tx.lockUserById(targetUserId);
+  }
+}
 const PENDING_VALIDATION_STATUS = "En attente de validation";
 const PROVISIONABLE_ROLE_KEYS = Object.freeze(["COUNTRY_ADMIN", "SCHOOL_ADMIN"]);
 const COUNTRY_ADMIN_KEY = "COUNTRY_ADMIN";
@@ -356,7 +386,7 @@ async function provisionUser(store, rawPayload, principal, auditMeta) {
     throw createClientsError(400, "Prénom et nom obligatoires.");
   }
 
-  return store.withTransaction(async (tx) => {
+  return withDelegationAudit(store, principal, "provision", { schoolCode }, auditMeta, () => store.withTransaction(async (tx) => {
     if (typeof tx.getCountryByCode !== "function") {
       throw createClientsError(500, "Validation pays indisponible dans la transaction.");
     }
@@ -436,6 +466,9 @@ async function provisionUser(store, rawPayload, principal, auditMeta) {
       rethrowProvisionLoginIdentityConflict(error);
     }
 
+    // RBAC-PROFILS-01 / S1 (D4) : exception plateforme bornée, vérifiée sur les rôles actifs en base.
+    await assertDelegationWithinAuthority(tx, principal, { operation: "provision", targetRoleKey: roleKey, school });
+
     try {
       await tx.insertUserRole({
         userId: saved.id,
@@ -481,7 +514,7 @@ async function provisionUser(store, rawPayload, principal, auditMeta) {
       temporaryPassword,
       hasTemporaryPassword: true,
     };
-  });
+  }));
 }
 
 async function updateUser(store, userId, rawPatch, principal, auditMeta) {
@@ -499,10 +532,27 @@ async function updateUser(store, userId, rawPatch, principal, auditMeta) {
   assertSafeUserPatch(attached, existing, patch);
   assertPendingValidationMutation(attached, existing, patch);
 
-  return store.withTransaction(async (tx) => {
+  const requestedStatus = patch.status ? toDbStatus(patch.status) : null;
+  return withDelegationAudit(store, principal, "reactivate", existing, auditMeta, () => store.withTransaction(async (tx) => {
+    if (requestedStatus === "active") {
+      await lockDelegationParties(tx, principal, userId);
+    }
     const locked = await tx.getUserById(userId);
     if (!locked) {
       throw createClientsError(404, "Utilisateur introuvable.", CLIENTS_ERROR.USER_NOT_FOUND);
+    }
+
+    // RBAC-PROFILS-01 / S1 (D4) : réactiver un compte lui rend ses rôles ; chacun doit
+    // rester dans l'autorité de l'acteur (rôles famille : hors D4, arbitrage CTO).
+    if (requestedStatus === "active" && asTrimmed(locked.status).toLowerCase() !== "active") {
+      const lockedKeys =
+        typeof tx.listActiveUserRoleKeys === "function" ? await tx.listActiveUserRoleKeys(locked.id) : [];
+      const school =
+        locked.school_id && typeof tx.getSchoolById === "function" ? await tx.getSchoolById(locked.school_id) : null;
+      for (const key of lockedKeys.map((value) => toRoleKey(value))) {
+        if (DELEGATION_FAMILY_ROLE_KEYS.includes(key)) continue;
+        await assertDelegationWithinAuthority(tx, principal, { operation: "reactivate", targetRoleKey: key, school });
+      }
     }
 
     const profile = mergeUserProfileForUpdate(parsePayload(locked.profile_payload), patch);
@@ -544,7 +594,7 @@ async function updateUser(store, userId, rawPatch, principal, auditMeta) {
       newValue: hydrateUser(saved, roleKeys),
     });
     return hydrateUser(saved, roleKeys);
-  });
+  }));
 }
 
 async function reassignUserSchool(store, userId, rawPayload, principal, auditMeta) {
@@ -564,10 +614,8 @@ async function reassignUserSchool(store, userId, rawPayload, principal, auditMet
   assertSchoolScope(principal, schoolCode);
   await assertSchoolInPrincipalCountry(store, principal, schoolCode);
 
-  return store.withTransaction(async (tx) => {
-    if (typeof tx.lockUserById === "function") {
-      await tx.lockUserById(userId);
-    }
+  return withDelegationAudit(store, principal, "reassign", { id: userId, schoolCode }, auditMeta, () => store.withTransaction(async (tx) => {
+    await lockDelegationParties(tx, principal, userId);
     const locked = await tx.getUserById(userId);
     if (!locked) {
       throw createClientsError(404, "Utilisateur introuvable.", CLIENTS_ERROR.USER_NOT_FOUND);
@@ -613,6 +661,12 @@ async function reassignUserSchool(store, userId, rawPayload, principal, auditMet
       );
     }
 
+    // RBAC-PROFILS-01 / S1 (D4) : chaque rôle transféré doit relever de l'autorité de l'acteur
+    // dans l'établissement d'arrivée (exception plateforme bornée, vérifiée en base).
+    for (const key of roleKeys.map((value) => toRoleKey(value))) {
+      await assertDelegationWithinAuthority(tx, principal, { operation: "reassign", targetRoleKey: key, school });
+    }
+
     const { assertCanonicalStudentRolesLocked } = require("./studentRoleLock");
     await assertCanonicalStudentRolesLocked(tx, locked.id, { operation: "reassign" });
 
@@ -642,7 +696,7 @@ async function reassignUserSchool(store, userId, rawPayload, principal, auditMet
     });
 
     return hydrateUser(saved, afterKeys);
-  });
+  }));
 }
 
 async function createContact(store, rawPayload, principal, auditMeta) {
