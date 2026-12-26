@@ -54,6 +54,8 @@ function registerPedagogicalProgressRoutes(app, deps) {
         res,
         routeKey,
         principal: req.principal,
+        // Le modèle de route reste stable : une même clé sur une autre cible doit donner 409.
+        requestTarget: Object.keys(req.params ?? {}).length ? req.params : undefined,
         handler: async () => {
           const result = await handler(svc, actor, req, auditMetaFromRequest(req));
           const { statusCode, ...body } = result ?? {};
