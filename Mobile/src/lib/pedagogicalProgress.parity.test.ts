@@ -61,6 +61,13 @@ assert.deepEqual(
   ["progress", "complete", "submit"],
 );
 
+for (const validationStatus of ["none", "pending", "correction_requested", "validated"] as const) {
+  assert.ok(chapterActions({ teachingStatus: "in_progress", validationStatus, declaredPercent: 60, validatedPercent: 50, archivedAt: null, derived: false }).includes("reopen"));
+}
+assert.ok(chapterActions({ teachingStatus: "in_progress", validationStatus: "none", declaredPercent: 10, validatedPercent: 0, archivedAt: null, derived: false }).includes("reopen"));
+assert.deepEqual(chapterActions({ teachingStatus: "in_progress", validationStatus: "none", declaredPercent: 60, validatedPercent: 50, archivedAt: "2026-01-01", derived: false }), []);
+assert.deepEqual(chapterActions({ teachingStatus: "in_progress", validationStatus: "none", declaredPercent: 60, validatedPercent: 50, archivedAt: null, derived: true }), []);
+
 // 5. Accès par rôle : jeton explicite, plateforme refusée, familles en lecture.
 const PEDAGO_READ = "Progression pédagogique:READ";
 function session(role: string, permissions: string[], extra: Record<string, unknown> = {}) {
