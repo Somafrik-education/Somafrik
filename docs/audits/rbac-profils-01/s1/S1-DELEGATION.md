@@ -117,7 +117,7 @@ aucun SKIP). Inclus d'office par `ci-pg-select` (`SECURITY_CORE`).
 | S1-15, S1-15X | Admin School : tous les rôles natifs ; autorité de délégation bornée, sans exécution, contournements |
 | G-13 / G-13b, FAM-1..4, S1-16, AUDIT | Secrétaire, rôles famille, Superadmin / Admin Pays, journal sans secret |
 
-RED (base `4ede7f6`, mode relevé) : `evidence/red-base-4ede7f6.log` — 124 écarts. GREEN au HEAD : `evidence/green-head.log`.
+RED (base `4ede7f6`, mode relevé) : `evidence/red-base-4ede7f6.txt` — 124 écarts. GREEN au HEAD : `evidence/green-head.txt`.
 
 ## 7. Risques résiduels
 

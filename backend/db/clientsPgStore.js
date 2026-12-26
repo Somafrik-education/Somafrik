@@ -221,7 +221,9 @@ function createClientsPgStore(repo) {
       // Dépôt lié à la transaction : le moteur RBAC lit sous les verrous de la
       // décision (jamais une autre connexion du pool).
       delegationRepository() {
-        if (!client || typeof client.query !== "function") return null;
+        // Lecture seule hors transaction (catalogue attribuable) : dépôt racine,
+        // comme les autres lectures de bind() ; jamais pour une écriture.
+        if (!client || typeof client.query !== "function") return repo;
         if (typeof repo.createTxScope === "function") return repo.createTxScope(client);
         return { query, one, all };
       },

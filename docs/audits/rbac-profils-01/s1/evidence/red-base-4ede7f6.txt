@@ -1,0 +1,125 @@
+ÉCART S1-01 / G-10 / D-5 Directeur attribue PROVISEUR : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-01 / G-10 / D-5 Directeur attribue PROVISEUR : motif EXCEEDS_ACTOR (reçu undefined)
+ÉCART S1-01 / G-10 / D-5 Directeur attribue PROVISEUR : excédent Années Académiques:UPDATE attendu (reçu )
+ÉCART S1-01 / G-10 / D-5 Directeur attribue PROVISEUR : aucune écriture sur users
+ÉCART S1-01 / G-10 / D-5 Directeur attribue PROVISEUR : aucune écriture sur user_roles
+ÉCART S1-01 / G-10 / D-5 Directeur attribue PROVISEUR : refus journalisé (survit au rollback)
+ÉCART S1-01 Secrétaire : rôles inchangés
+ÉCART D-6 Secrétaire : aucun droit excédentaire obtenu
+ÉCART D-7 Secrétaire : année académique toujours refusée : attendu 403 PERMISSION_DENIED, reçu 200 
+ÉCART D-8 année académique non modifiée par la Secrétaire (2026-2027 (S1))
+ÉCART S1-01 Directeur attribue PREFET_ETUDES : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-01 Directeur attribue PREFET_ETUDES : motif EXCEEDS_ACTOR (reçu undefined)
+ÉCART S1-01 Directeur attribue PREFET_ETUDES : aucune écriture sur users
+ÉCART S1-01 Directeur attribue PREFET_ETUDES : aucune écriture sur user_roles
+ÉCART S1-01 Directeur attribue PREFET_ETUDES : refus journalisé (survit au rollback)
+ÉCART S1-01 Directeur attribue SECRETARY : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-01 Directeur attribue SECRETARY : motif EXCEEDS_ACTOR (reçu undefined)
+ÉCART S1-01 Directeur attribue SECRETARY : aucune écriture sur users
+ÉCART S1-01 Directeur attribue SECRETARY : aucune écriture sur user_roles
+ÉCART S1-01 Directeur attribue SECRETARY : refus journalisé (survit au rollback)
+ÉCART S1-01 Directeur attribue ACCOUNTANT : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-01 Directeur attribue ACCOUNTANT : motif EXCEEDS_ACTOR (reçu undefined)
+ÉCART S1-01 Directeur attribue ACCOUNTANT : aucune écriture sur users
+ÉCART S1-01 Directeur attribue ACCOUNTANT : aucune écriture sur user_roles
+ÉCART S1-01 Directeur attribue ACCOUNTANT : refus journalisé (survit au rollback)
+ÉCART S1-02 création puis attribution PROVISEUR : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-02 création puis attribution PROVISEUR : motif EXCEEDS_ACTOR (reçu undefined)
+ÉCART S1-02 création puis attribution PROVISEUR : aucune écriture sur users
+ÉCART S1-02 création puis attribution PROVISEUR : aucune écriture sur user_roles
+ÉCART S1-02 création puis attribution PROVISEUR : refus journalisé (survit au rollback)
+ÉCART S1-02 compte créé : aucun rôle
+ÉCART S1-03 réactivation d'un Proviseur suspendu par le Directeur : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-03 réactivation d'un Proviseur suspendu par le Directeur : motif EXCEEDS_ACTOR (reçu undefined)
+ÉCART S1-03 réactivation d'un Proviseur suspendu par le Directeur : aucune écriture sur users
+ÉCART S1-03 réactivation d'un Proviseur suspendu par le Directeur : refus journalisé (survit au rollback)
+ÉCART S1-03 Proviseur toujours suspendu
+ÉCART S1-08 clé ambiguë (code de l'un = nom canonique de l'autre) : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-08 clé ambiguë (code de l'un = nom canonique de l'autre) : motif TARGET_UNRESOLVED (reçu undefined)
+ÉCART S1-08 clé ambiguë (code de l'un = nom canonique de l'autre) : aucune écriture sur users
+ÉCART S1-08 clé ambiguë (code de l'un = nom canonique de l'autre) : aucune écriture sur user_roles
+ÉCART S1-08 clé ambiguë (code de l'un = nom canonique de l'autre) : refus journalisé (survit au rollback)
+ÉCART S1-09 Directeur attribue SUPERVISOR élargi : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-09 Directeur attribue SUPERVISOR élargi : motif EXCEEDS_ACTOR (reçu undefined)
+ÉCART S1-09 Directeur attribue SUPERVISOR élargi : excédent Années Académiques:UPDATE attendu (reçu )
+ÉCART S1-09 Directeur attribue SUPERVISOR élargi : aucune écriture sur users
+ÉCART S1-09 Directeur attribue SUPERVISOR élargi : aucune écriture sur user_roles
+ÉCART S1-09 Directeur attribue SUPERVISOR élargi : refus journalisé (survit au rollback)
+ÉCART S1-09 Admin School attribue SUPERVISOR élargi (couvert) : attendu 200, reçu 409 ROLE_ALREADY_GRANTED
+ÉCART S1-10 Directeur B attribue TEACHER (Notes retirées en B) : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-10 Directeur B attribue TEACHER (Notes retirées en B) : motif EXCEEDS_ACTOR (reçu undefined)
+ÉCART S1-10 Directeur B attribue TEACHER (Notes retirées en B) : excédent Notes:READ attendu (reçu )
+ÉCART S1-10 Directeur B attribue TEACHER (Notes retirées en B) : aucune écriture sur users
+ÉCART S1-10 Directeur B attribue TEACHER (Notes retirées en B) : aucune écriture sur user_roles
+ÉCART S1-10 Directeur B attribue TEACHER (Notes retirées en B) : aucune écriture sur teachers
+ÉCART S1-10 Directeur B attribue TEACHER (Notes retirées en B) : refus journalisé (survit au rollback)
+ÉCART S1-10 Directeur C (BI) attribue SUPERVISOR (Présences retirées en BI) : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-10 Directeur C (BI) attribue SUPERVISOR (Présences retirées en BI) : motif EXCEEDS_ACTOR (reçu undefined)
+ÉCART S1-10 Directeur C (BI) attribue SUPERVISOR (Présences retirées en BI) : excédent Présences:READ attendu (reçu )
+ÉCART S1-10 Directeur C (BI) attribue SUPERVISOR (Présences retirées en BI) : aucune écriture sur users
+ÉCART S1-10 Directeur C (BI) attribue SUPERVISOR (Présences retirées en BI) : aucune écriture sur user_roles
+ÉCART S1-10 Directeur C (BI) attribue SUPERVISOR (Présences retirées en BI) : refus journalisé (survit au rollback)
+ÉCART S1-11 Directeur attribue un rôle personnalisé excédentaire : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-11 Directeur attribue un rôle personnalisé excédentaire : motif EXCEEDS_ACTOR (reçu undefined)
+ÉCART S1-11 Directeur attribue un rôle personnalisé excédentaire : excédent Années Académiques:UPDATE attendu (reçu )
+ÉCART S1-11 Directeur attribue un rôle personnalisé excédentaire : aucune écriture sur users
+ÉCART S1-11 Directeur attribue un rôle personnalisé excédentaire : aucune écriture sur user_roles
+ÉCART S1-11 Directeur attribue un rôle personnalisé excédentaire : refus journalisé (survit au rollback)
+ÉCART S1-11 Admin School attribue Intendant S1 (couvert) : attendu 200, reçu 409 ROLE_ALREADY_GRANTED
+ÉCART S1-12 Directeur retire PROVISEUR : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-12 Directeur retire PROVISEUR : motif EXCEEDS_ACTOR (reçu undefined)
+ÉCART S1-12 Directeur retire PROVISEUR : aucune écriture sur users
+ÉCART S1-12 Directeur retire PROVISEUR : aucune écriture sur user_roles
+ÉCART S1-12 Directeur retire PROVISEUR : refus journalisé (survit au rollback)
+ÉCART S1-12 Proviseur conserve son rôle
+ÉCART S1-13a attribution après retrait concurrent du rôle de l'acteur : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-13a aucune attribution persistée
+ÉCART S1-13b attribution en attente de l'écriture de matrice
+ÉCART S1-13b attribution après élargissement concurrent de la matrice : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-13b aucune attribution persistée
+ÉCART S1-14 catalogue Directeur exclut PROVISEUR
+ÉCART S1-14 catalogue Directeur exclut PREFET_ETUDES
+ÉCART S1-14 catalogue Directeur exclut SECRETARY
+ÉCART S1-14 catalogue Directeur exclut ACCOUNTANT
+ÉCART S1-14 catalogue Directeur exclut INTENDANT_S1
+ÉCART S1-14 catalogue Directeur exclut SUPERVISOR
+ÉCART S1-14 catalogue Directeur exclut TEACHER
+ÉCART S1-14 catalogue établissement Directeur exclut PROVISEUR
+ÉCART S1-14 catalogue établissement Directeur exclut SECRETARY
+ÉCART S1-14 catalogue établissement Directeur exclut SUPERVISOR
+ÉCART S1-14 catalogue établissement Directeur exclut TEACHER
+ÉCART S1-14 catalogue établissement Directeur exclut INTENDANT_S1
+ÉCART S1-15X Admin School détient Notes:CREATE (alignement six droits)
+ÉCART S1-15X Admin School détient Notes:DELETE (alignement six droits)
+ÉCART S1-15X Admin School détient Présences:CREATE (alignement six droits)
+ÉCART S1-15X Admin School détient Présences:DELETE (alignement six droits)
+ÉCART S1-15X Admin School détient Abonnements:READ (alignement six droits)
+ÉCART S1-15X Admin School détient Impayés:READ (alignement six droits)
+ÉCART S1-15X audit PROVISEUR : droits délégués sous autorité 
+ÉCART S1-15X audit PRINCIPAL : droits délégués sous autorité 
+ÉCART S1-15X audit PREFET_ETUDES : droits délégués sous autorité 
+ÉCART S1-15X contournement : rôle personnalisé portant Affectations:DELETE : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-15X contournement : rôle personnalisé portant Affectations:DELETE : motif EXCEEDS_ACTOR (reçu undefined)
+ÉCART S1-15X contournement : rôle personnalisé portant Affectations:DELETE : excédent Affectations:DELETE attendu (reçu )
+ÉCART S1-15X contournement : rôle personnalisé portant Affectations:DELETE : aucune écriture sur users
+ÉCART S1-15X contournement : rôle personnalisé portant Affectations:DELETE : aucune écriture sur user_roles
+ÉCART S1-15X contournement : rôle personnalisé portant Affectations:DELETE : refus journalisé (survit au rollback)
+ÉCART S1-15X contournement : autre rôle natif portant Affectations:DELETE : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-15X contournement : autre rôle natif portant Affectations:DELETE : motif EXCEEDS_ACTOR (reçu undefined)
+ÉCART S1-15X contournement : autre rôle natif portant Affectations:DELETE : excédent Affectations:DELETE attendu (reçu )
+ÉCART S1-15X contournement : autre rôle natif portant Affectations:DELETE : aucune écriture sur users
+ÉCART S1-15X contournement : autre rôle natif portant Affectations:DELETE : aucune écriture sur user_roles
+ÉCART S1-15X contournement : autre rôle natif portant Affectations:DELETE : refus journalisé (survit au rollback)
+ÉCART S1-15X contournement : PROVISEUR élargi d'un autre droit : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-15X contournement : PROVISEUR élargi d'un autre droit : motif EXCEEDS_ACTOR (reçu undefined)
+ÉCART S1-15X contournement : PROVISEUR élargi d'un autre droit : excédent Abonnements:UPDATE attendu (reçu )
+ÉCART S1-15X contournement : PROVISEUR élargi d'un autre droit : aucune écriture sur users
+ÉCART S1-15X contournement : PROVISEUR élargi d'un autre droit : aucune écriture sur user_roles
+ÉCART S1-15X contournement : PROVISEUR élargi d'un autre droit : refus journalisé (survit au rollback)
+ÉCART S1-15X contournement : le Directeur n'a pas l'autorité (PREFET_ETUDES) : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-15X contournement : le Directeur n'a pas l'autorité (PREFET_ETUDES) : motif EXCEEDS_ACTOR (reçu undefined)
+ÉCART S1-15X contournement : le Directeur n'a pas l'autorité (PREFET_ETUDES) : aucune écriture sur users
+ÉCART S1-15X contournement : le Directeur n'a pas l'autorité (PREFET_ETUDES) : aucune écriture sur user_roles
+ÉCART S1-15X contournement : le Directeur n'a pas l'autorité (PREFET_ETUDES) : refus journalisé (survit au rollback)
+ÉCART AUDIT refus journalisés
+rbacProfilsSecurity.http.pg.test.js: REPRO 124 écart(s)

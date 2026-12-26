@@ -1,0 +1,22 @@
+OK D-3, D-4, V-1, V-2 : droits propres inchangés
+OK S1-01 / G-10 / G-11 / D-5..D-8 : délégation excédentaire refusée, aucune écriture, refus journalisé
+OK S1-02 création directe : aucun rôle supérieur obtenu
+OK S1-03 PATCH, provisionnement, réactivation, réaffectation : aucun contournement
+OK S1-04 attribution d'un rôle couvert : succès
+OK S1-05 auto-attribution : 403
+OK S1-06 / S1-07 isolation établissement et pays
+OK S1-08 rôle inconnu, archivé ou ambigu : refusé
+OK S1-09 matrice : réservée au Superadmin, aucune délégation au-delà de la matrice effective
+OK S1-10 surcharges établissement et pays : prises en compte, refus si dépassement
+OK S1-11 rôles natifs et personnalisés : même contrôle
+OK S1-12 refus : aucune écriture (users, user_roles, matrices, données métier), audit conservé
+OK S1-13 concurrence : aucune décision périmée
+OK S1-14 catalogue = écriture (le catalogue ne remplace pas le contrôle d'écriture)
+OK S1-15 Admin School : rôles d'établissement natifs attribuables et révocables
+OK S1-15X autorité de délégation bornée : 3 rôles natifs, 3 droits, sans exécution, contournements refusés
+OK G-13 / G-13b Secrétaire sans compétence d'attribution
+OK FAM rôles famille : restrictions inchangées (hors D4)
+OK S1-16 Superadmin / Admin Pays : compétences et restrictions conservées
+OK AUDIT refus présents, sans secret
+rbacProfilsSecurity.http.pg.test.js: 20 groupes OK
+exit 0
