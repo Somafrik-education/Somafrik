@@ -1061,3 +1061,61 @@ test("PR3-PG-18 : marquage interne refusé après révocation, read_at reste NUL
   }
   assert.ok((await markNotificationRead(store, id, principal, null, {})).readAt);
 });
+
+
+test("PR3-PG-19 : Parent + Proviseur — autorité familiale conservée, jamais remplacée par le droit personnel", { skip }, async () => {
+  await drain();
+  const userId = USERS.parent2;
+  const token = "ExponentPushToken[pp-test-parent2]";
+  const contact = await one("SELECT id FROM contacts WHERE user_id = $1", [userId]);
+  await registerDevice(userId, token);
+  await pool.query("INSERT INTO user_roles (user_id, school_id, role_key, status) VALUES ($1, $2, 'PROVISEUR', 'active')", [userId, fx.schoolA]);
+  try {
+    const actor = await actorOf("parent2");
+    assert.deepEqual(actor.holders("Progression pédagogique:READ").family, ["PARENT"]);
+    assert.ok(actor.holders("Progression pédagogique:READ").staff.includes("PROVISEUR"));
+    const chapterId = await freshChapter("Parent multirôle");
+    const started = keyOf(await act("teacher1", "start", chapterId), "chapter_started");
+    const processed = await drain();
+    const recipient = (await recipientsOf(started)).find((row) => row.userId === userId);
+    assert.deepEqual(recipient.context.studentIds, [fx.students.s3]);
+    assert.deepEqual(recipient.context.kinds, ["parent"]);
+    const views = await servedViews("parent2", started);
+    for (const item of [views.listed, views.detail, views.read]) {
+      assert.equal(item.navigationTarget.view, "family");
+      assert.equal(item.navigationTarget.studentId, fx.students.s3);
+      assert.equal(item.navigationTarget.chapterId, chapterId);
+      assert.deepEqual(item.concernedStudentIds, [fx.students.s3]);
+    }
+    const sent = await pushesFor(processed);
+    const push = sent.find((row) => row.token === token && row.data?.notificationId === views.id);
+    assert.ok(push, "Push du parent multirôle");
+    assert.equal(push.data.studentId, fx.students.s3);
+    const opened = await getNotification(store, views.id, PRINCIPAL_OF.parent2, { purpose: "pedago-push-open" });
+    assert.equal(opened.navigationTarget.studentId, fx.students.s3);
+
+    // Même droit personnel, mais rattachement familial supprimé : aucun accès familial ni Push.
+    const completed = keyOf(await act("teacher1", "complete", chapterId), "chapter_completed");
+    const pendingPush = await drain();
+    await pool.query("UPDATE contact_relations SET status = 'revoked' WHERE contact_id = $1 AND student_id = $2", [contact.id, fx.students.s3]);
+    try {
+      const denied = await servedViews("parent2", started);
+      for (const item of [denied.listed, denied.detail, denied.read]) {
+        assertMasked(item, "parent multirôle révoqué", { chapterId, words: [fx.students.s3] });
+      }
+      await assert.rejects(() => getNotification(store, views.id, PRINCIPAL_OF.parent2, { purpose: "pedago-push-open" }));
+      const completedId = await notificationIdOf(completed);
+      assert.ok(completedId);
+      const suppressed = await pushesFor(pendingPush);
+      assert.equal(suppressed.some((row) => row.token === token && row.data?.notificationId === completedId), false);
+      const delivery = await one("SELECT status, last_error FROM communication_channel_deliveries WHERE event_key = $1 AND user_id = $2 AND channel = 'PUSH'", [completed, userId]);
+      assert.equal(delivery.status, "skipped");
+      assert.equal(delivery.last_error, "access_revoked");
+    } finally {
+      await pool.query("UPDATE contact_relations SET status = 'active' WHERE contact_id = $1 AND student_id = $2", [contact.id, fx.students.s3]);
+    }
+    assert.equal((await servedViews("parent2", started)).listed.navigationTarget.studentId, fx.students.s3);
+  } finally {
+    await pool.query("DELETE FROM user_roles WHERE user_id = $1 AND school_id = $2 AND role_key = 'PROVISEUR'", [userId, fx.schoolA]);
+  }
+});

@@ -57,8 +57,17 @@ describe("PEDAGO PR2 — gardes d'actions (miroir du workflow serveur)", () => {
   it("non commencé : seul Démarrer", () => {
     expect(chapterActions(chapter({}))).toEqual(["start"]);
   });
-  it("en cours avec déclaration > validé : déclarer, terminer, soumettre", () => {
-    expect(chapterActions(chapter({ teachingStatus: "in_progress", declaredPercent: 40, validatedPercent: 20 }))).toEqual(["progress", "complete", "submit"]);
+  it("en cours avec déclaration > validé : déclarer, terminer, soumettre et rouvrir", () => {
+    expect(chapterActions(chapter({ teachingStatus: "in_progress", declaredPercent: 40, validatedPercent: 20 }))).toEqual(["progress", "complete", "submit", "reopen"]);
+  });
+  it("réouverture sur validation conservée, y compris zéro et soumission en attente", () => {
+    for (const validationStatus of ["none", "pending", "correction_requested", "validated"] as const) {
+      expect(chapterActions(chapter({ teachingStatus: "in_progress", declaredPercent: 60, validatedPercent: 50, validationStatus }))).toContain("reopen");
+    }
+    expect(chapterActions(chapter({ teachingStatus: "in_progress", declaredPercent: 10, validatedPercent: 0 }))).toContain("reopen");
+    expect(chapterActions(chapter({ teachingStatus: "in_progress", declaredPercent: 10, validatedPercent: null }))).not.toContain("reopen");
+    expect(chapterActions(chapter({ teachingStatus: "in_progress", validatedPercent: 50, archivedAt: "2026-01-01" }))).toEqual([]);
+    expect(chapterActions(chapter({ teachingStatus: "in_progress", validatedPercent: 50, derived: true }))).toEqual([]);
   });
   it("soumission en attente : pas de nouvelle soumission", () => {
     expect(chapterActions(chapter({ teachingStatus: "in_progress", declaredPercent: 40, validationStatus: "pending" }))).toEqual(["progress", "complete"]);
