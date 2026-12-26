@@ -16,8 +16,6 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { Pool } = require("pg");
 const { drainOutbox, list } = require("./communicationsNotificationsService");
@@ -26,7 +24,6 @@ const { PEDAGOGY_SCHEMA_SQL } = require("../db/pedagogySchema");
 const { createPedagogyPgStore } = require("../db/pedagogyPgStore");
 const { guardPgPool } = require("./pgPoolGuard");
 
-const ROOT = path.resolve(__dirname, "../..");
 const DATABASE_URL = String(process.env.DATABASE_URL ?? "").trim();
 const TT_EVENT = "planning.timetable.changed";
 const TR_EVENT = "planning.teacher.replacement";
@@ -47,10 +44,6 @@ const STUDENT_A = "b1000000-0000-4000-8000-000000000080";
 const OCCURRENCE = "2026-08-24";
 const SCHOOL_CODE = "SCH-PLN-A";
 
-function read(rel) {
-  return fs.readFileSync(path.join(ROOT, rel), "utf8");
-}
-
 function withDatabaseName(databaseUrl, databaseName) {
   const parsed = new URL(databaseUrl);
   parsed.pathname = `/${databaseName}`;
@@ -68,7 +61,10 @@ async function withIsolatedPg(run) {
   try {
     await pool.query("DROP SCHEMA public CASCADE");
     await pool.query("CREATE SCHEMA public");
-    await pool.query(read("backend/db/schema.sql"));
+    const { initializeVirginTenantSchema } = require("../db/tenantIntegrityFinal");
+    const integrity = await initializeVirginTenantSchema(pool);
+    assert.equal(integrity.installed, true, "fixture vierge requise");
+    assert.equal(integrity.ready, true);
     await pool.query(PEDAGOGY_SCHEMA_SQL);
     await ensureClientsCanonicalBootstrap(pool, { info() {}, error() {} });
     return { skipped: false, ...(await run(pool)) };
@@ -91,8 +87,8 @@ async function withRepo(pool, fn) {
   const { createPostgresRepository } = require("../db/repositoryFactory");
   const repo = createPostgresRepository(pool.options.connectionString);
   guardPgPool(repo.pool);
-  await repo.init();
   try {
+    await repo.init();
     return await fn(repo);
   } finally {
     await repo.close();
