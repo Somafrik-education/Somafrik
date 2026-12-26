@@ -533,8 +533,14 @@ async function reauthorizePedagoRecipients(tx, { schoolId, userId }, rows) {
         const studentIds = [];
         for (const studentId of (Array.isArray(context.studentIds) ? context.studentIds : []).map(uuidOf).filter(Boolean)) {
           const authority = await cached(`student:${studentId}`, async () => {
-            const result = await access.authorizeStudent(db, actor, studentId, PROGRESS.READ);
-            return result.authority;
+            // L’autorité HTTP générale privilégie le personnel ; ici seule l’autorité familiale
+            // qui a justifié la distribution peut conserver le droit au destinataire.
+            const student = await db.one(
+              "SELECT id::text AS id FROM students WHERE id = $1::uuid AND school_id = $2::uuid LIMIT 1",
+              [studentId, actor.schoolId],
+            );
+            if (!student?.id) return null;
+            return access.familyAuthority(db, actor, studentId, actor.holders(PROGRESS.READ));
           });
           if (familyKinds.includes(authority)) studentIds.push(studentId);
         }
