@@ -545,6 +545,13 @@ test("rejeu : clientMutationId et Idempotency-Key ne dupliquent rien", { skip },
   const b = await call("teacher1", "POST", `/chapters/${state.c3}/progress`, body, key);
   expectStatus(a, 200, "idempotence 1");
   expectStatus(b, 200, "idempotence 2");
+  // Même acteur, même corps et même clé, mais cible distincte : aucun rejeu hors cible.
+  const beforeOther = await pool.query("SELECT count(*)::int AS n FROM pedago_progress_events WHERE chapter_id = $1", [state.c2]);
+  const cross = await call("teacher1", "POST", `/chapters/${state.c2}/progress`, body, key);
+  expectStatus(cross, 409, "collision sur autre chapitre", "IDEMPOTENCY_KEY_REUSED");
+  assert.ok(!cross.text.includes(state.c3), "aucune donnée de la première cible");
+  const afterOther = await pool.query("SELECT count(*)::int AS n FROM pedago_progress_events WHERE chapter_id = $1", [state.c2]);
+  assert.equal(afterOther.rows[0].n, beforeOther.rows[0].n, "aucune mutation de la seconde cible");
   const count = await pool.query("SELECT count(*)::int AS n FROM pedago_progress_events WHERE chapter_id = $1", [state.c3]);
   assert.equal(count.rows[0].n, 3, "ajout + démarrage + une seule déclaration");
 });
@@ -755,5 +762,40 @@ test("journal personnel : enseignant limité à ses cours ; cours archivé en le
     expectStatus(await call("teacher2", "GET", `/courses/${fx.courseFrA1}/program`), 200, "lecture d'un cours archivé");
   } finally {
     await pool.query("UPDATE school_courses SET status = 'active' WHERE id = $1", [fx.courseFrA1]);
+  }
+});
+
+test("famille : statut du cours calculé uniquement sur les validations, même si déclaré terminé", { skip }, async () => {
+  const program = await call("teacher2", "GET", `/courses/${fx.courseFrA1}/program`);
+  expectStatus(program, 200, "programme FR");
+  const chapter = program.data.chapters[0];
+  const start = await call("teacher2", "POST", `/chapters/${chapter.id}/start`, { expectedRowVersion: chapter.rowVersion });
+  expectStatus(start, 200, "démarrage FR");
+  const complete = await call("teacher2", "POST", `/chapters/${chapter.id}/complete`, { expectedRowVersion: start.data.chapter.rowVersion });
+  expectStatus(complete, 200, "cours déclaré terminé");
+  const overview = async (user) => {
+    const response = await call(user, "GET", `/students/${fx.students.s1}/overview`);
+    expectStatus(response, 200, "aperçu");
+    return response.data.courses.find((course) => course.schoolCourseId === fx.courseFrA1);
+  };
+  assert.equal((await overview("parent1")).status, "completed", "en mode déclaré");
+  expectStatus(await call("adminA", "PUT", "/settings/school", { familiesValidatedOnly: true }), 200, "option on");
+  try {
+    for (const user of ["parent1", "studentUser1"]) {
+      const visible = await overview(user);
+      assert.equal(visible.status, "not_started");
+      assert.equal(visible.validatedPercent, 0);
+      assert.equal(visible.remainingPercent, 100);
+      assert.ok(!("declaredPercent" in visible));
+    }
+    const submitted = await call("teacher2", "POST", `/chapters/${chapter.id}/submit`, { expectedRowVersion: complete.data.chapter.rowVersion });
+    expectStatus(submitted, 200, "soumettre");
+    assert.equal((await overview("parent1")).status, "not_started");
+    const validated = await call("proviseurA", "POST", `/chapters/${chapter.id}/validate`, { expectedProgressVersion: submitted.data.chapter.submittedProgressVersion });
+    expectStatus(validated, 200, "valider");
+    assert.equal((await overview("parent1")).status, "completed");
+    assert.equal((await overview("studentUser1")).validatedPercent, 100);
+  } finally {
+    expectStatus(await call("adminA", "PUT", "/settings/school", { familiesValidatedOnly: false }), 200, "option off");
   }
 });

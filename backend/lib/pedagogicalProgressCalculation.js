@@ -230,7 +230,17 @@ function computeProgramProgress({ weightingMethod = "equal", chapters = [], toda
   };
 }
 
+/** Statut familial déduit uniquement de la couverture validée des feuilles actives. */
+function validatedProgramStatus(progress) {
+  const leaves = Object.values(progress.chapters).filter((chapter) => !chapter.derived);
+  if (!leaves.length) return PROGRAM_STATUS_NOT_PROVIDED;
+  if (leaves.every((chapter) => chapter.validatedPercent === 100)) return "completed";
+  if (leaves.every((chapter) => chapter.validatedPercent === 0)) return "not_started";
+  return "in_progress";
+}
+
 module.exports = {
+  validatedProgramStatus,
   WEIGHTING_METHODS,
   PROGRAM_STATUS_NOT_PROVIDED,
   NOT_PROVIDED_LABEL,
