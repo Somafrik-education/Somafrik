@@ -165,13 +165,17 @@ function readIdempotencyKey(req) {
  *  - `guard` : fonction asynchrone appelée DANS la transaction (ou le verrou), AVANT toute lecture
  *    de rejeu ; une erreur levée interrompt l'opération sans rien lire ni écrire ;
  *  - `replayStatusCode` : statut HTTP renvoyé lors d'un rejeu (par défaut, le statut stocké).
+ *  - `requestTarget` : paramètres de ressource serveur, liés à l'empreinte de la requête.
+ *    Une ancienne empreinte sans cible est refusée (409), sans nouvelle mutation.
  */
-async function withIdempotency({ req, res, routeKey, principal, handler, guard, replayStatusCode }) {
+async function withIdempotency({ req, res, routeKey, principal, handler, guard, replayStatusCode, requestTarget }) {
   const idempotencyKey = readIdempotencyKey(req);
   const service = req.app?.locals?.idempotencyService;
   const schoolScope = String(principal?.schoolCode ?? "").trim().toUpperCase();
   const principalId = String(principal?.sub ?? principal?.id ?? "");
-  const requestHash = hashPayload(req.body);
+  const requestHash = requestTarget === undefined
+    ? hashPayload(req.body)
+    : hashPayload({ target: requestTarget, body: logicalPayload(req.body) });
 
   const runHandler = async () => {
     const result = await handler();
@@ -188,7 +192,7 @@ async function withIdempotency({ req, res, routeKey, principal, handler, guard, 
     if (typeof guard === "function") await guard();
     const replay = await service.findReplay(idempotencyKey, routeKey, principalId, schoolScope);
     if (replay) {
-      if (replay.requestHash && replay.requestHash !== requestHash) {
+      if ((requestTarget !== undefined || replay.requestHash) && replay.requestHash !== requestHash) {
         throw createIdempotencyConflictError();
       }
       return {
