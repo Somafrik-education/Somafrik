@@ -243,10 +243,16 @@ async function seedReplacementFixtures(pool) {
       ($1,$4,'STU-A1','Eleve','A1','active'),($2,$4,'STU-A2','Eleve','A2','active'),($3,$5,'STU-B','Eleve','B','active')`,
     [STUDENT_A1, STUDENT_A2, STUDENT_B, SCHOOL_A, SCHOOL_B],
   );
+  // La classe B de l'école A ne peut pas être utilisée par un élève de l'école B.
+  await assert.rejects(pool.query(
+    `INSERT INTO enrollments (school_id,student_id,class_id,academic_year_id,enrollment_date,status)
+     VALUES ($1,$2,$3,$4,$5,'active')`,
+    [SCHOOL_B, STUDENT_B, CLASS_B, YEAR_B, OCCURRENCE],
+  ), error => error.code === "23503" && error.constraint === "enrollments_class_tenant_fk");
   await pool.query(
     `INSERT INTO enrollments (school_id,student_id,class_id,academic_year_id,enrollment_date,status) VALUES
       ($1,$2,$3,$4,$5,'active'),($1,$6,$3,$4,$5,'active'),($7,$8,$9,$10,$5,'active')`,
-    [SCHOOL_A, STUDENT_A1, CLASS_A, YEAR_A, OCCURRENCE, STUDENT_A2, SCHOOL_B, STUDENT_B, CLASS_B, YEAR_B],
+    [SCHOOL_A, STUDENT_A1, CLASS_A, YEAR_A, OCCURRENCE, STUDENT_A2, SCHOOL_B, STUDENT_B, CLASS_OTHER, YEAR_B],
   );
   const contactA = (await pool.query(
     `INSERT INTO contacts (school_id,country_id,first_name,last_name,contact_type,phone,status,user_id)
