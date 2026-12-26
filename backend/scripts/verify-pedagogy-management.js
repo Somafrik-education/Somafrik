@@ -51,8 +51,10 @@ async function preparePedagogyHttpDatabase(databaseUrl) {
   try {
     await pool.query("DROP SCHEMA public CASCADE");
     await pool.query("CREATE SCHEMA public");
-    const schema = fs.readFileSync(path.join(ROOT, "backend/db/schema.sql"), "utf8");
-    await pool.query(schema);
+    const { initializeVirginTenantSchema } = require("../db/tenantIntegrityFinal");
+    const integrity = await initializeVirginTenantSchema(pool);
+    assert.equal(integrity.installed, true, "fixture vierge requise");
+    assert.equal(integrity.ready, true);
     await pool.query(PEDAGOGY_SCHEMA_SQL);
 
     const country = await pool.query(

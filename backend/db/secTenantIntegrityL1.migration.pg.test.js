@@ -7,7 +7,7 @@
  * Les fichiers backend/db/migrations/20261208_tenant_integrity_* sont exécutés par `psql`,
  * exactement comme l'opérateur (ON_ERROR_STOP, --single-transaction selon l'en-tête de chaque
  * fichier). Ils ne sont JAMAIS appliqués au démarrage : ce test vérifie au contraire qu'un
- * démarrage réel (repository.init) n'en pose aucun et reste compatible après migration.
+ * schéma legacy explicite n'en possède aucun ; le démarrage réel reste compatible après migration complète.
  *
  * Couvre : application, idempotence, readiness, rejet cross-tenant (23503 + nom de FK attendu),
  * MATCH SIMPLE (enrollments.class_id NULL), écart préexistant (STOP, aucune correction),
@@ -24,6 +24,7 @@ const path = require("node:path");
 const { spawn, execFileSync } = require("node:child_process");
 const { Pool } = require("pg");
 const { createPostgresRepository } = require("./repositoryFactory");
+const { FKS, PARENTS, readTenantIntegrity } = require("./tenantIntegrityFinal");
 
 const DATABASE_URL = String(process.env.DATABASE_URL ?? "").trim();
 const skip = DATABASE_URL ? false : "DATABASE_URL absent (exécuter via npm run test:backend-baseline:pg)";
@@ -41,9 +42,14 @@ const F = {
   en: "20261208_tenant_integrity_03_enrollments.sql",
   enValidate: "20261208_tenant_integrity_03_enrollments.validate.sql",
   enRollback: "20261208_tenant_integrity_03_enrollments.rollback.sql",
+  h4Preflight: "20261210_tenant_integrity_h4_classes_academic_year.preflight.sql",
+  h4: "20261210_tenant_integrity_h4_classes_academic_year.sql",
+  h4Validate: "20261210_tenant_integrity_h4_classes_academic_year.validate.sql",
+  h4Verify: "20261210_tenant_integrity_h4_classes_academic_year.verify.sql",
+  h4Rollback: "20261210_tenant_integrity_h4_classes_academic_year.rollback.sql",
 };
 // Fichiers transactionnels (en-tête : --single-transaction) ; les autres sont exécutés en autocommit.
-const SINGLE_TRANSACTION = new Set([F.keysRollback, F.ta, F.taRollback, F.en, F.enRollback]);
+const SINGLE_TRANSACTION = new Set([F.keysRollback, F.ta, F.taRollback, F.en, F.enRollback, F.h4, F.h4Rollback]);
 const MARKER = "somafrik:security-tenant-01:l1-migration";
 const PARENT_KEYS = ["uq_academic_years_school_id_id", "uq_classes_school_id_id", "uq_teachers_school_id_id"];
 const TA_FKS = [
@@ -100,6 +106,32 @@ async function boot(name) {
 }
 
 /** Empreinte d'identité (même formule que pg_temp.t01_fingerprint et le gate LOT 0). */
+
+// Fixture historique explicite : retrait des seuls objets du bootstrap neuf,
+// sur la base jetable créée et suivie par CE fichier, jamais dans le runtime.
+async function makeLegacyFixture(name) {
+  assert.ok(created.databases.includes(name), "base non créée par ce banc");
+  const p = pool(name);
+  const client = await p.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query(`SELECT current_database() = $1 AND EXISTS (
+      SELECT 1 FROM pg_catalog.pg_database WHERE datname = 'somafrik_disposable_test_cluster'
+        AND pg_catalog.shobj_description(oid,'pg_database') = 'somafrik:disposable-test-cluster'
+    ) AS ok`, [name]);
+    assert.equal(rows[0].ok, true);
+    assert.equal((await readTenantIntegrity(client)).ready, true);
+    for (const [child,,,fk] of FKS) await client.query(`ALTER TABLE public.${child} DROP CONSTRAINT ${fk}`);
+    for (const [,index,reserved] of PARENTS) if (reserved) await client.query(`DROP INDEX public.${index}`);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function fingerprint(name) {
   const hasSchools = (await one(name, "SELECT to_regclass('public.schools') IS NOT NULL AS ok")).ok;
   const sql = hasSchools
@@ -226,6 +258,7 @@ async function seedSchool(name, short) {
 async function seededDatabase(suffix) {
   const name = await createDatabase(suffix);
   await boot(name);
+  await makeLegacyFixture(name);
   const a = await seedSchool(name, "LA");
   const b = await seedSchool(name, "LB");
   await insertTa(name, a, {});
@@ -304,7 +337,7 @@ after(async () => {
   }
 });
 
-test("01. démarrage réel : aucun objet SECURITY-TENANT-01 posé, readiness non prête, préflight GO, cross-tenant encore accepté", { skip }, async () => {
+test("01. fixture legacy : aucun objet SECURITY-TENANT-01 posé, readiness non prête, préflight GO, cross-tenant encore accepté", { skip }, async () => {
   const names = main.bootCatalog.map((r) => r.name);
   for (const reserved of [...PARENT_KEYS, ...TA_FKS, ...EN_FKS]) assert.ok(!names.includes(reserved), reserved);
   assert.ok(names.includes("uq_subjects_school_id_id"));
@@ -390,7 +423,33 @@ test("05. idempotence complète, puis démarrage réel compatible avec le schém
   const before1 = await catalog(main.name);
   await applyAll(main.name);
   assert.deepEqual(await catalog(main.name), before1);
-  await boot(main.name);
+  // LOT 1 seul ne suffit plus à la readiness finale : constater le refus sans DDL.
+  await assert.rejects(boot(main.name), error => error.code === "TENANT_INTEGRITY_NOT_READY");
+  assert.deepEqual(await catalog(main.name), before1);
+  // Replay opérateur complet LOT 1 + H4 sur la même fixture legacy.
+  const dataBeforeH4 = await dataFingerprint(main.name);
+  const preH4 = await psqlOk(main.name, F.h4Preflight);
+  assert.match(preH4.stderr, /TENANT_INTEGRITY_H4_PREFLIGHT_GO/);
+  await psqlOk(main.name, F.h4);
+  try {
+    const pending = await readTenantIntegrity(pool(main.name));
+    assert.equal(pending.ready, false);
+    assert.ok(pending.issues.some(x => x.name === "classes_academic_year_tenant_fk" && x.state === "not_valid"));
+    const beforeValidate = await catalog(main.name);
+    await assert.rejects(boot(main.name), error => error.code === "TENANT_INTEGRITY_NOT_READY");
+    assert.deepEqual(await catalog(main.name), beforeValidate, "boot ne valide pas H4 automatiquement");
+    await psqlOk(main.name, F.h4Validate);
+    await psqlOk(main.name, F.h4Verify);
+    const migrated = await catalog(main.name);
+    assert.equal(migrated.find(x => x.name === "classes_academic_year_tenant_fk").note, "somafrik:security-tenant-01:h4-migration");
+    assert.equal((await readTenantIntegrity(pool(main.name))).ready, true);
+    assert.deepEqual(await dataFingerprint(main.name), dataBeforeH4, "migration opérateur : aucune mutation métier");
+    await boot(main.name);
+    assert.deepEqual(await catalog(main.name), migrated, "les 8 FK migrées restent intactes au boot");
+  } finally {
+    // Restaurer le périmètre du banc LOT 1 avant son propre test de rollback.
+    await psqlOk(main.name, F.h4Rollback);
+  }
   assert.deepEqual(await catalog(main.name), before1, "le démarrage ne modifie ni ne duplique les objets migrés");
   assert.deepEqual((await readiness(main.name)).ready, { enrollments: true, teacher_assignments: true });
 });
