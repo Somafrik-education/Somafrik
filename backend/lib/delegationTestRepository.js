@@ -10,6 +10,10 @@
  * comme au démarrage, sans données de démonstration) et inscrit les rôles des
  * acteurs dans user_roles, comme en production. Il n'assouplit rien : un acteur
  * non inscrit reste refusé.
+ *
+ * Révision 4 : D4 relit aussi le COMPTE de l'acteur (statut actif, pays d'un Admin
+ * Pays). Un acteur sans compte est inscrit avec un compte actif minimal ; un compte
+ * existant n'est jamais modifié.
  */
 
 let rootPromise = null;
@@ -36,7 +40,7 @@ function getDelegationRootRepository() {
 /**
  * Rattache le moteur canonique au store et inscrit les rôles actifs des acteurs.
  * @param {object} store createClientsMemoryStore(...)
- * @param {Array<{userId: string, roleKey: string, schoolId?: string|null}>} actors
+ * @param {Array<{userId: string, roleKey: string, schoolId?: string|null, countryCode?: string}>} actors
  */
 async function attachDelegationActors(store, actors = []) {
   return seedDelegationActors(store, await getDelegationRootRepository(), actors);
@@ -47,6 +51,17 @@ function seedDelegationActors(store, root, actors = []) {
   if (!root) throw new Error("seedDelegationActors : moteur RBAC canonique absent");
   if (!store.rootRepository) store.rootRepository = root;
   for (const actor of actors) {
+    const userId = String(actor.userId);
+    if (!store._tables.users.some((row) => row.id === userId)) {
+      store._tables.users.push({
+        id: userId,
+        user_code: userId,
+        school_id: actor.schoolId ?? null,
+        status: "active",
+        profile_payload: actor.countryCode ? { countryCode: actor.countryCode } : {},
+        delegationActorFixture: true,
+      });
+    }
     store._tables.userRoles.push({
       id: `delegation-actor-${actor.userId}-${actor.roleKey}-${actor.schoolId ?? "platform"}`,
       user_id: String(actor.userId),

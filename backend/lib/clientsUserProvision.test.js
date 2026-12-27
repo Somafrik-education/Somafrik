@@ -35,7 +35,7 @@ async function main() {
   const { attachDelegationActors } = require("./delegationTestRepository");
   const DELEGATION_ACTORS = [
     { userId: "super", roleKey: "SUPER_ADMIN", schoolId: null },
-    { userId: "admin-pays", roleKey: "COUNTRY_ADMIN", schoolId: null },
+    { userId: "admin-pays", roleKey: "COUNTRY_ADMIN", schoolId: null, countryCode: "CD" },
   ]; // provisionnement : compétence plateforme uniquement
   const superAdmin = {
     sub: "super",

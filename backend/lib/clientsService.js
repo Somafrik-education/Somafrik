@@ -405,6 +405,11 @@ async function provisionUser(store, rawPayload, principal, auditMeta) {
       assertRequestedCountryMatchesSchool(school, requestedCountry);
     }
 
+    // RBAC-PROFILS-01 / S1 (D4, révision 4) : AVANT toute écriture, l'acteur est
+    // verrouillé puis relu (statut, rôle plateforme, pays, droit de provisionner) ;
+    // une suspension ou un retrait concurrent est sérialisé avant la décision.
+    await assertDelegationWithinAuthority(tx, principal, { operation: "provision", targetRoleKey: roleKey, school });
+
     const temporaryPassword = asTrimmed(payload.temporaryPassword) || generateTemporaryPassword();
     const userCode = await allocateUserCode(tx);
     const identifier = resolveUserIdentifier({
@@ -465,9 +470,6 @@ async function provisionUser(store, rawPayload, principal, auditMeta) {
     } catch (error) {
       rethrowProvisionLoginIdentityConflict(error);
     }
-
-    // RBAC-PROFILS-01 / S1 (D4) : exception plateforme bornée, vérifiée sur les rôles actifs en base.
-    await assertDelegationWithinAuthority(tx, principal, { operation: "provision", targetRoleKey: roleKey, school });
 
     try {
       await tx.insertUserRole({
@@ -547,6 +549,8 @@ async function updateUser(store, userId, rawPatch, principal, auditMeta) {
     if (requestedStatus === "active" && asTrimmed(locked.status).toLowerCase() !== "active") {
       const lockedKeys =
         typeof tx.listActiveUserRoleKeys === "function" ? await tx.listActiveUserRoleKeys(locked.id) : [];
+      // Révision 4 : périmètre de la cible revalidé sur la ligne verrouillée.
+      assertUsersTargetAccess(attached, { ...targetFromUserRow(locked), roleKeys: lockedKeys });
       const school =
         locked.school_id && typeof tx.getSchoolById === "function" ? await tx.getSchoolById(locked.school_id) : null;
       for (const key of lockedKeys.map((value) => toRoleKey(value))) {

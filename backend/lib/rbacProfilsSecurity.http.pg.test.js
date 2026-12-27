@@ -893,6 +893,198 @@ async function main() {
     await expectRefusedNoWrite("S1-16 Superadmin attribue PROVISEUR (hors compétence plateforme)", () => grant(SUP, U["SX-T10-A"], "PROVISEUR"), 403);
     ok("S1-16 Superadmin / Admin Pays : compétences et restrictions conservées");
 
+    // ── S1-17 (révision 4) : autorité de l'acteur revalidée sous verrou, dans la transaction ──
+    // Chaque scénario tient une transaction concurrente : la requête doit ATTENDRE son
+    // verrou, puis décider sur l'état validé (aucune décision périmée, aucune écriture).
+    const { functionalRbacScopeLockKey: scopeLockKey } = require("./functionalRbacManagement");
+    const concurrentRefusal = async (label, { prepare, request, mutate, status, code, reason, verify }) => {
+      const auditBefore = await auditCount(pool, "delegation_refused");
+      const holder = await pool.connect();
+      let response;
+      try {
+        await holder.query("BEGIN");
+        await prepare(holder);
+        const pid = (await holder.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+        let settled = false;
+        const pending = request().then((r) => {
+          settled = true;
+          return r;
+        });
+        let waiting = false;
+        for (let i = 0; i < 50 && !waiting && !settled; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          const w = await pool.query(
+            `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> $1`,
+            [pid],
+          );
+          waiting = w.rows[0].n > 0;
+        }
+        check(waiting && !settled, `${label} : décision en attente du verrou (prise après la modification concurrente)`);
+        await mutate(holder);
+        await holder.query("COMMIT");
+        response = await pending;
+      } finally {
+        await holder.query("ROLLBACK").catch(() => {});
+        holder.release();
+      }
+      expectStatus(response, status, label, code);
+      if (reason) check(response.data?.details?.reason === reason, `${label} : motif ${reason} (reçu ${response.data?.details?.reason})`);
+      if (code === "PRIVILEGE_ESCALATION") {
+        check((await auditCount(pool, "delegation_refused")) === auditBefore + 1, `${label} : refus journalisé (survit au rollback)`);
+      }
+      await verify();
+      return response;
+    };
+    const ADA4 = await login("SX-ADMIN-A", "A");
+    const newTarget = async (tag) => {
+      const r = await http("/backoffice/users", { method: "POST", token: ADA4, body: { firstName: "S17", lastName: tag, email: `s17.${tag}@exemple.invalid` } });
+      expectStatus(r, 201, `S1-17 création cible ${tag}`);
+      return r.data.id;
+    };
+    const rowHash = async (id) => (await pool.query("SELECT md5(t::text) AS h FROM users t WHERE id = $1", [id])).rows[0]?.h ?? null;
+    const noGrantWritten = async (label, targetId, before) => {
+      check((await activeRoles(targetId)).length === 0, `${label} : aucun rôle attribué`);
+      check((await rowHash(targetId)) === before, `${label} : compte cible inchangé`);
+    };
+
+    // (a) Retrait concurrent de Utilisateurs:UPDATE à l'acteur (écriture de matrice, verrou exclusif de portée).
+    {
+      const target = await newTarget("a");
+      const before = await rowHash(target);
+      await concurrentRefusal("S1-17a retrait concurrent de Utilisateurs:UPDATE pendant une attribution", {
+        prepare: (h) =>
+          h.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 88224601))", [
+            scopeLockKey({ roleKey: "SCHOOL_ADMIN", scopeType: "school", countryId: S.A.country_id, schoolId: S.A.id }),
+          ]),
+        request: () => grant(ADA4, target, "SECRETARY"),
+        mutate: (h) =>
+          h.query(
+            `INSERT INTO role_module_permissions (role_key, scope_type, country_id, school_id, module_key, can_create, can_read, can_update, can_delete, status, created_by, updated_by)
+             VALUES ('SCHOOL_ADMIN','school',$1,$2,'users',TRUE,TRUE,FALSE,FALSE,'active','s1-r4','s1-r4')`,
+            [S.A.country_id, S.A.id],
+          ),
+        status: 403,
+        code: "PRIVILEGE_ESCALATION",
+        reason: "ACTOR_NOT_AUTHORIZED",
+        verify: () => noGrantWritten("S1-17a", target, before),
+      });
+      await pool.query("DELETE FROM role_module_permissions WHERE created_by = 's1-r4'");
+      expectStatus(await grant(ADA4, target, "SECRETARY"), 200, "S1-17a droit rétabli : la même attribution est acceptée");
+    }
+
+    // (b) Suspension concurrente de l'acteur pendant une attribution.
+    {
+      const target = await newTarget("b");
+      const before = await rowHash(target);
+      await concurrentRefusal("S1-17b suspension concurrente de l'acteur pendant une attribution", {
+        prepare: (h) => h.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [U["SX-ADMIN-A"]]),
+        request: () => grant(ADA4, target, "SECRETARY"),
+        mutate: (h) => h.query("UPDATE users SET status = 'suspended' WHERE id = $1", [U["SX-ADMIN-A"]]),
+        status: 403,
+        code: "PRIVILEGE_ESCALATION",
+        reason: "ACTOR_INACTIVE",
+        verify: () => noGrantWritten("S1-17b", target, before),
+      });
+      await pool.query("UPDATE users SET status = 'active' WHERE id = $1", [U["SX-ADMIN-A"]]);
+    }
+
+    // (c, d, e) Provisionnement par l'Admin Pays : rôle retiré, compte suspendu, pays modifié.
+    const provisionBody = (tag) => ({
+      firstName: "S17",
+      lastName: tag,
+      email: `s17.prov.${tag}@exemple.invalid`,
+      temporaryPassword: SECRET,
+      roleKey: "SCHOOL_ADMIN",
+      countryCode: "CD",
+      schoolCode: S.B.school_code,
+    });
+    const noAccountCreated = async (label, tag) =>
+      check(
+        (await pool.query("SELECT 1 FROM users WHERE email = $1", [`s17.prov.${tag}@exemple.invalid`])).rowCount === 0,
+        `${label} : aucun compte ni rôle créé`,
+      );
+    const lockPays = (h) => h.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [U["SX-PAYS-CD"]]);
+    const PAYS_CD4 = await login("SX-PAYS-CD");
+    await concurrentRefusal("S1-17c retrait concurrent du rôle de l'acteur pendant un provisionnement", {
+      prepare: lockPays,
+      request: () => provision(PAYS_CD4, provisionBody("c")),
+      mutate: (h) =>
+        h.query(
+          "UPDATE user_roles SET status = 'revoked', revoked_at = NOW() WHERE user_id = $1 AND role_key = 'COUNTRY_ADMIN' AND status = 'active'",
+          [U["SX-PAYS-CD"]],
+        ),
+      status: 403,
+      code: "PRIVILEGE_ESCALATION",
+      reason: "ACTOR_NOT_IN_TARGET_SCHOOL",
+      verify: () => noAccountCreated("S1-17c", "c"),
+    });
+    await pool.query("UPDATE user_roles SET status = 'active', revoked_at = NULL WHERE user_id = $1 AND role_key = 'COUNTRY_ADMIN'", [U["SX-PAYS-CD"]]);
+    await concurrentRefusal("S1-17d suspension concurrente de l'acteur pendant un provisionnement", {
+      prepare: lockPays,
+      request: () => provision(PAYS_CD4, provisionBody("d")),
+      mutate: (h) => h.query("UPDATE users SET status = 'suspended' WHERE id = $1", [U["SX-PAYS-CD"]]),
+      status: 403,
+      code: "PRIVILEGE_ESCALATION",
+      reason: "ACTOR_INACTIVE",
+      verify: () => noAccountCreated("S1-17d", "d"),
+    });
+    await pool.query("UPDATE users SET status = 'active' WHERE id = $1", [U["SX-PAYS-CD"]]);
+    const paysProfile = (await pool.query("SELECT profile_payload FROM users WHERE id = $1", [U["SX-PAYS-CD"]])).rows[0].profile_payload;
+    await concurrentRefusal("S1-17e changement concurrent du pays de l'acteur pendant un provisionnement", {
+      prepare: lockPays,
+      request: () => provision(PAYS_CD4, provisionBody("e")),
+      mutate: (h) =>
+        h.query("UPDATE users SET profile_payload = $2::jsonb WHERE id = $1", [
+          U["SX-PAYS-CD"],
+          JSON.stringify({ ...paysProfile, countryCode: "BI", countryScope: "BI" }),
+        ]),
+      status: 403,
+      code: "PRIVILEGE_ESCALATION",
+      reason: "ACTOR_SCOPE_CHANGED",
+      verify: () => noAccountCreated("S1-17e", "e"),
+    });
+    await pool.query("UPDATE users SET profile_payload = $2::jsonb WHERE id = $1", [U["SX-PAYS-CD"], JSON.stringify(paysProfile)]);
+    expectStatus(await provision(await login("SX-PAYS-CD"), provisionBody("ok")), 201, "S1-17 Admin Pays rétabli : provisionnement accepté");
+
+    // (f) Réaffectation concurrente de la cible pendant une attribution.
+    {
+      const ADA5 = await login("SX-ADMIN-A", "A");
+      const target = await newTarget("f");
+      await concurrentRefusal("S1-17f réaffectation concurrente de la cible pendant une attribution", {
+        prepare: (h) => h.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [target]),
+        request: () => grant(ADA5, target, "SECRETARY"),
+        mutate: (h) => h.query("UPDATE users SET school_id = $2 WHERE id = $1", [target, S.B.id]),
+        status: 403,
+        code: "TENANT_MISMATCH",
+        verify: async () => check((await activeRoles(target)).length === 0, "S1-17f : aucun rôle attribué"),
+      });
+      await pool.query("UPDATE users SET school_id = $2 WHERE id = $1", [target, S.A.id]);
+    }
+
+    // (g) LOT C : portée restreinte. Un enseignant doté exceptionnellement de la gestion
+    // des utilisateurs ne peut pas déléguer TEACHER : l'inclusion des classes affectées
+    // (les siennes, celles de la cible) n'est pas démontrable ⇒ refus (fail-closed).
+    {
+      await pool.query(
+        `INSERT INTO role_module_permissions (role_key, scope_type, country_id, school_id, module_key, can_create, can_read, can_update, can_delete, status, created_by, updated_by)
+         VALUES ('TEACHER','school',$1,$2,'users',TRUE,TRUE,TRUE,FALSE,'active','s1-r4c','s1-r4c')`,
+        [S.A.country_id, S.A.id],
+      );
+      const TEA = await login("SX-TEACHER-A", "A");
+      check(((await effective(TEA)).permissions ?? []).includes("Utilisateurs:UPDATE"), "S1-17g enseignant doté de Utilisateurs:UPDATE (surcharge)");
+      const target = await newTarget("g");
+      const refusal = await expectEscalationRefused("S1-17g enseignant gestionnaire d'utilisateurs attribue TEACHER", () => grant(TEA, target, "TEACHER"), {
+        reason: "EXCEEDS_ACTOR",
+      });
+      const excess = refusal.data?.details?.excess ?? [];
+      check(
+        excess.length > 0 && excess.every((entry) => entry.targetScope === "assigned_classes" && entry.actorScopes.includes("assigned_classes")),
+        "S1-17g portées restreintes de même catégorie : inclusion non démontrée, refus",
+      );
+      await pool.query("DELETE FROM role_module_permissions WHERE created_by = 's1-r4c'");
+    }
+    ok("S1-17 révision 4 : acteur verrouillé et revalidé (statut, rôle, pays, droit d'opération), cible revalidée, portées restreintes fail-closed");
+
     // ── Audit des refus : présent, sans secret ──
     const auditRows = await pool.query("SELECT new_value::text AS v FROM audit_logs WHERE action = 'delegation_refused'");
     check(auditRows.rowCount > 0, "AUDIT refus journalisés");

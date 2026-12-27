@@ -56,7 +56,7 @@ before(async () => {
 });
 const DELEGATION_ACTORS = [
   { userId: "super", roleKey: "SUPER_ADMIN", schoolId: null },
-  { userId: "admin-pays", roleKey: "COUNTRY_ADMIN", schoolId: null },
+  { userId: "admin-pays", roleKey: "COUNTRY_ADMIN", schoolId: null, countryCode: "CD" },
   { userId: "admin-school", roleKey: "SCHOOL_ADMIN", schoolId: "school-cd" },
 ];
 

@@ -293,6 +293,11 @@ function createClientsMemoryStore(seed = {}) {
       async lockUsersForDelegation() {
         return [];
       },
+      async getDelegationActorState(id) {
+        const row = tables.users.find((user) => user.id === id);
+        if (!row) return null;
+        return { id: row.id, status: row.status, school_id: row.school_id, profile_payload: row.profile_payload };
+      },
       async lockDelegationRbacScopes() {
         return undefined;
       },

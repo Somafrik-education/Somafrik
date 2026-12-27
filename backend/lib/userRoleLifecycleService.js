@@ -453,6 +453,9 @@ async function grantRole(store, userId, rawPayload, principal, auditMeta) {
     }
 
     const beforeKeys = await loadRoleKeys(tx, locked.id);
+    // RBAC-PROFILS-01 / S1 (révision 4) : périmètre de la cible revalidé sur la ligne
+    // verrouillée (une réaffectation concurrente ne laisse pas une décision périmée).
+    assertUsersTargetAccess(attached, { ...targetFromUserRow(locked), roleKeys: beforeKeys });
     const already = beforeKeys.includes(roleKey);
     if (already) {
       throw createUserRoleError(409, "Ce rôle est déjà attribué.", USER_ROLE_ERROR.ROLE_ALREADY_GRANTED);
@@ -618,6 +621,9 @@ async function revokeRole(store, userId, rawPayload, principal, auditMeta) {
     }
 
     const beforeKeys = await loadRoleKeys(tx, locked.id);
+    // RBAC-PROFILS-01 / S1 (révision 4) : périmètre de la cible revalidé sur la ligne
+    // verrouillée (une réaffectation concurrente ne laisse pas une décision périmée).
+    assertUsersTargetAccess(attached, { ...targetFromUserRow(locked), roleKeys: beforeKeys });
     if (!beforeKeys.includes(roleKey)) {
       throw createUserRoleError(404, "Ce rôle n'est pas attribué.", USER_ROLE_ERROR.ROLE_NOT_GRANTED);
     }

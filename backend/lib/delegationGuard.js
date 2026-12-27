@@ -33,7 +33,8 @@
  */
 
 const { createFunctionalRbacPgStore } = require("../db/functionalRbacPgStore");
-const { createClientsError } = require("./clientsManagement");
+const { createClientsError, parsePayload, resolvePrincipalCountryCode, toDbStatus } = require("./clientsManagement");
+const { getCountryCodeFromScope } = require("./countryScope");
 const { toRoleKey, isKnownRoleKey } = require("./userRoleLifecycle");
 const { functionalRbacScopeLockKey } = require("./functionalRbacManagement");
 
@@ -46,6 +47,10 @@ const DELEGATION_REASON = Object.freeze({
   TARGET_UNRESOLVED: "TARGET_UNRESOLVED",
   TARGET_SCHOOL_UNRESOLVED: "TARGET_SCHOOL_UNRESOLVED",
   RESOLUTION_UNAVAILABLE: "RESOLUTION_UNAVAILABLE",
+  // Révision 4 : autorité de l'acteur revalidée sous verrou, dans la transaction.
+  ACTOR_INACTIVE: "ACTOR_INACTIVE",
+  ACTOR_NOT_AUTHORIZED: "ACTOR_NOT_AUTHORIZED",
+  ACTOR_SCOPE_CHANGED: "ACTOR_SCOPE_CHANGED",
 });
 
 const BUSINESS_SCOPE = Object.freeze({
@@ -89,6 +94,20 @@ const SCHOOL_ADMIN_DELEGATION_AUTHORITY = Object.freeze({
 
 const DELEGATION_OPERATIONS = Object.freeze(["grant", "revoke", "provision", "reassign", "reactivate", "catalogue"]);
 
+/**
+ * Révision 4 : droit d'effectuer l'opération elle-même, revalidé dans la transaction
+ * avec la même règle que la porte HTTP (`rbacService.canAccess`), mais sur les rôles
+ * et la matrice relus sous verrou. La création d'enseignant passe par l'attribution :
+ * elle exige donc aussi le droit d'attribuer. Le catalogue (lecture) n'écrit rien.
+ */
+const OPERATION_ROUTE_KEYS = Object.freeze({
+  grant: "POST /api/backoffice/users/:userId/roles/grant",
+  revoke: "POST /api/backoffice/users/:userId/roles/revoke",
+  provision: "POST /api/backoffice/users/provision",
+  reassign: "POST /api/backoffice/users/:userId/reassign-school",
+  reactivate: "PATCH /api/backoffice/users/:userId",
+});
+
 function asTrimmed(value) {
   return String(value ?? "").trim();
 }
@@ -97,11 +116,16 @@ function actorIdOf(principal) {
   return asTrimmed(principal?.sub || principal?.id || principal?.userId);
 }
 
+const REFUSAL_MESSAGES = Object.freeze({
+  EXCEEDS_ACTOR: "Délégation refusée : ce rôle donne des droits que vous ne détenez pas dans cet établissement.",
+  ACTOR_INACTIVE: "Délégation refusée : votre compte n'est plus actif.",
+  ACTOR_NOT_AUTHORIZED: "Délégation refusée : vous ne détenez plus le droit d'effectuer cette opération.",
+  ACTOR_SCOPE_CHANGED: "Délégation refusée : votre périmètre a changé.",
+});
+
 function escalationError(reason, details = {}) {
   const message =
-    reason === DELEGATION_REASON.EXCEEDS_ACTOR
-      ? "Délégation refusée : ce rôle donne des droits que vous ne détenez pas dans cet établissement."
-      : "Délégation refusée : droits ou périmètre impossibles à établir de façon fiable.";
+    REFUSAL_MESSAGES[reason] ?? "Délégation refusée : droits ou périmètre impossibles à établir de façon fiable.";
   return createClientsError(403, message, PRIVILEGE_ESCALATION, { reason, ...details });
 }
 
@@ -117,10 +141,15 @@ function businessScopeOf(roleKey, side) {
   return side === "target" ? BUSINESS_SCOPE.ESTABLISHMENT : null;
 }
 
+/**
+ * Seule la portée établissement couvre une autre portée. Deux portées restreintes de
+ * même catégorie (ex. deux enseignants) ne prouvent pas que les périmètres réels
+ * (classes affectées, famille, soi) sont inclus l'un dans l'autre : refus
+ * (fail-closed, révision 4). La comparaison des périmètres réels relève de S2.
+ */
 function scopeCovers(actorScope, targetScope) {
   if (!actorScope || !targetScope) return false;
-  if (actorScope === BUSINESS_SCOPE.ESTABLISHMENT) return true;
-  return actorScope === targetScope;
+  return actorScope === BUSINESS_SCOPE.ESTABLISHMENT;
 }
 
 /**
@@ -177,6 +206,8 @@ function permissionTokens(resolved) {
  *   listActiveUserRoleKeys(id)              (plateforme)
  *   listDelegationCatalogRows()             catalogue (FOR SHARE en PostgreSQL)
  *   lockDelegationRbacScopes(keys)          verrous consultatifs partagés (PostgreSQL)
+ *   lockUsersForDelegation(ids)             verrou de ligne des comptes (FOR UPDATE)
+ *   getDelegationActorState(id)             statut et profil de l'acteur relus en base
  * Toute primitive absente ⇒ refus (fail-closed).
  */
 async function resolveRoleRights(repo, roleKey, school) {
@@ -199,15 +230,93 @@ function requirePrimitive(tx, name) {
   return tx[name].bind(tx);
 }
 
+function rbacScopeStore(repo) {
+  if (!repo) return null;
+  if (typeof repo.getFunctionalRbacStore === "function") return repo.getFunctionalRbacStore();
+  if (typeof repo.query === "function") return createFunctionalRbacPgStore(repo);
+  return null;
+}
+
+function actorCountryOf(state) {
+  const profile = parsePayload(state?.profile_payload ?? state?.profilePayload);
+  return asTrimmed(
+    getCountryCodeFromScope(profile.countryScope) || getCountryCodeFromScope(profile.countryCode) || "",
+  ).toUpperCase();
+}
+
+/**
+ * Verrouille l'acteur (FOR UPDATE, déjà détenu si l'appelant l'a pris) puis relit son
+ * état : une suspension, un archivage ou un retrait de rôle concurrent est sérialisé
+ * avant la décision. Compte absent ou non actif ⇒ refus.
+ */
+async function lockAndReadActor(tx, actorId) {
+  const lockUsers = requirePrimitive(tx, "lockUsersForDelegation");
+  const readActor = requirePrimitive(tx, "getDelegationActorState");
+  await lockUsers([actorId]);
+  const state = await readActor(actorId);
+  if (!state) return { reason: DELEGATION_REASON.ACTOR_UNRESOLVED };
+  const status = asTrimmed(state.status);
+  if (!status || toDbStatus(status) !== "active") return { reason: DELEGATION_REASON.ACTOR_INACTIVE };
+  return { state };
+}
+
+/** Droit d'effectuer l'opération, recalculé sur les rôles relus (même règle que la porte HTTP). */
+async function actorHoldsOperationRight(repo, principal, operation, roleKeys, scope = {}) {
+  const routeKey = OPERATION_ROUTE_KEYS[operation];
+  if (!routeKey) return true;
+  if (!repo || !roleKeys.length) return false;
+  const { resolveEffectivePermissionsForPrincipal } = require("./functionalRbacService");
+  const { RbacService } = require("../services/rbacService");
+  const resolved = await resolveEffectivePermissionsForPrincipal(repo, {
+    roleKeys,
+    schoolId: scope.schoolId ?? null,
+    schoolCode: scope.schoolCode ?? null,
+    countryCode: scope.countryCode ?? null,
+  });
+  const permissions = Array.isArray(resolved?.permissions) ? resolved.permissions : [];
+  return new RbacService().canAccess({ ...principal, permissions }, routeKey);
+}
+
+async function schoolCountryCodeOf(repo, schoolCode) {
+  const store = rbacScopeStore(repo);
+  if (!store || !schoolCode) return "";
+  const resolved = await store.resolveCountryAndSchool({ schoolCode });
+  return asTrimmed(resolved?.school?.country_code ?? resolved?.country?.code).toUpperCase();
+}
+
 async function platformException(tx, actorId, targetKey) {
   const listAll = requirePrimitive(tx, "listActiveUserRoleKeys");
   const live = ((await listAll(actorId)) ?? []).map((key) => toRoleKey(key));
   for (const [platformKey, allowed] of Object.entries(PLATFORM_DELEGATION_EXCEPTIONS)) {
     if (live.includes(platformKey) && allowed.includes(targetKey)) {
-      return `PLATFORM_${platformKey}`;
+      return { exception: `PLATFORM_${platformKey}`, platformKey };
     }
   }
   return null;
+}
+
+/**
+ * Révision 4 : l'exception plateforme ne vaut que pour un compte actif (déjà vérifié),
+ * dont le rôle est relu en base, dans son périmètre pays relu en base, et qui détient
+ * encore le droit d'effectuer l'opération.
+ */
+async function revalidatePlatformActor(tx, principal, { operation, platformKey, state, school }) {
+  const repo = requirePrimitive(tx, "delegationRepository")();
+  if (!repo) return DELEGATION_REASON.RESOLUTION_UNAVAILABLE;
+  let countryCode = null;
+  if (platformKey === "COUNTRY_ADMIN") {
+    countryCode = actorCountryOf(state);
+    if (!countryCode || countryCode !== resolvePrincipalCountryCode(principal)) {
+      return DELEGATION_REASON.ACTOR_SCOPE_CHANGED;
+    }
+    const schoolCode = asTrimmed(school?.school_code ?? school?.schoolCode ?? school?.code);
+    if (schoolCode && schoolCode !== "*") {
+      const schoolCountry = await schoolCountryCodeOf(repo, schoolCode);
+      if (schoolCountry !== countryCode) return DELEGATION_REASON.ACTOR_SCOPE_CHANGED;
+    }
+  }
+  const allowed = await actorHoldsOperationRight(repo, principal, operation, [platformKey], { countryCode });
+  return allowed ? null : DELEGATION_REASON.ACTOR_NOT_AUTHORIZED;
 }
 
 /**
@@ -223,8 +332,27 @@ async function evaluateDelegation(tx, principal, { operation, targetRoleKey, req
   if (!targetKey) return { allowed: false, reason: DELEGATION_REASON.TARGET_UNRESOLVED };
   if (!actorId) return { allowed: false, reason: DELEGATION_REASON.ACTOR_UNRESOLVED };
 
-  const exception = await platformException(tx, actorId, targetKey);
-  if (exception) return { allowed: true, exception };
+  // Écriture : l'acteur est verrouillé et relu AVANT toute décision.
+  let actorState = null;
+  if (lock) {
+    const actor = await lockAndReadActor(tx, actorId);
+    if (actor.reason) return { allowed: false, reason: actor.reason };
+    actorState = actor.state;
+  }
+
+  const platform = await platformException(tx, actorId, targetKey);
+  if (platform) {
+    if (lock) {
+      const refusal = await revalidatePlatformActor(tx, principal, {
+        operation,
+        platformKey: platform.platformKey,
+        state: actorState,
+        school,
+      });
+      if (refusal) return { allowed: false, reason: refusal };
+    }
+    return { allowed: true, exception: platform.exception };
+  }
 
   const schoolId = asTrimmed(school?.id);
   const schoolCode = asTrimmed(school?.school_code ?? school?.schoolCode ?? school?.code);
@@ -292,6 +420,9 @@ async function evaluateDelegation(tx, principal, { operation, targetRoleKey, req
     carriers.push({ roleKey, scope: businessScopeOf(roleKey, "actor"), tokens: permissionTokens(rights) });
   }
   if (!carriers.length) return { allowed: false, reason: DELEGATION_REASON.ACTOR_UNRESOLVED };
+  if (lock && !(await actorHoldsOperationRight(repo, principal, operation, actorKeys, { schoolId, schoolCode }))) {
+    return { allowed: false, reason: DELEGATION_REASON.ACTOR_NOT_AUTHORIZED };
+  }
 
   const targetRow = catalog.resolve(targetKey);
   const authority =
@@ -377,6 +508,7 @@ module.exports = {
   RESTRICTED_BUSINESS_SCOPE,
   PLATFORM_DELEGATION_EXCEPTIONS,
   SCHOOL_ADMIN_DELEGATION_AUTHORITY,
+  OPERATION_ROUTE_KEYS,
   businessScopeOf,
   scopeCovers,
   indexCatalog,

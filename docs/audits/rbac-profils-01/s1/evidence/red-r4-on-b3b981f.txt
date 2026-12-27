@@ -1,0 +1,32 @@
+ÉCART S1-17a retrait concurrent de Utilisateurs:UPDATE pendant une attribution : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-17a retrait concurrent de Utilisateurs:UPDATE pendant une attribution : motif ACTOR_NOT_AUTHORIZED (reçu undefined)
+ÉCART S1-17a retrait concurrent de Utilisateurs:UPDATE pendant une attribution : refus journalisé (survit au rollback)
+ÉCART S1-17a : aucun rôle attribué
+ÉCART S1-17a : compte cible inchangé
+ÉCART S1-17a droit rétabli : la même attribution est acceptée : attendu 200, reçu 409 ROLE_ALREADY_GRANTED
+ÉCART S1-17b suspension concurrente de l'acteur pendant une attribution : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-17b suspension concurrente de l'acteur pendant une attribution : motif ACTOR_INACTIVE (reçu undefined)
+ÉCART S1-17b suspension concurrente de l'acteur pendant une attribution : refus journalisé (survit au rollback)
+ÉCART S1-17b : aucun rôle attribué
+ÉCART S1-17b : compte cible inchangé
+ÉCART S1-17c retrait concurrent du rôle de l'acteur pendant un provisionnement : attendu 403 PRIVILEGE_ESCALATION, reçu 201 
+ÉCART S1-17c retrait concurrent du rôle de l'acteur pendant un provisionnement : motif ACTOR_NOT_IN_TARGET_SCHOOL (reçu undefined)
+ÉCART S1-17c retrait concurrent du rôle de l'acteur pendant un provisionnement : refus journalisé (survit au rollback)
+ÉCART S1-17c : aucun compte ni rôle créé
+ÉCART S1-17d suspension concurrente de l'acteur pendant un provisionnement : attendu 403 PRIVILEGE_ESCALATION, reçu 201 
+ÉCART S1-17d suspension concurrente de l'acteur pendant un provisionnement : motif ACTOR_INACTIVE (reçu undefined)
+ÉCART S1-17d suspension concurrente de l'acteur pendant un provisionnement : refus journalisé (survit au rollback)
+ÉCART S1-17d : aucun compte ni rôle créé
+ÉCART S1-17e changement concurrent du pays de l'acteur pendant un provisionnement : attendu 403 PRIVILEGE_ESCALATION, reçu 201 
+ÉCART S1-17e changement concurrent du pays de l'acteur pendant un provisionnement : motif ACTOR_SCOPE_CHANGED (reçu undefined)
+ÉCART S1-17e changement concurrent du pays de l'acteur pendant un provisionnement : refus journalisé (survit au rollback)
+ÉCART S1-17e : aucun compte ni rôle créé
+ÉCART S1-17f réaffectation concurrente de la cible pendant une attribution : attendu 403 TENANT_MISMATCH, reçu 403 PRIVILEGE_ESCALATION
+ÉCART S1-17g enseignant gestionnaire d'utilisateurs attribue TEACHER : attendu 403 PRIVILEGE_ESCALATION, reçu 200 
+ÉCART S1-17g enseignant gestionnaire d'utilisateurs attribue TEACHER : motif EXCEEDS_ACTOR (reçu undefined)
+ÉCART S1-17g enseignant gestionnaire d'utilisateurs attribue TEACHER : aucune écriture sur users
+ÉCART S1-17g enseignant gestionnaire d'utilisateurs attribue TEACHER : aucune écriture sur user_roles
+ÉCART S1-17g enseignant gestionnaire d'utilisateurs attribue TEACHER : aucune écriture sur teachers
+ÉCART S1-17g enseignant gestionnaire d'utilisateurs attribue TEACHER : refus journalisé (survit au rollback)
+ÉCART S1-17g portées restreintes de même catégorie : inclusion non démontrée, refus
+rbacProfilsSecurity.http.pg.test.js: REPRO 31 écart(s)

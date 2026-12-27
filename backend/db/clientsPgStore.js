@@ -206,6 +206,11 @@ function createClientsPgStore(repo) {
         // Ordre stable (id) : pas d'interblocage entre attributions croisées.
         return all(`SELECT id FROM users WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`, [list]);
       },
+      async getDelegationActorState(id) {
+        const userId = uuidOrNull(id);
+        if (!userId) return null;
+        return one(`SELECT id, status, school_id, profile_payload FROM users WHERE id = $1::uuid`, [userId]);
+      },
       async lockDelegationRbacScopes(keys) {
         // Partagé ici, exclusif dans lockFunctionalRbacScope : une écriture de matrice
         // concurrente attend la fin de l'attribution (et inversement).
