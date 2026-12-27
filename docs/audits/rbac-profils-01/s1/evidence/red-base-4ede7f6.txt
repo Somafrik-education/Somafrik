@@ -168,5 +168,14 @@
 ÉCART S1-17g enseignant gestionnaire d'utilisateurs attribue TEACHER : aucune écriture sur teachers
 ÉCART S1-17g enseignant gestionnaire d'utilisateurs attribue TEACHER : refus journalisé (survit au rollback)
 ÉCART S1-17g portées restreintes de même catégorie : inclusion non démontrée, refus
+ÉCART S1-18 retrait concurrent de Utilisateurs:CREATE (UPDATE conservé) pendant une création d'enseignant : décision en attente du verrou (prise après la modification concurrente)
+ÉCART S1-18 retrait concurrent de Utilisateurs:CREATE (UPDATE conservé) pendant une création d'enseignant : attendu 403 PRIVILEGE_ESCALATION, reçu 201 
+ÉCART S1-18 retrait concurrent de Utilisateurs:CREATE (UPDATE conservé) pendant une création d'enseignant : motif ACTOR_NOT_AUTHORIZED (reçu undefined)
+ÉCART S1-18 retrait concurrent de Utilisateurs:CREATE (UPDATE conservé) pendant une création d'enseignant : refus journalisé (survit au rollback)
+ÉCART S1-18 aucune écriture persistée dans users
+ÉCART S1-18 aucune écriture persistée dans user_roles
+ÉCART S1-18 aucune écriture persistée dans teachers
+ÉCART S1-18 aucun compte enseignant créé
+ÉCART S1-18 refus journalisé avec son motif, conservé après rollback
 ÉCART AUDIT refus journalisés
-rbacProfilsSecurity.http.pg.test.js: REPRO 171 écart(s)
+rbacProfilsSecurity.http.pg.test.js: REPRO 180 écart(s)

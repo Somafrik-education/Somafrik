@@ -35,6 +35,11 @@ Droit d'opération exigé (`OPERATION_ROUTE_KEYS`) : attribution, retrait, réac
 depuis un compte (`create-teacher`) attribue TEACHER, donc exige aussi le droit d'attribution ; tous les rôles natifs qui ont
 `Utilisateurs:CREATE` ont aussi `Utilisateurs:UPDATE` (mesuré) — aucun changement de comportement pour eux.
 
+Révision 5 : `create-teacher` exige **les deux** droits — création (clé de route `POST /api/backoffice/users/create-teacher`,
+`Utilisateurs:CREATE`) **et** attribution (`Utilisateurs:UPDATE`) —, revalidés **ensemble**, dans la même transaction, après
+acquisition des verrous (option serveur `alsoRequire: ["createTeacher"]`, jamais lue dans la requête ; chaque droit doit être
+détenu, jamais l'un ou l'autre). Une surcharge d'établissement peut en effet retirer CREATE en laissant UPDATE.
+
 ## 2. Exceptions — explicites, bornées, testées
 
 | Exception | Bornes | Preuve |
@@ -120,6 +125,22 @@ l'absence d'écriture :
 
 Relevé rouge : `evidence/red-r4-on-b3b981f.txt` (31 écarts, tous dans S1-17).
 
+Révision 5 (S1-18, même protocole) :
+
+| Scénario | Résultat attendu (HEAD) | Sur `c6f6bfb` (révision 4) |
+|---|---|---|
+| S1-18 création d'enseignant par l'Admin School ; retrait concurrent de `Utilisateurs:CREATE` (UPDATE conservé, vérifié) | 403 `ACTOR_NOT_AUTHORIZED` ; `users`, `user_roles`, `teachers` inchangés ; refus journalisé avec son motif, conservé après rollback ; droit rétabli → 201 avec rôle TEACHER | 201 (compte, rôle et profil enseignant persistés) |
+
+Relevé rouge : `evidence/red-r5-on-c6f6bfb.txt` (8 écarts, tous dans S1-18).
+
+**Défaut mis au jour par S1-18 et corrigé (révision 5).** Dans `create-teacher`, l'attribution s'exécute dans la transaction
+englobante, qui tient le verrou `FOR UPDATE` du compte de l'acteur. Le journal de refus, écrit sur une connexion distincte
+**avant** le rollback de cette transaction, attendait ce verrou (contrôle de clé étrangère `audit_logs.user_id`) pendant que la
+transaction attendait le journal : interblocage applicatif, invisible pour PostgreSQL ; la requête restait bloquée jusqu'au délai
+HTTP. Tout refus D4 d'une création d'enseignant était concerné (révision 4 incluse). Correctif : dans ce chemin, le refus est
+journalisé **après** le rollback de la transaction englobante (verrous libérés), toujours sur une connexion distincte ; les autres
+chemins (transaction propre) sont inchangés.
+
 Refus : `delegation_refused` écrit sur une **connexion distincte** (`recordAuditDetached`), donc conservé malgré le ROLLBACK ;
 contenu : opération, motif, clé du rôle, jetons excédentaires, acteur, cible, horodatage — aucun jeton ni secret (vérifié).
 Chaque refus du banc vérifie l'empreinte de `users`, `user_roles`, `role_module_permissions`, `establishment_roles`,
@@ -149,10 +170,12 @@ aucun SKIP). Inclus d'office par `ci-pg-select` (`SECURITY_CORE`).
 | S1-14 | Catalogues (Web et Mobile) = écriture |
 | S1-15, S1-15X | Admin School : tous les rôles natifs ; autorité de délégation bornée, sans exécution, contournements |
 | S1-17 (révision 4) | Acteur verrouillé et revalidé (droit d'opération, suspension, rôle, pays), cible revalidée, portées restreintes fail-closed (§5) |
+| S1-18 (révision 5) | Création d'enseignant : CREATE et UPDATE revalidés ensemble sous verrou ; retrait concurrent de CREATE refusé sans écriture, refus journalisé après rollback (§5) |
 | G-13 / G-13b, FAM-1..4, S1-16, AUDIT | Secrétaire, rôles famille, Superadmin / Admin Pays, journal sans secret |
 
-RED (base `4ede7f6`, mode relevé, banc de la révision 4) : `evidence/red-base-4ede7f6.txt` — 171 écarts (138 avant S1-17, 33 dans S1-17).
-RED révision 4 (`b3b981f`, mode relevé) : `evidence/red-r4-on-b3b981f.txt` — 31 écarts. GREEN au HEAD : `evidence/green-head.txt`.
+RED (base `4ede7f6`, mode relevé, banc de la révision 5) : `evidence/red-base-4ede7f6.txt` — 180 écarts (138 avant S1-17, 33 dans S1-17, 9 dans S1-18).
+RED révision 4 (`b3b981f`, mode relevé) : `evidence/red-r4-on-b3b981f.txt` — 31 écarts.
+RED révision 5 (`c6f6bfb`, mode relevé) : `evidence/red-r5-on-c6f6bfb.txt` — 8 écarts. GREEN au HEAD : `evidence/green-head.txt` (22 groupes).
 
 Tests unitaires : `delegationGuard.test.js` (portées restreintes fail-closed, droit d'opération par clé de route). Les fixtures
 mémoire inscrivent un compte **actif** minimal pour chaque acteur (jamais un compte existant modifié) ; seule assertion de
