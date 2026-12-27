@@ -38,3 +38,11 @@ test("droit d'opération : chaque écriture est rattachée à la clé de sa rout
   }
   assert.equal(OPERATION_ROUTE_KEYS.catalogue, undefined, "le catalogue (lecture) n'exige pas de droit d'écriture");
 });
+
+test("création d'enseignant : exige Utilisateurs:CREATE, l'attribution exige Utilisateurs:UPDATE (révision 5)", () => {
+  const { RbacService } = require("../services/rbacService");
+  const service = new RbacService();
+  const updateOnly = { role: "Admin School", permissions: ["Utilisateurs:READ", "Utilisateurs:UPDATE"] };
+  assert.equal(service.canAccess(updateOnly, OPERATION_ROUTE_KEYS.grant), true);
+  assert.equal(service.canAccess(updateOnly, OPERATION_ROUTE_KEYS.createTeacher), false);
+});

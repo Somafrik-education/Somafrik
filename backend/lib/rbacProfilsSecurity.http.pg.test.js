@@ -1085,6 +1085,70 @@ async function main() {
     }
     ok("S1-17 révision 4 : acteur verrouillé et revalidé (statut, rôle, pays, droit d'opération), cible revalidée, portées restreintes fail-closed");
 
+    // ── S1-18 (révision 5) : création d'enseignant — CREATE et UPDATE revalidés ensemble sous verrou ──
+    // Retrait concurrent de Utilisateurs:CREATE (UPDATE conservé) pendant la création : refus,
+    // aucune identité, aucun rôle, aucun profil enseignant ; refus journalisé ; droit rétabli → 201.
+    {
+      const ADA6 = await login("SX-ADMIN-A", "A");
+      const teacherBody = (tag) => ({
+        firstName: "S18",
+        lastName: tag,
+        email: `s18.${tag}@exemple.invalid`,
+        phone: tag === "refus" ? "+243810000981" : "+243810000982",
+      });
+      const createTeacher = (tag) => http("/backoffice/users/create-teacher", { method: "POST", token: ADA6, body: teacherBody(tag) });
+      const tablesState = async () => {
+        const out = {};
+        for (const table of ["users", "user_roles", "teachers"]) {
+          const { rows } = await pool.query(
+            `SELECT count(*)::int AS n, coalesce(md5(string_agg(t::text, '|' ORDER BY t::text)), '') AS h FROM ${table} t`,
+          );
+          out[table] = `${rows[0].n}:${rows[0].h}`;
+        }
+        return out;
+      };
+      const before = await tablesState();
+      await concurrentRefusal("S1-18 retrait concurrent de Utilisateurs:CREATE (UPDATE conservé) pendant une création d'enseignant", {
+        prepare: (h) =>
+          h.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 88224601))", [
+            scopeLockKey({ roleKey: "SCHOOL_ADMIN", scopeType: "school", countryId: S.A.country_id, schoolId: S.A.id }),
+          ]),
+        request: () => createTeacher("refus"),
+        mutate: (h) =>
+          h.query(
+            `INSERT INTO role_module_permissions (role_key, scope_type, country_id, school_id, module_key, can_create, can_read, can_update, can_delete, status, created_by, updated_by)
+             VALUES ('SCHOOL_ADMIN','school',$1,$2,'users',FALSE,TRUE,TRUE,FALSE,'active','s1-r5','s1-r5')`,
+            [S.A.country_id, S.A.id],
+          ),
+        status: 403,
+        code: "PRIVILEGE_ESCALATION",
+        reason: "ACTOR_NOT_AUTHORIZED",
+        verify: async () => {
+          const after = await tablesState();
+          for (const table of ["users", "user_roles", "teachers"]) {
+            check(after[table] === before[table], `S1-18 aucune écriture persistée dans ${table}`);
+          }
+          check(
+            (await pool.query("SELECT 1 FROM users WHERE email = 's18.refus@exemple.invalid'")).rowCount === 0,
+            "S1-18 aucun compte enseignant créé",
+          );
+        },
+      });
+      const lastRefusal = await pool.query(
+        "SELECT new_value::text AS v FROM audit_logs WHERE action = 'delegation_refused' ORDER BY created_at DESC LIMIT 1",
+      );
+      check(/ACTOR_NOT_AUTHORIZED/.test(lastRefusal.rows[0]?.v ?? ""), "S1-18 refus journalisé avec son motif, conservé après rollback");
+      check(
+        (await pool.query("SELECT 1 FROM role_module_permissions WHERE created_by = 's1-r5' AND can_update = TRUE AND can_create = FALSE")).rowCount === 1,
+        "S1-18 surcharge : UPDATE conservé, seul CREATE retiré",
+      );
+      await pool.query("DELETE FROM role_module_permissions WHERE created_by = 's1-r5'");
+      const restored = await createTeacher("ok");
+      expectStatus(restored, 201, "S1-18 droit rétabli : création d'enseignant acceptée");
+      check((await activeRoles(restored.data?.user?.id ?? restored.data?.id)).includes("TEACHER"), "S1-18 enseignant créé avec son rôle");
+    }
+    ok("S1-18 révision 5 : création d'enseignant — CREATE et UPDATE revalidés ensemble sous verrou");
+
     // ── Audit des refus : présent, sans secret ──
     const auditRows = await pool.query("SELECT new_value::text AS v FROM audit_logs WHERE action = 'delegation_refused'");
     check(auditRows.rowCount > 0, "AUDIT refus journalisés");

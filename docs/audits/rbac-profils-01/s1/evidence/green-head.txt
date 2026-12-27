@@ -18,5 +18,6 @@ OK G-13 / G-13b Secrétaire sans compétence d'attribution
 OK FAM rôles famille : restrictions inchangées (hors D4)
 OK S1-16 Superadmin / Admin Pays : compétences et restrictions conservées
 OK S1-17 révision 4 : acteur verrouillé et revalidé (statut, rôle, pays, droit d'opération), cible revalidée, portées restreintes fail-closed
+OK S1-18 révision 5 : création d'enseignant — CREATE et UPDATE revalidés ensemble sous verrou
 OK AUDIT refus présents, sans secret
-rbacProfilsSecurity.http.pg.test.js: 21 groupes OK
+rbacProfilsSecurity.http.pg.test.js: 22 groupes OK

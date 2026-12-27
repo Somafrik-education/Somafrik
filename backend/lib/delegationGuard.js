@@ -106,7 +106,19 @@ const OPERATION_ROUTE_KEYS = Object.freeze({
   provision: "POST /api/backoffice/users/provision",
   reassign: "POST /api/backoffice/users/:userId/reassign-school",
   reactivate: "PATCH /api/backoffice/users/:userId",
+  // Révision 5 : la création d'un enseignant (identité + attribution TEACHER) exige
+  // AUSSI le droit de création, revalidé sous verrou avec celui d'attribution.
+  createTeacher: "POST /api/backoffice/users/create-teacher",
 });
+
+/** Opérations dont le droit est exigé : l'opération elle-même + celles imposées par le serveur. */
+function requiredOperationsOf(operation, alsoRequire) {
+  const extra = Array.isArray(alsoRequire) ? alsoRequire : [];
+  for (const key of extra) {
+    if (!OPERATION_ROUTE_KEYS[key]) throw new Error(`droit d'opération inconnu : ${key}`);
+  }
+  return [...new Set([operation, ...extra])];
+}
 
 function asTrimmed(value) {
   return String(value ?? "").trim();
@@ -261,9 +273,11 @@ async function lockAndReadActor(tx, actorId) {
 }
 
 /** Droit d'effectuer l'opération, recalculé sur les rôles relus (même règle que la porte HTTP). */
-async function actorHoldsOperationRight(repo, principal, operation, roleKeys, scope = {}) {
-  const routeKey = OPERATION_ROUTE_KEYS[operation];
-  if (!routeKey) return true;
+async function actorHoldsOperationRight(repo, principal, operations, roleKeys, scope = {}) {
+  const routeKeys = (Array.isArray(operations) ? operations : [operations])
+    .map((operation) => OPERATION_ROUTE_KEYS[operation])
+    .filter(Boolean);
+  if (!routeKeys.length) return true;
   if (!repo || !roleKeys.length) return false;
   const { resolveEffectivePermissionsForPrincipal } = require("./functionalRbacService");
   const { RbacService } = require("../services/rbacService");
@@ -274,7 +288,9 @@ async function actorHoldsOperationRight(repo, principal, operation, roleKeys, sc
     countryCode: scope.countryCode ?? null,
   });
   const permissions = Array.isArray(resolved?.permissions) ? resolved.permissions : [];
-  return new RbacService().canAccess({ ...principal, permissions }, routeKey);
+  const rbac = new RbacService();
+  // Chaque droit exigé doit être détenu (jamais l'un OU l'autre).
+  return routeKeys.every((routeKey) => rbac.canAccess({ ...principal, permissions }, routeKey));
 }
 
 async function schoolCountryCodeOf(repo, schoolCode) {
@@ -300,7 +316,7 @@ async function platformException(tx, actorId, targetKey) {
  * dont le rôle est relu en base, dans son périmètre pays relu en base, et qui détient
  * encore le droit d'effectuer l'opération.
  */
-async function revalidatePlatformActor(tx, principal, { operation, platformKey, state, school }) {
+async function revalidatePlatformActor(tx, principal, { operations, platformKey, state, school }) {
   const repo = requirePrimitive(tx, "delegationRepository")();
   if (!repo) return DELEGATION_REASON.RESOLUTION_UNAVAILABLE;
   let countryCode = null;
@@ -315,7 +331,7 @@ async function revalidatePlatformActor(tx, principal, { operation, platformKey, 
       if (schoolCountry !== countryCode) return DELEGATION_REASON.ACTOR_SCOPE_CHANGED;
     }
   }
-  const allowed = await actorHoldsOperationRight(repo, principal, operation, [platformKey], { countryCode });
+  const allowed = await actorHoldsOperationRight(repo, principal, operations, [platformKey], { countryCode });
   return allowed ? null : DELEGATION_REASON.ACTOR_NOT_AUTHORIZED;
 }
 
@@ -323,10 +339,11 @@ async function revalidatePlatformActor(tx, principal, { operation, platformKey, 
  * Évalue (sans lever) la délégation d'un rôle. `lock` : verrouillage transactionnel.
  * @returns {Promise<{allowed: boolean, reason?: string, excess?: object[], exception?: string}>}
  */
-async function evaluateDelegation(tx, principal, { operation, targetRoleKey, requestedRole, school, lock = true }) {
+async function evaluateDelegation(tx, principal, { operation, targetRoleKey, requestedRole, school, lock = true, alsoRequire = [] }) {
   if (!DELEGATION_OPERATIONS.includes(operation)) {
     throw new Error(`opération de délégation inconnue : ${operation}`);
   }
+  const operations = requiredOperationsOf(operation, alsoRequire);
   const targetKey = toRoleKey(targetRoleKey);
   const actorId = actorIdOf(principal);
   if (!targetKey) return { allowed: false, reason: DELEGATION_REASON.TARGET_UNRESOLVED };
@@ -344,7 +361,7 @@ async function evaluateDelegation(tx, principal, { operation, targetRoleKey, req
   if (platform) {
     if (lock) {
       const refusal = await revalidatePlatformActor(tx, principal, {
-        operation,
+        operations,
         platformKey: platform.platformKey,
         state: actorState,
         school,
@@ -420,7 +437,7 @@ async function evaluateDelegation(tx, principal, { operation, targetRoleKey, req
     carriers.push({ roleKey, scope: businessScopeOf(roleKey, "actor"), tokens: permissionTokens(rights) });
   }
   if (!carriers.length) return { allowed: false, reason: DELEGATION_REASON.ACTOR_UNRESOLVED };
-  if (lock && !(await actorHoldsOperationRight(repo, principal, operation, actorKeys, { schoolId, schoolCode }))) {
+  if (lock && !(await actorHoldsOperationRight(repo, principal, operations, actorKeys, { schoolId, schoolCode }))) {
     return { allowed: false, reason: DELEGATION_REASON.ACTOR_NOT_AUTHORIZED };
   }
 
@@ -456,8 +473,8 @@ async function evaluateDelegation(tx, principal, { operation, targetRoleKey, req
 }
 
 /** Lève 403 PRIVILEGE_ESCALATION si la délégation n'est pas couverte. */
-async function assertDelegationWithinAuthority(tx, principal, { operation, targetRoleKey, requestedRole, school }) {
-  const decision = await evaluateDelegation(tx, principal, { operation, targetRoleKey, requestedRole, school, lock: true });
+async function assertDelegationWithinAuthority(tx, principal, { operation, targetRoleKey, requestedRole, school, alsoRequire = [] }) {
+  const decision = await evaluateDelegation(tx, principal, { operation, targetRoleKey, requestedRole, school, lock: true, alsoRequire });
   if (!decision.allowed) {
     throw escalationError(decision.reason, {
       operation,

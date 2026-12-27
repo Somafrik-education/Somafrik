@@ -411,21 +411,35 @@ async function lockActorAndTarget(tx, principal, targetUserId) {
 }
 
 /** Refus D4 : journalisé hors transaction (survit au ROLLBACK), puis relancé. */
-async function withDelegationRefusalAudit(store, principal, operation, existing, auditMeta, run) {
+async function withDelegationRefusalAudit(store, principal, operation, existing, auditMeta, run, { deferred = false } = {}) {
   try {
     return await run();
   } catch (error) {
-    await recordDelegationRefusal(store, principal, error, {
+    const refusal = {
       operation,
       targetUserId: existing?.id,
       schoolCode: asTrimmed(existing?.school_login_code || existing?.school_code),
       auditMeta,
-    });
+    };
+    if (deferred) {
+      // Transaction englobante encore ouverte (création d'enseignant) : elle tient le verrou
+      // de l'acteur ; écrire maintenant sur une autre connexion l'attendrait sans fin.
+      // Le refus est journalisé par l'appelant, après son rollback.
+      if (error && typeof error === "object") error.delegationRefusalAudit = refusal;
+    } else {
+      await recordDelegationRefusal(store, principal, error, refusal);
+    }
     throw error;
   }
 }
 
-async function grantRole(store, userId, rawPayload, principal, auditMeta) {
+/**
+ * @param {object} [options] options serveur, jamais issues de la requête :
+ *   `alsoRequire` droits d'opération exigés en plus de l'attribution (ex. création d'enseignant).
+ */
+async function grantRole(store, userId, rawPayload, principal, auditMeta, options = {}) {
+  const alsoRequire = Array.isArray(options?.alsoRequire) ? options.alsoRequire : [];
+  const deferRefusalAudit = options?.deferRefusalAudit === true;
   const existing = await store.getUserById(userId);
   if (!existing) {
     throw createUserRoleError(404, "Utilisateur introuvable.", USER_ROLE_ERROR.USER_NOT_FOUND);
@@ -490,6 +504,7 @@ async function grantRole(store, userId, rawPayload, principal, auditMeta) {
       targetRoleKey: roleKey,
       requestedRole: rawPayload?.role ?? rawPayload?.roleKey,
       school: school ?? (locked.school_id ? { id: locked.school_id } : null),
+      alsoRequire,
     });
 
     await assertCanonicalStudentRolesLocked(tx, locked.id, {
@@ -578,7 +593,7 @@ async function grantRole(store, userId, rawPayload, principal, auditMeta) {
     });
 
     return hydrated;
-  }));
+  }), { deferred: deferRefusalAudit });
 }
 
 async function revokeRole(store, userId, rawPayload, principal, auditMeta) {
