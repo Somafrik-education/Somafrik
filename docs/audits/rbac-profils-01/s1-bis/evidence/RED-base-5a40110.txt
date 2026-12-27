@@ -1,0 +1,50 @@
+ÉCART B01 Directeur réinitialise le mot de passe du Proviseur : attendu 403 ACCOUNT_CONTROL_FORBIDDEN, reçu 200 
+ÉCART B01 Directeur réinitialise le mot de passe du Proviseur : hash, identifiants, statut, rôles, sessions et verrous inchangés
+ÉCART B01 Directeur réinitialise le mot de passe du Proviseur : refus journalisé (survit au rollback)
+ÉCART B02 Directeur modifie l'email de connexion du Proviseur : attendu 403 ACCOUNT_CONTROL_FORBIDDEN, reçu 200 
+ÉCART B02 Directeur modifie l'email de connexion du Proviseur : hash, identifiants, statut, rôles, sessions et verrous inchangés
+ÉCART B02 Directeur modifie l'email de connexion du Proviseur : refus journalisé (survit au rollback)
+ÉCART B03 Directeur modifie le téléphone de connexion du Proviseur : attendu 403 ACCOUNT_CONTROL_FORBIDDEN, reçu 200 
+ÉCART B03 Directeur modifie le téléphone de connexion du Proviseur : hash, identifiants, statut, rôles, sessions et verrous inchangés
+ÉCART B03 Directeur modifie le téléphone de connexion du Proviseur : refus journalisé (survit au rollback)
+ÉCART B04 Directeur réinitialise une cible Enseignant + Proviseur : attendu 403 ACCOUNT_CONTROL_FORBIDDEN, reçu 200 
+ÉCART B04 Directeur réinitialise une cible Enseignant + Proviseur : hash, identifiants, statut, rôles, sessions et verrous inchangés
+ÉCART B04 Directeur réinitialise une cible Enseignant + Proviseur : refus journalisé (survit au rollback)
+ÉCART B04b Préfet modifie l'email (module Enseignants) d'une cible Enseignant + Proviseur : attendu 403 ACCOUNT_CONTROL_FORBIDDEN, reçu 200 
+ÉCART B04b Préfet modifie l'email (module Enseignants) d'une cible Enseignant + Proviseur : hash, identifiants, statut, rôles, sessions et verrous inchangés
+ÉCART B04b Préfet modifie l'email (module Enseignants) d'une cible Enseignant + Proviseur : refus journalisé (survit au rollback)
+ÉCART B05 Admin School réinitialise SB-PREFET-A (autorité de délégation S1 seulement) : attendu 403 ACCOUNT_CONTROL_FORBIDDEN, reçu 200 
+ÉCART B05 Admin School réinitialise SB-PREFET-A (autorité de délégation S1 seulement) : hash, identifiants, statut, rôles, sessions et verrous inchangés
+ÉCART B05 Admin School réinitialise SB-PREFET-A (autorité de délégation S1 seulement) : refus journalisé (survit au rollback)
+ÉCART B05 Admin School réinitialise SB-PROV-A (autorité de délégation S1 seulement) : attendu 403 ACCOUNT_CONTROL_FORBIDDEN, reçu 200 
+ÉCART B05 Admin School réinitialise SB-PROV-A (autorité de délégation S1 seulement) : hash, identifiants, statut, rôles, sessions et verrous inchangés
+ÉCART B05 Admin School réinitialise SB-PROV-A (autorité de délégation S1 seulement) : refus journalisé (survit au rollback)
+ÉCART B05 Admin School réinitialise SB-TEACHER-T1-A (autorité de délégation S1 seulement) : attendu 403 ACCOUNT_CONTROL_FORBIDDEN, reçu 200 
+ÉCART B05 Admin School réinitialise SB-TEACHER-T1-A (autorité de délégation S1 seulement) : hash, identifiants, statut, rôles, sessions et verrous inchangés
+ÉCART B05 Admin School réinitialise SB-TEACHER-T1-A (autorité de délégation S1 seulement) : refus journalisé (survit au rollback)
+ÉCART B05b Admin School modifie l'email du Préfet : attendu 403 ACCOUNT_CONTROL_FORBIDDEN, reçu 200 
+ÉCART B05b Admin School modifie l'email du Préfet : hash, identifiants, statut, rôles, sessions et verrous inchangés
+ÉCART B05b Admin School modifie l'email du Préfet : refus journalisé (survit au rollback)
+ÉCART B08 Directeur suspendu pendant la réinitialisation d'un enseignant : attendu 403 ACCOUNT_CONTROL_FORBIDDEN, reçu 200 
+ÉCART B08 Directeur suspendu pendant la réinitialisation d'un enseignant : hash, identifiants et sessions inchangés
+ÉCART B08 Directeur suspendu pendant la réinitialisation d'un enseignant : refus journalisé (survit au rollback)
+ÉCART B09 Utilisateurs:UPDATE retiré au Directeur pendant la réinitialisation : décision en attente du verrou
+ÉCART B09 Utilisateurs:UPDATE retiré au Directeur pendant la réinitialisation : attendu 403 ACCOUNT_CONTROL_FORBIDDEN, reçu 200 
+ÉCART B09 Utilisateurs:UPDATE retiré au Directeur pendant la réinitialisation : hash, identifiants et sessions inchangés
+ÉCART B09 Utilisateurs:UPDATE retiré au Directeur pendant la réinitialisation : refus journalisé (survit au rollback)
+ÉCART B10 rôle Proviseur attribué à la cible pendant la réinitialisation : attendu 403 ACCOUNT_CONTROL_FORBIDDEN, reçu 200 
+ÉCART B10 rôle Proviseur attribué à la cible pendant la réinitialisation : hash, identifiants et sessions inchangés
+ÉCART B10 rôle Proviseur attribué à la cible pendant la réinitialisation : refus journalisé (survit au rollback)
+ÉCART B11 surcharge rendant la cible (Enseignant) plus privilégiée pendant la réinitialisation : décision en attente du verrou
+ÉCART B11 surcharge rendant la cible (Enseignant) plus privilégiée pendant la réinitialisation : attendu 403 ACCOUNT_CONTROL_FORBIDDEN, reçu 200 
+ÉCART B11 surcharge rendant la cible (Enseignant) plus privilégiée pendant la réinitialisation : hash, identifiants et sessions inchangés
+ÉCART B11 surcharge rendant la cible (Enseignant) plus privilégiée pendant la réinitialisation : refus journalisé (survit au rollback)
+ÉCART B15 Superadmin réinitialise un Admin School également Enseignant (cible multirôle) : attendu 403 ACCOUNT_CONTROL_FORBIDDEN, reçu 200 
+ÉCART B15 Superadmin réinitialise un Admin School également Enseignant (cible multirôle) : hash, identifiants, statut, rôles, sessions et verrous inchangés
+ÉCART B15 Superadmin réinitialise un Admin School également Enseignant (cible multirôle) : refus journalisé (survit au rollback)
+ÉCART B15 Admin Pays réinitialise un Admin School également Enseignant : attendu 403 ACCOUNT_CONTROL_FORBIDDEN, reçu 200 
+ÉCART B15 Admin Pays réinitialise un Admin School également Enseignant : hash, identifiants, statut, rôles, sessions et verrous inchangés
+ÉCART B15 Admin Pays réinitialise un Admin School également Enseignant : refus journalisé (survit au rollback)
+ÉCART B18 refus journalisés
+rbacProfilsAccountProtection.http.pg.test.js: REPRO 48 écart(s)
+exit 1

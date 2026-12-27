@@ -1,0 +1,12 @@
+OK B01..B03 Directeur → Proviseur : réinitialisation et identifiants refusés, donnée civile préservée
+OK B04 cible multirôle : tous les rôles actifs comptent
+OK B05 Admin School : l'autorité de délégation S1 n'ouvre aucun contrôle de compte
+OK B06 / B07 autre établissement, autre pays : refus
+OK B08..B11 concurrence : suspension, droit retiré, rôle supérieur, surcharge — aucune décision périmée
+OK B12 / B16 réinitialisation et identifiants d'un compte couvert : succès, anciennes sessions invalidées
+OK B13 changement de son propre mot de passe : parcours conservé
+OK B14 Parent : réinitialisation par l'Admin School conservée
+OK B15 compétences plateforme légitimes conservées, bornées aux comptes plateforme sans autre rôle
+OK B17 / B18 refus sans écriture (hash, identifiants, sessions, verrous) ; audit conservé, sans secret
+rbacProfilsAccountProtection.http.pg.test.js: 10 groupes OK
+exit 0

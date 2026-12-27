@@ -670,14 +670,33 @@ async function main() {
     assert.equal(assignmentRecreated.status, 201, JSON.stringify(assignmentRecreated.data));
     assert.notEqual(String(assignmentRecreated.data.id), String(assignmentCreated.data.id));
 
-    const patched = await request(`/teachers/${encodeURIComponent(created.data.teacherCode)}`, {
+    // RBAC-PROFILS-01 / S1-BIS (arbitrage CTO « règle stricte ») : l'email est un identifiant de
+    // connexion ; l'Admin School ne couvre pas les droits d'un Enseignant (Notes:CREATE) et ne
+    // peut donc pas le modifier. La mise à jour civile reste autorisée.
+    const emailTakeover = await request(`/teachers/${encodeURIComponent(created.data.teacherCode)}`, {
       method: "PATCH",
       token: admin.token,
       body: { speciality: "Géographie", firstName: "Fatou", email: "fatou.sow@example.com" },
     });
+    assert.equal(emailTakeover.status, 403, JSON.stringify(emailTakeover.data));
+    assert.equal(emailTakeover.data.code, "ACCOUNT_CONTROL_FORBIDDEN", JSON.stringify(emailTakeover.data));
+    const patched = await request(`/teachers/${encodeURIComponent(created.data.teacherCode)}`, {
+      method: "PATCH",
+      token: admin.token,
+      body: { speciality: "Géographie", firstName: "Fatou" },
+    });
     assert.equal(patched.status, 200, JSON.stringify(patched.data));
     assert.equal(patched.data.firstName, "Fatou");
     assert.equal(patched.data.speciality, "Géographie");
+    assert.notEqual(patched.data.email, "fatou.sow@example.com", "refus S1-BIS sans effet sur l'email de connexion");
+    // Le Préfet des études couvre tous les droits d'un Enseignant : changement d'email légitime.
+    const prefetEmail = await request(`/teachers/${encodeURIComponent(created.data.teacherCode)}`, {
+      method: "PATCH",
+      token: prefet.token,
+      body: { email: "fatou.sow@example.com" },
+    });
+    assert.equal(prefetEmail.status, 200, JSON.stringify(prefetEmail.data));
+    assert.equal(prefetEmail.data.email, "fatou.sow@example.com");
 
     const forgedPatch = await request(`/teachers/${encodeURIComponent(created.data.teacherCode)}`, {
       method: "PATCH",
@@ -700,16 +719,17 @@ async function main() {
     });
     assert.equal(crossPatch.status, 404, JSON.stringify(crossPatch.data));
 
+    // Unicité des identifiants de connexion : vérifiée pour un acteur autorisé (Préfet, S1-BIS).
     const emailClash = await request(`/teachers/${encodeURIComponent(homonym.data.teacherCode)}`, {
       method: "PATCH",
-      token: admin.token,
+      token: prefet.token,
       body: { email: "fatou.sow@example.com" },
     });
     assert.equal(emailClash.status, 409, JSON.stringify(emailClash.data));
 
     const phoneClash = await request(`/teachers/${encodeURIComponent(homonym.data.teacherCode)}`, {
       method: "PATCH",
-      token: admin.token,
+      token: prefet.token,
       body: { phone: teacherPayload().phone },
     });
     assert.equal(phoneClash.status, 409, JSON.stringify(phoneClash.data));

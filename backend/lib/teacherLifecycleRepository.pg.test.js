@@ -449,7 +449,15 @@ async function main() {
     const db = createDbAdapter(pool);
     const teachers = createTeachersRepository(db);
     const assignments = createTeacherAssignmentsRepository(db);
-    const lifecycle = createTeacherLifecycleRepository(db);
+    // RBAC-PROFILS-01 / S1-BIS : le contrôle de compte est injecté par le dépôt principal
+    // (accountControlGuard, prouvé en HTTP par rbacProfilsAccountProtection.http.pg.test.js).
+    // Ici, contrôle de test autorisant, qui enregistre chaque appel : ce fichier prouve l'unicité.
+    const loginIdentityControls = [];
+    const lifecycle = createTeacherLifecycleRepository(db, {
+      assertLoginIdentityControl: async (_tx, userId) => {
+        loginIdentityControls.push(String(userId));
+      },
+    });
     const principal = { sub: "admin-test", id: "admin-test" };
 
     const created = await teachers.create(
@@ -527,9 +535,23 @@ async function main() {
       {},
     );
     assert.equal(await countAudit(pool, "create_teacher", other.teacherCode), 1);
+    const otherUserId = (
+      await pool.query("SELECT user_id::text AS id FROM teachers WHERE teacher_code = $1", [other.teacherCode])
+    ).rows[0].id;
+    const controlsBefore = loginIdentityControls.length;
     await assert.rejects(
       () => lifecycle.update(other.teacherCode, { email: "jean.kabeya@example.com" }, "CD-2026-0001"),
       (error) => error.statusCode === 409 && error.code === "TEACHER_LOGIN_IDENTITY_DUPLICATE",
+    );
+    assert.ok(
+      loginIdentityControls.slice(controlsBefore).length >= 1 &&
+        loginIdentityControls.slice(controlsBefore).every((id) => id === otherUserId),
+      "S1-BIS : changement d'identifiant de connexion contrôlé sur le compte lié",
+    );
+    // Sans contrôle injecté, tout changement d'identifiant de connexion est refusé (fail-closed).
+    await assert.rejects(
+      () => createTeacherLifecycleRepository(db).update(other.teacherCode, { email: "libre.s1bis@example.com" }, "CD-2026-0001"),
+      (error) => error.statusCode === 403 && error.code === "ACCOUNT_CONTROL_FORBIDDEN",
     );
     await assert.rejects(
       () => lifecycle.update(other.teacherCode, { phone: "+243 810 100 201" }, "CD-2026-0001"),
