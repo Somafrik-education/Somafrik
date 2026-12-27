@@ -315,6 +315,7 @@ function createClientsMemoryStore(seed = {}) {
           role_code: role.roleCode ?? role.role_code,
           role_name: role.roleName ?? role.role_name,
           status: role.status,
+          school_assignable: role.schoolAssignable ?? role.school_assignable,
         }));
       },
       delegationRepository() {

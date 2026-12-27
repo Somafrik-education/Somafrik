@@ -45,6 +45,7 @@ const DELEGATION_REASON = Object.freeze({
   ACTOR_UNRESOLVED: "ACTOR_UNRESOLVED",
   ACTOR_NOT_IN_TARGET_SCHOOL: "ACTOR_NOT_IN_TARGET_SCHOOL",
   TARGET_UNRESOLVED: "TARGET_UNRESOLVED",
+  TARGET_NOT_ASSIGNABLE: "TARGET_NOT_ASSIGNABLE",
   TARGET_SCHOOL_UNRESOLVED: "TARGET_SCHOOL_UNRESOLVED",
   RESOLUTION_UNAVAILABLE: "RESOLUTION_UNAVAILABLE",
   // Révision 4 : autorité de l'acteur revalidée sous verrou, dans la transaction.
@@ -129,6 +130,7 @@ function actorIdOf(principal) {
 }
 
 const REFUSAL_MESSAGES = Object.freeze({
+  TARGET_NOT_ASSIGNABLE: "Délégation refusée : ce rôle n’est plus attribuable dans un établissement.",
   EXCEEDS_ACTOR: "Délégation refusée : ce rôle donne des droits que vous ne détenez pas dans cet établissement.",
   ACTOR_INACTIVE: "Délégation refusée : votre compte n'est plus actif.",
   ACTOR_NOT_AUTHORIZED: "Délégation refusée : vous ne détenez plus le droit d'effectuer cette opération.",
@@ -399,6 +401,12 @@ async function evaluateDelegation(tx, principal, { operation, targetRoleKey, req
   const catalog = indexCatalog(await listCatalog({ lock }));
   const resolvedTarget = catalog.resolve(targetKey);
   if (!resolvedTarget) return { allowed: false, reason: DELEGATION_REASON.TARGET_UNRESOLVED };
+  // Relecture sous le même verrou que le catalogue : un changement concurrent
+  // de school_assignable ne doit pas permettre une attribution périmée.
+  if ((operation === "grant" || operation === "catalogue") &&
+      (resolvedTarget.school_assignable ?? resolvedTarget.schoolAssignable) !== true) {
+    return { allowed: false, reason: DELEGATION_REASON.TARGET_NOT_ASSIGNABLE };
+  }
   // La saisie du client (libellé, code) ne doit désigner qu'une seule entrée, la même.
   const requestedKey = toRoleKey(requestedRole);
   if (requestedKey && requestedKey !== targetKey && !isKnownRoleKey(requestedKey)) {
