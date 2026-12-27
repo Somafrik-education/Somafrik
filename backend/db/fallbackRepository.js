@@ -3759,6 +3759,17 @@ class FallbackRepository {
         this.assertEstablishmentRoleAssignable(role, principal);
       store.listEstablishmentAssignableRoles = (principal) =>
         this.listEstablishmentRoles({ schoolAssignableOnly: true, principal });
+      // RBAC-PROFILS-01 / S1 (révision 4) : état du compte acteur relu par D4.
+      store.findSeedActorAccount = (id) => {
+        const account = (seedData.userAccounts ?? []).find((user) => String(user?.id ?? "") === String(id ?? ""));
+        if (!account) return null;
+        return {
+          id: String(account.id),
+          status: account.status ?? "",
+          school_id: null,
+          profile_payload: { countryCode: account.countryCode ?? null, countryScope: account.countryScope ?? null },
+        };
+      };
       if (shouldSeedDemoData()) {
         const { backfillMemoryUserRolesFromSeedAccounts } = require("../lib/memoryUserRolesBackfill");
         backfillMemoryUserRolesFromSeedAccounts(store._tables, seedData.userAccounts);

@@ -744,7 +744,11 @@ test("A07-27 relations cross-school denied (R03B-06)", async () => {
 });
 
 test("A07-28 utilisateurs cross-school denied (U04-02/14)", async () => {
-  const store = seedUsersStore();
+  // RBAC-PROFILS-01 / S1 : D4 relit les rôles actifs des acteurs en base.
+  const { attachDelegationActors } = require("./delegationTestRepository");
+  const store = await attachDelegationActors(seedUsersStore(), [
+    { userId: "super-1", roleKey: "SUPER_ADMIN", schoolId: null },
+  ]);
   const local = await store.provisionUser(
     {
       firstName: "Local",
