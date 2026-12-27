@@ -23,6 +23,12 @@ on:
 permissions:
   contents: read
 
+# CI-FAST-01 : une nouvelle poussée sur la PR annule l'exécution précédente
+# (les autres déclencheurs ne sont jamais annulés).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   finance-f6:
     runs-on: ubuntu-latest
@@ -44,6 +50,8 @@ jobs:
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
       NODE_ENV: test
+      # #1219 : seed démo explicitement autorisé (PostgreSQL jetable du job).
+      SOMAFRIK_DEMO_SEED_AUTHORIZED: "true"
       JWT_SECRET: ci-test-secret-with-enough-length-for-production-checks
     steps:
       - uses: actions/checkout@v4
@@ -58,5 +66,7 @@ jobs:
         run: |
           npm ci
           npm ci --prefix backend
+      - name: Approve disposable test cluster for Demo bootstrap (read-only, #1219)
+        run: node backend/scripts/approve-disposable-test-cluster.js >> "$GITHUB_ENV"
       - name: Verify live Finance RBAC
         run: npm run verify:finance-rbac

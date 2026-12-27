@@ -7,6 +7,10 @@ import { ApiClientError, httpRequest } from "./httpClient";
 import { getAccessToken } from "./secureStorage";
 import { resolveApiRootUrl } from "../config/env";
 import type { CanonicalEvaluationType, EducationSchoolCatalog } from "./api";
+import type {
+  SchoolNotificationSettings,
+  SchoolNotificationSettingsPatch,
+} from "../lib/schoolNotificationSettingsMobile";
 
 export type SchoolSettings = {
   schoolId?: string;
@@ -14,6 +18,13 @@ export type SchoolSettings = {
   periodMode: "trimestre" | "semestre" | "periode" | string;
   defaultScale: number;
   reportCardMode: "period" | "annual" | "custom" | string;
+  studentCardEnabled?: boolean;
+  studentCardQrEnabled?: boolean;
+  studentCardNfcEnabled?: boolean;
+  studentCardAttendanceEnabled?: boolean;
+  studentCardFinanceCheckEnabled?: boolean;
+  /** NFC-PRES-LOCAL-PR3 — appel hors connexion par carte (false par défaut). */
+  studentCardOfflineRollCallEnabled?: boolean;
   schoolYear?: string;
   periods?: Array<Record<string, unknown>>;
 };
@@ -113,6 +124,29 @@ function normalizeClassCourse(row: unknown): SchoolClassCourseRecord | null {
     coefficient: Number.isFinite(coefficient) ? coefficient : undefined,
     status: String(item.status ?? "active"),
   };
+}
+
+function notificationSettingsPath(schoolCode: string) {
+  const code = String(schoolCode ?? "").trim();
+  if (!code || code === "*") {
+    throw new ApiClientError("Aucun établissement actif.", 400);
+  }
+  return `/backoffice/establishments/${encodeURIComponent(code)}/notification-settings`;
+}
+
+/** A6 — même endpoint et mêmes droits que le Web (Paramètres › Notifications). */
+export function getSchoolNotificationSettings(schoolCode: string) {
+  return httpRequest<SchoolNotificationSettings>(notificationSettingsPath(schoolCode));
+}
+
+export function patchSchoolNotificationSettings(
+  schoolCode: string,
+  patch: SchoolNotificationSettingsPatch,
+) {
+  return httpRequest<SchoolNotificationSettings>(notificationSettingsPath(schoolCode), {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
 }
 
 export function getSchoolSettings(schoolCode?: string) {
@@ -242,6 +276,17 @@ export function deleteEstablishmentLogo(code: string) {
 
 export function listAssignableEstablishmentRoles() {
   return httpRequest<{ roles: AssignableEstablishmentRole[] }>("/establishment-roles/assignable");
+}
+
+export function listRoleDisplayLabels() {
+  return httpRequest<{
+    items?: Array<{
+      roleKey: string;
+      defaultLabel: string;
+      displayLabel?: string | null;
+      effectiveLabel: string;
+    }>;
+  }>("/backoffice/rbac/role-display-labels");
 }
 
 /** Catalogue établissement canonique utilisé aussi par le Web (SchoolSubjectsPanel). */

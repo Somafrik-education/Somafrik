@@ -8,7 +8,15 @@ import { DataProvider } from "./context/DataContext";
 import { marketplaceEnabled } from "./lib/featureFlags";
 import {
   AdministrationLayout,
-  BulletinDesignPage,
+  ClassJournalPage,
+  CourseProgramPage,
+  PedagogicalProgressSettingsPage,
+  StaffJournalPage,
+  SupervisionDashboardPage,
+  TeacherCoursesPage,
+  ValidationQueuePage,
+  ReportCardCatalogAdminPage,
+  ReportCardCatalogSchoolPage,
   CancellationRequestPage,
   ChangeOfferPage,
   ChartSettingsPage,
@@ -80,11 +88,10 @@ import {
   TimetableByTeacherPage,
   TimetableLayout,
   UsersPage,
-  ReportCardSchoolWorkflowPage,
   ReportCardHistoryPage,
+  ReportCardManagementPage,
   ReportCardsEntryPage,
   ReportCardStaffRoute,
-  ReportCardSuperadminWorkflowPage,
   VerifyReportCardPage,
 } from "./lazyPages";
 import { ActiveSchoolProvider } from "./context/ActiveSchoolContext";
@@ -325,7 +332,7 @@ export default function App() {
         <Route path="/communication" element={<Navigate to="/messages" replace />} />
         <Route path="/communication/messages" element={<Navigate to="/messages" replace />} />
         <Route path="/communication/annonces" element={<Navigate to="/annonces" replace />} />
-        <Route path="/conception-bulletins" element={<Navigate to="/parametres/documents" replace />} />
+        <Route path="/conception-bulletins" element={<Navigate to="/parametres/bulletins-catalogue" replace />} />
         <Route
           path="/presences"
           element={
@@ -351,6 +358,16 @@ export default function App() {
           }
         />
         <Route
+          path="/bulletins/gestion"
+          element={
+            <PermissionRoute view="bulletins">
+              <ReportCardStaffRoute>
+                <ReportCardManagementPage />
+              </ReportCardStaffRoute>
+            </PermissionRoute>
+          }
+        />
+        <Route
           path="/bulletins/historique"
           element={
             <PermissionRoute view="bulletins">
@@ -365,7 +382,7 @@ export default function App() {
           element={
             <PermissionRoute view="bulletins" action="CREATE" fallbackPath="/bulletins">
               <ReportCardStaffRoute>
-                <ReportCardSchoolWorkflowPage />
+                <ReportCardCatalogSchoolPage />
               </ReportCardStaffRoute>
             </PermissionRoute>
           }
@@ -375,6 +392,55 @@ export default function App() {
           element={
             <PermissionRoute view="bulletins">
               <ReportCardsEntryPage />
+            </PermissionRoute>
+          }
+        />
+        {/* PEDAGO-PROGRESSION-01 — progression pédagogique (personnel) et journal de classe (familles). */}
+        <Route
+          path="/progression-pedagogique"
+          element={
+            <PermissionRoute view="pedagogicalProgress">
+              <TeacherCoursesPage />
+            </PermissionRoute>
+          }
+        />
+        <Route
+          path="/progression-pedagogique/cours/:schoolCourseId"
+          element={
+            <PermissionRoute view="pedagogicalProgress">
+              <CourseProgramPage />
+            </PermissionRoute>
+          }
+        />
+        <Route
+          path="/progression-pedagogique/validation"
+          element={
+            <PermissionRoute view="pedagogicalValidation">
+              <ValidationQueuePage />
+            </PermissionRoute>
+          }
+        />
+        <Route
+          path="/progression-pedagogique/tableau-de-bord"
+          element={
+            <PermissionRoute view="pedagogicalProgress">
+              <SupervisionDashboardPage />
+            </PermissionRoute>
+          }
+        />
+        <Route
+          path="/progression-pedagogique/journal"
+          element={
+            <PermissionRoute view="pedagogicalProgress">
+              <StaffJournalPage />
+            </PermissionRoute>
+          }
+        />
+        <Route
+          path="/journal-de-classe"
+          element={
+            <PermissionRoute view="classJournal">
+              <ClassJournalPage />
             </PermissionRoute>
           }
         />
@@ -565,18 +631,21 @@ export default function App() {
             }
           />
           <Route
-            path="documents"
+            path="progression-pedagogique"
             element={
-              <PermissionRoute view="bulletinDesign">
-                <BulletinDesignPage />
+              <PermissionRoute view="pedagogicalProgressSettings">
+                <PedagogicalProgressSettingsPage />
               </PermissionRoute>
             }
           />
+          {/* BULLETIN-CATALOG-01 : l'éditeur Superadmin est retiré ; anciennes URLs -> catalogue. */}
+          <Route path="documents" element={<Navigate to="/parametres/bulletins-catalogue" replace />} />
+          <Route path="bulletins-configuration" element={<Navigate to="/parametres/bulletins-catalogue" replace />} />
           <Route
-            path="bulletins-configuration"
+            path="bulletins-catalogue"
             element={
               <PermissionRoute view="reportCardConfiguration">
-                <ReportCardSuperadminWorkflowPage />
+                <ReportCardCatalogAdminPage />
               </PermissionRoute>
             }
           />
@@ -615,7 +684,7 @@ export default function App() {
           <Route
             path="donnees"
             element={
-              <PermissionRoute view="configuration">
+              <PermissionRoute view="dataExport">
                 <SettingsDataPage />
               </PermissionRoute>
             }

@@ -1,10 +1,10 @@
+import FormField from "../components/FormField";
 import {
   ScrollView,
   Text,
   StyleSheet,
   View,
   TouchableOpacity,
-  TextInput,
   Alert,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -15,7 +15,11 @@ import { RootStackParamList } from "../navigation/AppNavigator";
 import { useAuth } from "../context/AuthContext";
 import { useAdminData } from "../context/AdminDataContext";
 import StudentSwitcher from "../components/StudentSwitcher";
+import { StudentCardNfcEnrollmentPanel } from "../components/StudentCardNfcEnrollmentPanel";
+import { studentCardEnrollmentAccess } from "../lib/studentCardEnrollmentAccess";
 import ExpandableEntityCard from "../components/ExpandableEntityCard";
+import { StudentDocumentsPanel } from "../components/StudentDocumentsPanel";
+import { studentDocumentsAccess } from "../lib/studentDocumentsAccess";
 import { canReadRoute } from "../domain/security/permissions";
 import { useFloatingTabBarLayout } from "../lib/screenLayout";
 import {
@@ -55,13 +59,22 @@ import {
 } from "../lib/studentEnrollmentC18Access";
 import {
   classifyGuardiansLoad,
+  filterActiveParentRelations,
   guardiansCardSubtitle,
   type GuardiansLoadState,
 } from "../lib/studentFicheGuardians";
 import { shouldBlockUnsupportedMutations } from "../offline/l1/readModel";
 import { OFFLINE_COPY } from "../lib/offlineModeSpec";
 import { MIN_TOUCH_TARGET_DP } from "../lib/mobileUsability";
+import { parentLinkSuccessFeedback } from "../lib/parentLinkingPresentation";
 import { DISPLAY_DATE_HINT, toApiDate } from "../lib/dates";
+import {
+  PARENT_FORM_COPY,
+  buildParentLinkPayload,
+  isPrincipalRelation,
+  sortRelationsPrincipalFirst,
+  validateParentLinkDraft,
+} from "../lib/parentFormCopy";
 
 type Props = NativeStackScreenProps<RootStackParamList, "StudentDetail">;
 
@@ -73,6 +86,7 @@ type GuardianRow = {
   phone?: string;
   email?: string;
   status?: string;
+  isPrincipal?: unknown;
 };
 
 export default function StudentDetailScreen({
@@ -124,6 +138,8 @@ export default function StudentDetailScreen({
   const canSeePayments = canReadRoute(session, "StudentPayments");
   const canLink = canLinkParentMobile(session);
   const canArchive = canArchiveParentRelationMobile(session);
+  const documentPermissions = studentDocumentsAccess(session);
+  const cardPermissions = studentCardEnrollmentAccess(session);
   const mutationsBlocked = shouldBlockUnsupportedMutations({
     source: "network",
     permissionsBootstrap,
@@ -141,6 +157,7 @@ export default function StudentDetailScreen({
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [linkError, setLinkError] = useState("");
   const canMutateC18 = canMutateC18Mobile(session);
 
@@ -166,9 +183,7 @@ export default function StudentDetailScreen({
       }
       try {
         const relations = await getParentRelations(canonicalId);
-        const active = (relations as GuardianRow[]).filter(
-          (item) => String(item.status ?? "active").toLowerCase() !== "archived",
-        );
+        const active = sortRelationsPrincipalFirst(filterActiveParentRelations(relations as GuardianRow[]));
         setGuardians(active);
         setGuardiansState(classifyGuardiansLoad({ loading: false, error: null, items: active }));
       } catch (error) {
@@ -265,17 +280,22 @@ export default function StudentDetailScreen({
       return;
     }
     setLinkError("");
+    const missing = validateParentLinkDraft({ phone, email });
+    if (missing) {
+      setLinkError(missing);
+      return;
+    }
     try {
-      await linkParent({
-        studentId: String(student.studentCode ?? student.id ?? studentId),
-        firstName: firstName.trim(),
-        lastName: lastName.trim(),
-        phone: phone.trim(),
-      });
+      const linked = await linkParent(
+        buildParentLinkPayload(String(student.studentCode ?? student.id ?? studentId), { firstName, lastName, phone, email }),
+      );
       setFirstName("");
       setLastName("");
       setPhone("");
+      setEmail("");
       await loadFiche();
+      const feedback = parentLinkSuccessFeedback(linked);
+      Alert.alert(feedback.title, feedback.message);
     } catch (error) {
       setLinkError(error instanceof Error ? error.message : "Liaison impossible.");
     }
@@ -353,14 +373,14 @@ export default function StudentDetailScreen({
         ) : null}
         {showAssign ? (
           <View>
-            <TextInput
-              style={styles.input}
+            <FormField label={"Code classe"} type="code"
+              inputStyle={styles.input}
               placeholder="Code classe"
               value={classCodeInput}
               onChangeText={setClassCodeInput}
             />
-            <TextInput
-              style={styles.input}
+            <FormField label={"Date effective"} type="date"
+              inputStyle={styles.input}
               placeholder={`Date effective (${DISPLAY_DATE_HINT})`}
               value={assignEffectiveDate}
               onChangeText={setAssignEffectiveDate}
@@ -386,8 +406,8 @@ export default function StudentDetailScreen({
         ) : null}
         {showTransfer ? (
           <View>
-            <TextInput
-              style={styles.input}
+            <FormField label={"Établissement de destination"} type="text"
+              inputStyle={styles.input}
               placeholder="Établissement de destination"
               value={transferDest}
               onChangeText={setTransferDest}
@@ -423,7 +443,7 @@ export default function StudentDetailScreen({
       </ExpandableEntityCard>
 
       <ExpandableEntityCard
-        title="Responsables"
+        title={PARENT_FORM_COPY.sectionTitle}
         subtitle={guardiansCardSubtitle(guardiansState, guardians.length)}
         badge={guardiansState === "success" ? String(guardians.length) : ""}
         testID={STUDENT_FICHE_LOT2_TEST_IDS.guardiansCard}
@@ -447,7 +467,7 @@ export default function StudentDetailScreen({
         ) : null}
         {guardiansState === "empty" ? (
           <Text style={styles.info} testID={STUDENT_FICHE_LOT2_TEST_IDS.guardiansEmpty}>
-            Aucun responsable lié
+            {PARENT_FORM_COPY.emptyList}
           </Text>
         ) : null}
         {guardiansState === "success"
@@ -455,9 +475,16 @@ export default function StudentDetailScreen({
           <View key={guardian.id} style={styles.guardianRow}>
             <View style={{ flex: 1 }}>
               <Text style={styles.menuText}>
-                {guardian.name || `${guardian.firstName ?? ""} ${guardian.lastName ?? ""}`.trim() || "Responsable"}
+                {guardian.name || `${guardian.firstName ?? ""} ${guardian.lastName ?? ""}`.trim() || "Parent"}
+                {isPrincipalRelation(guardian) ? (
+                  <Text style={styles.principalBadge} testID={`student-guardian-principal-${guardian.id}`}>
+                    {`  ${PARENT_FORM_COPY.principalBadge}`}
+                  </Text>
+                ) : null}
               </Text>
-              <Text style={styles.info}>{guardian.phone || guardian.email || ""}</Text>
+              <Text style={styles.info}>
+                {`${PARENT_FORM_COPY.phone} : ${guardian.phone || PARENT_FORM_COPY.notProvided} · ${PARENT_FORM_COPY.email} : ${guardian.email || PARENT_FORM_COPY.notProvided}`}
+              </Text>
             </View>
             {canArchive ? (
               <TouchableOpacity
@@ -474,21 +501,47 @@ export default function StudentDetailScreen({
           : null}
         {canLink ? (
           <View>
-            <TextInput style={styles.input} placeholder="Prénom" value={firstName} onChangeText={setFirstName} />
-            <TextInput style={styles.input} placeholder="Nom" value={lastName} onChangeText={setLastName} />
-            <TextInput style={styles.input} placeholder="Téléphone" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
-            {linkError ? <Text style={styles.error}>{linkError}</Text> : null}
+            <Text style={styles.fieldLabel}>{PARENT_FORM_COPY.linkAction}</Text>
+            <FormField label={PARENT_FORM_COPY.linkFirstName} type="name" inputStyle={styles.input} accessibilityLabel={PARENT_FORM_COPY.linkFirstName} placeholder={PARENT_FORM_COPY.firstName} value={firstName} onChangeText={setFirstName} testID="parent-link-first-name" />
+            <FormField label={PARENT_FORM_COPY.linkLastName} type="name" inputStyle={styles.input} accessibilityLabel={PARENT_FORM_COPY.linkLastName} placeholder={PARENT_FORM_COPY.lastName} value={lastName} onChangeText={setLastName} testID="parent-link-last-name" />
+            <FormField label={PARENT_FORM_COPY.linkPhone} type="phone" inputStyle={styles.input} accessibilityLabel={PARENT_FORM_COPY.linkPhone} placeholder={PARENT_FORM_COPY.phone} value={phone} onChangeText={(value) => { setPhone(value); setLinkError(""); }} keyboardType="phone-pad" testID="parent-link-phone" />
+            <FormField label={PARENT_FORM_COPY.linkEmail} type="email" inputStyle={styles.input} accessibilityLabel={PARENT_FORM_COPY.linkEmail} placeholder={PARENT_FORM_COPY.email} value={email} onChangeText={(value) => { setEmail(value); setLinkError(""); }} keyboardType="email-address" autoCapitalize="none" testID="parent-link-email" />
+            {linkError ? <Text style={styles.error} accessibilityRole="alert">{linkError}</Text> : null}
             <TouchableOpacity
               style={styles.create}
               onPress={() => void submitLink()}
               testID={STUDENT_FICHE_LOT2_TEST_IDS.linkParentButton}
               accessibilityRole="button"
-              accessibilityLabel="Lier un responsable"
+              accessibilityLabel={PARENT_FORM_COPY.linkAction}
             >
-              <Text style={styles.createText}>Lier un responsable</Text>
+              <Text style={styles.createText}>{PARENT_FORM_COPY.linkAction}</Text>
             </TouchableOpacity>
           </View>
-        ) : null}
+        ) : (
+          <Text style={styles.info}>
+            Vous n'avez pas l'autorisation de lier un parent. Demandez à l'administration de vérifier vos droits.
+          </Text>
+        )}
+      </ExpandableEntityCard>
+
+      {cardPermissions.canRead ? <ExpandableEntityCard title="Carte élève NFC" subtitle="Encodage et affectation" badge="" testID="student-fiche-nfc-card">
+        <StudentCardNfcEnrollmentPanel key={`${resourceScopeKey}:${canonicalStudentId}`} studentId={canonicalStudentId}
+          canRead={cardPermissions.canRead} canUpdate={cardPermissions.canUpdate} mutationsBlocked={mutationsBlocked} />
+      </ExpandableEntityCard> : null}
+
+      <ExpandableEntityCard
+        title="Documents"
+        subtitle="Pièces administratives"
+        badge=""
+        testID="student-fiche-documents-card"
+      >
+        <StudentDocumentsPanel
+          studentId={canonicalStudentId}
+          canRead={documentPermissions.canRead}
+          canCreate={documentPermissions.canCreate}
+          canUpdate={documentPermissions.canUpdate}
+          mutationsBlocked={mutationsBlocked}
+        />
       </ExpandableEntityCard>
 
       <ExpandableEntityCard
@@ -641,6 +694,12 @@ const styles = StyleSheet.create({
     color: "#B91C1C",
     fontWeight: "800",
   },
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#334155",
+    marginBottom: 4,
+  },
   input: {
     minHeight: MIN_TOUCH_TARGET_DP,
     borderRadius: 12,
@@ -660,4 +719,5 @@ const styles = StyleSheet.create({
   },
   createText: { color: "#FFFFFF", fontWeight: "900" },
   error: { color: "#B91C1C", fontWeight: "700", marginBottom: 8 },
+  principalBadge: { color: "#1D4ED8", fontSize: 12, fontWeight: "800" },
 });

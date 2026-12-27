@@ -35,10 +35,10 @@ function firstPlainSecret(...values) {
 }
 
 /**
- * P0-02 — materialise passwordHash/pinHash depuis les champs clair de confiance
- * (password / pin / temporaryPassword des fixtures démo). Ne réécrit jamais un
- * hash scrypt déjà présent. Un passwordHash/pinHash non-scrypt n'est jamais
- * promu : verifySecret reste fail-closed.
+ * P0-02 — materialise passwordHash/pinHash depuis les champs clair du compte mémoire.
+ * Ne traite jamais les champs *Hash comme des sources de secret en clair.
+ * Ne réécrit jamais un hash scrypt déjà présent. Ne strippe pas password/pin versionnés
+ * (seed établissement 1234 hors périmètre P0-02).
  */
 function materializeAccountSecretHashes(user) {
   if (!user || typeof user !== "object") {

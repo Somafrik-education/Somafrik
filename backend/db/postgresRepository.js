@@ -2,15 +2,28 @@ const { applySystemActivePeriod } = require("../lib/academicPeriods");
 const fs = require("fs");
 const path = require("path");
 const { Pool } = require("pg");
+const { initializeVirginTenantSchema, readTenantIntegrity, TenantIntegrityNotReadyError } = require("./tenantIntegrityFinal");
 const { hashSecret } = require("../services/credentialService");
+const { requireSameTenantRow } = require("./tenantSeedGuard");
 const {
-  shouldSeedDemoData,
+  shouldWriteDemoSeedToPostgres,
   isStudentDemoAccount,
   resolveStudentDemoLoginIdentity,
 } = require("../lib/demoSeedPolicy");
+const {
+  DEMO_DATABASE_IDENTITY_MISMATCH,
+  insertOrReuseDemoSchool,
+  openDemoSeedScope,
+  recordSeedAccountProvenance,
+  seedProvenanceScopeSql,
+  upsertSeedUser,
+} = require("./demoSeedProvenance");
+const { resolveBootBootstrapApproval } = require("./demoBootApproval");
 const { hashSeedUserSecrets } = require("../lib/superadminSeedSecret");
+const { isPlatformScopePrincipal } = require("../lib/platformScopePrincipal");
 const seedData = require("../data");
 const { createTxAdapter } = require("./txAdapter");
+const { SCHOOLS_WITH_COUNTRY_SQL, SUBSCRIPTIONS_WITH_SCHOOL_SQL } = require("./subscriptionAccessSql");
 const { mapAssignment } = require("./teacherAssignmentsRepository");
 const {
   sqlTeacherIdentityEquals,
@@ -62,6 +75,11 @@ const CANONICAL_ROLE_KEYS = new Set([
  * Un libellé démo sans correspondance reste NULL : pas de role_key inventé,
  * et le boot suivant ne tombe pas sur USER_ROLES_MIGRATION_AMBIGUOUS.
  */
+// #1219 : résolution school_code → id limitée aux établissements marqués démo.
+const DEMO_SCHOOLS_BY_CODE_SQL = `SELECT s.school_code, s.id
+FROM schools s
+JOIN demo_seed_schools dss ON dss.school_id = s.id`;
+
 function canonicalPersistedRole(role) {
   const raw = String(role ?? "").trim();
   if (!raw) return null;
@@ -106,27 +124,70 @@ function buildResetPasswordUser(account, secretHash, temporaryPassword) {
   return next;
 }
 
+/** Champs d'un corps d'évaluation qui désignent sa classe (MONO-FIX-A4). */
+const EVALUATION_CLASS_FIELDS = Object.freeze(["className", "class_name", "classId", "class_id", "classCode", "class_code"]);
+
 class PostgresRepository {
   constructor(databaseConfig) {
     const poolConfig =
       typeof databaseConfig === "string" ? { connectionString: databaseConfig } : databaseConfig;
+    this.poolConfig = poolConfig;
     this.pool = new Pool(poolConfig);
     this.ready = false;
+    this.tenantIntegrity = null;
+    this.initPromise = null;
     this.cachedDataset = null;
   }
 
   async init() {
-    if (this.ready) {
-      return;
+    if (this.tenantIntegrity?.ready === false) {
+      throw new TenantIntegrityNotReadyError(this.tenantIntegrity);
     }
+    if (this.ready) return;
+    if (!this.initPromise) {
+      this.initPromise = this.initializeCanonicalSchema().finally(() => { this.initPromise = null; });
+    }
+    return this.initPromise;
+  }
 
-    const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
-    await this.query(schema);
+  // Non-conformité mémorisée jusqu'au redémarrage (pas de réparation au runtime).
+  async getTenantIntegrityReadiness() {
+    if (this.tenantIntegrity?.ready === false) return this.tenantIntegrity;
+    if (!this.ready) return { ready:false, code:"TENANT_INTEGRITY_NOT_READY", issues:[{state:"boot_incomplete"}] };
+    try {
+      const status = await readTenantIntegrity(this.pool);
+      if (this.tenantIntegrity?.ready !== false) this.tenantIntegrity = status;
+    } catch {
+      this.tenantIntegrity = { ready:false, code:"TENANT_INTEGRITY_NOT_READY", issues:[{state:"catalog_unavailable"}] };
+    }
+    return this.tenantIntegrity;
+  }
+
+  assertTenantIntegrityNotBlocked() {
+    if (this.tenantIntegrity?.ready === false) throw new TenantIntegrityNotReadyError(this.tenantIntegrity);
+  }
+
+  async initializeCanonicalSchema() {
+    // Décision vierge et contraintes sous verrou AVANT le moindre DDL/seed.
+    try {
+      this.tenantIntegrity = await initializeVirginTenantSchema(this.pool);
+    } catch (error) {
+      if (error instanceof TenantIntegrityNotReadyError) this.tenantIntegrity = error.integrity;
+      throw error;
+    }
+    this.assertTenantIntegrityNotBlocked();
+    if (!this.tenantIntegrity.installed) {
+      const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
+      await this.query(schema);
+    }
+    await this.ensureStudentAccessCardsCanonicalSchema();
+    await this.ensureStudentCardBatchesCanonicalSchema();
     await this.ensureIdempotencySchema();
     await this.ensureLoginLockoutsCanonicalSchema();
     this.attachLoginLockoutStore();
     await this.ensureSchoolsCanonicalColumns();
     await this.ensureAttendanceCanonicalUniqueness();
+    await this.ensureAttendanceRollCallsSchema();
     await this.ensureNotesCanonicalPersistence();
     await this.ensureClassesDomainConstraints();
     await this.ensureClassHeadTeachersCanonicalSchema();
@@ -136,6 +197,7 @@ class PostgresRepository {
     await this.ensureFinanceCanonicalSchema();
     await this.ensureEnrollmentC18CanonicalSchema();
     await this.ensurePedagogyCanonicalSchema();
+    await this.ensureSubjectHierarchyCanonicalSchema();
     await this.ensureTeacherCourseCanonicalReconcile();
     await this.ensurePlatformCanonicalSchema();
     await this.ensurePlatformRolePermissionsBootstrap();
@@ -170,21 +232,21 @@ class PostgresRepository {
     await this.runSchoolSettingsCanonicalBoot();
     await this.ensureSchoolSetupGuidedSchema();
     await this.runDocumentsExamsCanonicalBoot();
-    if (shouldSeedDemoData()) {
-      await this.seedIfEmpty();
-      await this.ensurePlatformReferenceData();
-      await this.ensureStudentUsers();
-      await this.ensureDemoWebAccounts();
-      await this.ensureV2Data();
-      // Après les INSERT users du seed : le passage canonique du début de init()
-      // a tourné sur une table encore vide. Sans cette écriture, Finance live
-      // fail-closed en 403. Pas de fallback JWT, pas d'écriture à la requête.
-      await this.ensureSeededUserRoles();
+    // PEDAGO-PROGRESSION-01 : après school_settings, school_courses et subjects ; aucune classe activée.
+    await this.ensurePedagogicalProgressSchema();
+    // SECURITY-TENANT-01 / #1219 (P0) : seed démo refusé par défaut. Il exige
+    // SOMAFRIK_DEMO_SEED_AUTHORIZED=true et reste interdit en production ou avec
+    // SOMAFRIK_SKIP_DEMO_SEED=true. Toutes ses écritures passent par une seule transaction,
+    // sous verrou consultatif, bornées aux établissements et comptes dont il est la source.
+    if (shouldWriteDemoSeedToPostgres()) {
+      await this.runDemoSeedTransaction();
     }
     await this.ensurePlatformPersonalDataDeny();
     await this.ensureP1RgpdSchema();
     await this.ensureSupabaseDataApiLockdown();
     await this.ensureFunctionSearchPath();
+    this.tenantIntegrity = await readTenantIntegrity(this.pool);
+    this.assertTenantIntegrityNotBlocked();
     this.ready = true;
   }
 
@@ -267,6 +329,25 @@ class PostgresRepository {
     }
   }
 
+  async ensureStudentAccessCardsCanonicalSchema() {
+    const { STUDENT_ACCESS_CARDS_SCHEMA_SQL } = require("./studentAccessCardsSchema");
+    await this.query(STUDENT_ACCESS_CARDS_SCHEMA_SQL);
+    // CARTE-PR3-A1 : passages au portail, après les cartes (FK carte → élève → établissement).
+    const { SCHOOL_ENTRY_EVENTS_SCHEMA_SQL } = require("./schoolEntryEventsSchema");
+    await this.query(SCHOOL_ENTRY_EVENTS_SCHEMA_SQL);
+  }
+
+  /** BULLETIN-MODEL-01 — hiérarchie matière principale → sous-matières (additive). */
+  async ensureSubjectHierarchyCanonicalSchema() {
+    const { ensureSubjectHierarchySchema } = require("./subjectHierarchySchema");
+    await ensureSubjectHierarchySchema(this);
+  }
+
+  async ensureStudentCardBatchesCanonicalSchema() {
+    const { ensureStudentCardBatchesSchema } = require("./studentCardBatchesSchema");
+    await ensureStudentCardBatchesSchema(this);
+  }
+
   async ensureLoginLockoutsCanonicalSchema() {
     const { LOGIN_LOCKOUTS_SCHEMA_SQL } = require("./loginLockoutSchema");
     await this.query(LOGIN_LOCKOUTS_SCHEMA_SQL);
@@ -278,6 +359,7 @@ class PostgresRepository {
   }
 
   async query(sql, params = []) {
+    this.assertTenantIntegrityNotBlocked();
     const current = getIdempotencyTx();
     if (current?.tx) {
       return current.tx.query(sql, params);
@@ -323,6 +405,7 @@ class PostgresRepository {
   }
 
   async withTransaction(fn) {
+    this.assertTenantIntegrityNotBlocked();
     const current = getIdempotencyTx();
     if (current?.tx) {
       return fn(current.tx);
@@ -455,6 +538,38 @@ class PostgresRepository {
     );
     error.code = "LEGACY_BACKOFFICE_RUNTIME_MIGRATION_REMOVED";
     throw error;
+  }
+
+  // PEDAGO-PROGRESSION-01 / PR 1 : schéma additif du module de progression pédagogique.
+  async ensurePedagogicalProgressSchema() {
+    const { PEDAGOGICAL_PROGRESS_SCHEMA_SQL } = require("./pedagogicalProgressSchema");
+    // Après provisionnement opérateur, le runtime n'est plus propriétaire :
+    // réappliquer le SQL (CREATE OR REPLACE / DROP TRIGGER) échouerait et
+    // permettrait sinon de réécrire les protections. Superuser / propriétaire : apply.
+    const gate = await this.query(`
+      SELECT
+        current_setting('is_superuser') = 'on' AS is_super,
+        to_regclass('public.pedago_progress_events') IS NOT NULL AS events_exist,
+        EXISTS (
+          SELECT 1
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname = 'public'
+             AND c.relname = 'pedago_progress_events'
+             AND pg_get_userbyid(c.relowner) = current_user
+        ) AS owns_events
+    `);
+    const row = gate.rows[0] || {};
+    if (row.events_exist && !row.is_super && !row.owns_events) {
+      return;
+    }
+    await this.query(PEDAGOGICAL_PROGRESS_SCHEMA_SQL);
+  }
+
+  // CARTE-PR3-B : journal des appels validés (après attendance, classes et teachers).
+  async ensureAttendanceRollCallsSchema() {
+    const { ATTENDANCE_ROLL_CALLS_SCHEMA_SQL } = require("./attendanceRollCallsSchema");
+    await this.query(ATTENDANCE_ROLL_CALLS_SCHEMA_SQL);
   }
 
   /**
@@ -682,6 +797,62 @@ class PostgresRepository {
    * Un libellé non résolu ne reçoit pas de ligne : s'il empêche un rôle
    * déterministe d'être écrit, le boot échoue explicitement.
    */
+  /**
+   * #1219 : seed démo atomique. Un échec (collision de user_code, établissement non démo…)
+   * annule l'ensemble : aucune écriture partielle, aucun compte existant modifié.
+   */
+  async runDemoSeedTransaction() {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      let scope;
+      try {
+        // #1219 (arbitrage CTO, option 2) : aucune qualification automatique d'une base non
+        // marquée. Approbation indépendante résolue en lecture seule, avant tout DDL.
+        const boot = await resolveBootBootstrapApproval(client, { poolConfig: this.poolConfig });
+        scope = await openDemoSeedScope(client, { mode: "seed", approval: boot.approval, source: "boot" });
+        if (scope.status === "unqualified" && scope.reason === "bootstrap_not_approved" && boot.reason) {
+          scope = { ...scope, reason: boot.reason };
+        }
+      } catch (error) {
+        if (error?.code !== DEMO_DATABASE_IDENTITY_MISMATCH) throw error;
+        // #1219 : marqueur d'une autre base (copie, restauration, base homonyme recréée) :
+        // refus, aucune écriture, aucune GUC ; le démarrage continue sans seed.
+        await client.query("ROLLBACK");
+        console.warn(`[demo-seed] #1219 : seed démo refusé — ${DEMO_DATABASE_IDENTITY_MISMATCH} (aucune écriture).`);
+        return;
+      }
+      if (scope.status === "unqualified") {
+        // #1219 : base sans marqueur de propriété démo — non vierge (préprod, prod, base réelle
+        // ou base de dev antérieure) ou vierge sans approbation indépendante du bootstrap :
+        // aucun DDL, aucune écriture ; le démarrage continue.
+        await client.query("ROLLBACK");
+        console.warn(
+          `[demo-seed] #1219 : seed démo ignoré — base sans marqueur de propriété démo (${scope.reason}, aucune écriture).`,
+        );
+        return;
+      }
+      await runWithIdempotencyTx({ tx: createTxAdapter(client) }, async () => {
+        await this.seedIfEmpty(client);
+        await this.ensurePlatformReferenceData();
+        await this.ensureStudentUsers();
+        await this.ensureDemoWebAccounts();
+        await this.ensureV2Data();
+        // Après les INSERT users du seed : le passage canonique du début de init()
+        // a tourné sur une table encore vide. Sans cette écriture, Finance live
+        // fail-closed en 403. Pas de fallback JWT, pas d'écriture à la requête.
+        await this.ensureSeededUserRoles();
+      });
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+    this.cachedDataset = null;
+  }
+
   async ensureSeededUserRoles() {
     const {
       seedDeterministicUserRolesSql,
@@ -689,10 +860,15 @@ class PostgresRepository {
       inventoryUnknownUsersRoleSql,
       inventoryUnknownSecondaryRolesSql,
     } = require("./userRolesSchema");
+    // #1219 : user_roles n'est écrit que pour les comptes créés par le seed (provenance).
+    // Sans table de provenance, aucun compte n'est un compte du seed : rien à écrire.
+    const provenanceRel = await this.all(`SELECT to_regclass('public.seed_account_provenance') AS ref`);
+    if (!provenanceRel[0]?.ref) return;
     const catalogRel = await this.all(`SELECT to_regclass('public.establishment_roles') AS ref`);
     const catalogAvailable = Boolean(catalogRel[0]?.ref);
-    await this.query(seedDeterministicUserRolesSql(catalogAvailable));
-    const missing = await this.all(missingMappedUserRolesSql(catalogAvailable));
+    const scope = { scopeSql: seedProvenanceScopeSql("u") };
+    await this.query(seedDeterministicUserRolesSql(catalogAvailable, scope));
+    const missing = await this.all(missingMappedUserRolesSql(catalogAvailable, scope));
     const unknownRoles = await this.all(inventoryUnknownUsersRoleSql(catalogAvailable));
     const profilePayloadColumns = await this.all(
       `SELECT 1
@@ -934,6 +1110,21 @@ class PostgresRepository {
     return updateRole(this, roleId, patch, principal, auditMeta);
   }
 
+  updateEstablishmentRoleDisplayLabel(roleId, patch, principal, auditMeta) {
+    const { updateRoleDisplayLabel } = require("../lib/establishmentRolesService");
+    return updateRoleDisplayLabel(this, roleId, patch, principal, auditMeta);
+  }
+
+  resetEstablishmentRoleDisplayLabel(roleId, principal, auditMeta) {
+    const { resetRoleDisplayLabel } = require("../lib/establishmentRolesService");
+    return resetRoleDisplayLabel(this, roleId, principal, auditMeta);
+  }
+
+  listEstablishmentRoleDisplayLabels(principal) {
+    const { listRoleDisplayLabels } = require("../lib/establishmentRolesService");
+    return listRoleDisplayLabels(this, principal);
+  }
+
   archiveEstablishmentRole(roleId, principal, auditMeta) {
     const { archiveRole } = require("../lib/establishmentRolesService");
     return archiveRole(this, roleId, principal, auditMeta);
@@ -1042,6 +1233,11 @@ class PostgresRepository {
   getSchoolSettingsStore() {
     const { createSchoolSettingsPgStore } = require("./schoolSettingsPgStore");
     return createSchoolSettingsPgStore(this);
+  }
+
+  getStudentAccessCardsStore() {
+    const { createStudentAccessCardsPgStore } = require("./studentAccessCardsPgStore");
+    return createStudentAccessCardsPgStore(this);
   }
 
   getSchoolSettings(principal, schoolCode) {
@@ -1240,6 +1436,25 @@ class PostgresRepository {
     return this.getPlatformStore().listProjection();
   }
 
+  /**
+   * P0-WEB-01 — écoles et abonnements, lus en direct, pour le contrôle d'abonnement de
+   * chaque requête. Mêmes requêtes et mêmes transformations que `getDataset().platformSchools`
+   * et `listPlatformProjection().subscriptions` ; aucune donnée élève, présence, note ou paiement.
+   */
+  async listSubscriptionAccessState() {
+    await this.init();
+    const [schoolRows, subscriptions] = await Promise.all([
+      this.all(SCHOOLS_WITH_COUNTRY_SQL),
+      this.getPlatformStore().listSubscriptionsWithRows(),
+    ]);
+    return {
+      schools: schoolRows.map((row) =>
+        this.mapSchool(row, subscriptions.rows.find((sub) => sub.school_code === row.school_code)),
+      ),
+      subscriptions: subscriptions.subscriptions,
+    };
+  }
+
   getPlatformSchoolByCode(code) {
     return this.getPlatformStore().getSchoolByCode(code);
   }
@@ -1260,8 +1475,12 @@ class PostgresRepository {
     return this.getPlatformStore().updateCountry(code, patch, principal, auditMeta);
   }
 
-  upsertPlatformSubscription(payload, principal, auditMeta) {
-    return this.getPlatformStore().upsertSubscription(payload, principal, auditMeta);
+  async upsertPlatformSubscription(payload, principal, auditMeta) {
+    const saved = await this.getPlatformStore().upsertSubscription(payload, principal, auditMeta);
+    // MONO-FIX-O9 : la connexion lit les abonnements du jeu de données en cache ;
+    // une suspension doit s'appliquer immédiatement, pas au prochain rechargement.
+    this.cachedDataset = null;
+    return saved;
   }
 
   createPlatformNotification(payload, principal, auditMeta) {
@@ -1400,7 +1619,14 @@ class PostgresRepository {
       LEFT JOIN countries c ON c.id = s.country_id
     `);
     const schoolByCode = new Map(schoolRows.map((school) => [school.school_code, school]));
-    return rows.map((row) => this.mapUser(row, schoolByCode, teacherLoginByUserId, rolesByUser.get(String(row.id)) ?? []));
+    const { decorateUserWithRoleDisplay, loadRoleDisplayIndexFromRepo } = require("../lib/roleDisplayLabels");
+    const displayIndex = await loadRoleDisplayIndexFromRepo(this);
+    return rows.map((row) =>
+      decorateUserWithRoleDisplay(
+        this.mapUser(row, schoolByCode, teacherLoginByUserId, rolesByUser.get(String(row.id)) ?? []),
+        displayIndex,
+      ),
+    );
   }
 
   createClientsUser(payload, principal, auditMeta) {
@@ -1435,6 +1661,15 @@ class PostgresRepository {
 
   listAssignableClientsUserRoles(principal) {
     return this.getClientsStore().listAssignableUserRoles(principal);
+  }
+
+  /** SEC-AUTH-05 — historique user_roles (voir lib/liveRoleState.js). */
+  userHasRoleHistory(userId) {
+    const store = this.getClientsStore();
+    const bound = typeof store.bind === "function" ? store.bind({}) : store;
+    // Pas de réponse « aucun historique » par défaut : l'absence doit être établie (fail-closed).
+    if (typeof bound?.userHasRoleHistory !== "function") return Promise.reject(new Error("userHasRoleHistory indisponible"));
+    return bound.userHasRoleHistory(userId);
   }
 
   listActiveUserRoleKeys(userId) {
@@ -1475,6 +1710,16 @@ class PostgresRepository {
 
   createClientsRelation(payload, principal, auditMeta) {
     return this.getClientsStore().createRelation(payload, principal, auditMeta);
+  }
+
+  updateClientsRelation(relationId, payload, principal, auditMeta) {
+    this.cachedDataset = null;
+    return this.getClientsStore().updateRelation(relationId, payload, principal, auditMeta);
+  }
+
+  archiveClientsRelation(relationId, principal, auditMeta) {
+    this.cachedDataset = null;
+    return this.getClientsStore().archiveRelation(relationId, principal, auditMeta);
   }
 
   linkParent(payload, principal, auditMeta) {
@@ -1623,8 +1868,8 @@ class PostgresRepository {
     return this._pedagogyStore;
   }
 
-  listPedagogyProjection() {
-    return this.getPedagogyStore().listProjection();
+  listPedagogyProjection(scope) {
+    return this.getPedagogyStore().listProjection(scope);
   }
 
   createSchoolCourse(payload, principal, auditMeta) {
@@ -1775,8 +2020,8 @@ class PostgresRepository {
     return this.getPedagogyStore().upsertSchoolGrade(payload, principal, auditMeta);
   }
 
-  upsertSchoolAttendanceBatch(payload, principal, auditMeta) {
-    return this.getPedagogyStore().upsertSchoolAttendanceBatch(payload, principal, auditMeta);
+  upsertSchoolAttendanceBatch(payload, principal, auditMeta, options) {
+    return this.getPedagogyStore().upsertSchoolAttendanceBatch(payload, principal, auditMeta, options);
   }
 
   getFinanceStore() {
@@ -1787,8 +2032,8 @@ class PostgresRepository {
     return this._financeStore;
   }
 
-  listFinanceProjection() {
-    return this.getFinanceStore().listProjection();
+  listFinanceProjection(scope) {
+    return this.getFinanceStore().listProjection(scope);
   }
 
   createSchoolPayment(payload, principal, auditMeta) {
@@ -1809,6 +2054,9 @@ class PostgresRepository {
 
   upsertFinancePaymentStatus(payload, principal) {
     return this.getFinanceStore().upsertFinancePaymentStatus(payload, principal);
+  }
+  updateFinancePaymentStatus(statusCode, patch, principal) {
+    return this.getFinanceStore().updateFinancePaymentStatus(statusCode, patch, principal);
   }
 
   listFinanceFeeGrids(principal) {
@@ -1871,6 +2119,14 @@ class PostgresRepository {
 
   listFinanceStudentFees(principal, options) {
     return this.getFinanceStore().listFinanceStudentFees(principal, options);
+  }
+
+  listFinanceStudentPayments(principal, options) {
+    return this.getFinanceStore().listFinanceStudentPayments(principal, options);
+  }
+
+  hasApplicableActiveFeeGrid(principal, options) {
+    return this.getFinanceStore().hasApplicableActiveFeeGrid(principal, options);
   }
 
   reconcileFinancePaymentAllocations(principal, options, auditMeta) {
@@ -1993,19 +2249,8 @@ class PostgresRepository {
       notificationRows,
     ] = await Promise.all([
       this.all("SELECT * FROM countries ORDER BY created_at, iso_code"),
-      this.all(`
-        SELECT s.*, c.name AS country_name, c.iso_code, c.currency AS country_currency, c.phone_code
-        FROM schools s
-        JOIN countries c ON c.id = s.country_id
-        ORDER BY s.created_at, s.school_code
-      `),
-      this.all(`
-        SELECT sub.*, s.school_code, c.iso_code AS country_code, c.name AS country_name
-        FROM subscriptions sub
-        JOIN schools s ON s.id = sub.school_id
-        JOIN countries c ON c.id = s.country_id
-        ORDER BY sub.created_at
-      `),
+      this.all(SCHOOLS_WITH_COUNTRY_SQL),
+      this.all(SUBSCRIPTIONS_WITH_SCHOOL_SQL),
       this.all(`
         SELECT u.*, s.school_code, c.name AS country_name
         FROM users u
@@ -2274,12 +2519,21 @@ class PostgresRepository {
     await this.init();
     const code = String(sessionId ?? "").trim();
     if (!code) return null;
+    // SEC-TENANT-01 : même requête, état courant du compte (statut et établissement
+    // canonique users.school_id) pour refuser une session devenue non autorisée.
     return this.one(
-      `SELECT session_code, user_id, revoked_at, expires_at
-       FROM sessions
-       WHERE session_code = $1
-         AND revoked_at IS NULL
-         AND expires_at > NOW()`,
+      `SELECT sess.session_code, sess.user_id, sess.school_id, sess.revoked_at, sess.expires_at,
+              u.status AS user_status,
+              u.user_code AS user_code,
+              u.school_id AS user_school_id,
+              us.school_code AS user_school_code,
+              us.login_code AS user_school_login_code
+       FROM sessions sess
+       LEFT JOIN users u ON u.id = sess.user_id
+       LEFT JOIN schools us ON us.id = u.school_id AND us.deleted_at IS NULL
+       WHERE sess.session_code = $1
+         AND sess.revoked_at IS NULL
+         AND sess.expires_at > NOW()`,
       [code],
     );
   }
@@ -2292,12 +2546,51 @@ class PostgresRepository {
     );
   }
 
+  /**
+   * SEC-TENANT-01 — rattachement canonique GP-003 : users.id → users.school_id → schools.id.
+   * Aucun repli vers user_roles. null si l'utilisateur n'a pas d'établissement actif.
+   */
+  async findUserCanonicalSchool(userId) {
+    await this.init();
+    if (!isUuid(userId)) return null;
+    const row = await this.one(
+      `SELECT u.school_id::text AS school_id, s.school_code, s.login_code
+       FROM users u
+       JOIN schools s ON s.id = u.school_id
+       WHERE u.id = $1::uuid
+         AND s.deleted_at IS NULL`,
+      [userId],
+    );
+    if (!row?.school_id || !row.school_code) return null;
+    return { schoolId: row.school_id, schoolCode: row.school_code, loginCode: row.login_code ?? "" };
+  }
+
+  /**
+   * SEC-TENANT-01 — refresh : l'établissement de la session doit rester
+   * l'établissement canonique de l'utilisateur (users.school_id).
+   */
+  async isUserAttachedToSessionSchool(session = {}) {
+    await this.init();
+    if (!isUuid(session.user_id) || !isUuid(session.school_id)) return false;
+    const row = await this.one(
+      `SELECT EXISTS (
+         SELECT 1 FROM users WHERE id = $1::uuid AND school_id = $2::uuid
+       ) AS attached`,
+      [session.user_id, session.school_id],
+    );
+    return row?.attached === true;
+  }
+
   async findSessionByCode(sessionId) {
     await this.init();
     const code = String(sessionId ?? "").trim();
     if (!code) return null;
     return this.one(
-      `SELECT sess.*, u.user_code, u.role, s.school_code, c.iso_code AS country_code
+      `SELECT sess.*, u.user_code, u.role, u.status AS user_status,
+              -- sess.role (rôle choisi à la connexion) est masqué par u.role : exposé à part.
+              sess.role AS session_role,
+              s.school_code, s.login_code AS school_login_code,
+              c.iso_code AS country_code
        FROM sessions sess
        LEFT JOIN users u ON u.id = sess.user_id
        LEFT JOIN schools s ON s.id = sess.school_id
@@ -2341,6 +2634,21 @@ class PostgresRepository {
       `UPDATE sessions SET revoked_at = NOW(), revoke_reason = $2
        WHERE user_id = $1 AND revoked_at IS NULL`,
       [dbUserId, reason],
+    );
+    return result.rowCount ?? 0;
+  }
+
+  /** SEC-AUTH-03 — révoque les sessions actives de l'utilisateur, sauf `keepSessionId`. */
+  async revokeOtherSessionsForUser(userId, keepSessionId, reason = "password_change") {
+    await this.init();
+    const dbUserId = await this.resolveDbUserId(userId);
+    if (!dbUserId) return 0;
+    const keep = String(keepSessionId ?? "").trim() || null;
+    const result = await this.query(
+      `UPDATE sessions SET revoked_at = NOW(), revoke_reason = $3
+       WHERE user_id = $1 AND revoked_at IS NULL
+         AND ($2::text IS NULL OR session_code::text <> $2::text)`,
+      [dbUserId, keep, reason],
     );
     return result.rowCount ?? 0;
   }
@@ -2403,6 +2711,24 @@ class PostgresRepository {
       `SELECT * FROM privacy_requests ${where} ORDER BY created_at DESC LIMIT 200`,
       params,
     );
+  }
+
+  async getPlatformPrivacyRequestCounts() {
+    await this.init();
+    const row = await this.one(
+      `SELECT
+         COUNT(*)::int AS total,
+         COUNT(*) FILTER (WHERE status = 'pending')::int AS pending,
+         COUNT(*) FILTER (WHERE status = 'processed')::int AS processed,
+         COUNT(*) FILTER (WHERE status = 'rejected')::int AS rejected
+       FROM privacy_requests`,
+    );
+    return {
+      total: Number(row?.total) || 0,
+      pending: Number(row?.pending) || 0,
+      processed: Number(row?.processed) || 0,
+      rejected: Number(row?.rejected) || 0,
+    };
   }
 
   async createTrialAccessRequest(row) {
@@ -2597,7 +2923,59 @@ class PostgresRepository {
     );
   }
 
-  async getAuditLogs({ schoolCode, userId, action, from, to, limit = 100 } = {}) {
+  async listSchoolAuditSummaries({ schoolCode, action, entityType, from, to, limit = 50, offset = 0 } = {}) {
+    await this.init();
+    const jwtSchool = String(schoolCode ?? "").trim().toUpperCase();
+    if (!jwtSchool || jwtSchool === "*") return [];
+    const school = await this.getSchoolByCode(jwtSchool);
+    if (!school?.id) return [];
+
+    const filters = ["a.school_id = $1"];
+    const params = [school.id];
+    if (action) {
+      params.push(action);
+      filters.push(`a.action = $${params.length}`);
+    }
+    if (entityType) {
+      params.push(entityType);
+      filters.push(`a.entity_type = $${params.length}`);
+    }
+    if (from) {
+      params.push(from);
+      filters.push(`a.created_at >= $${params.length}`);
+    }
+    if (to) {
+      params.push(to);
+      filters.push(`a.created_at <= $${params.length}`);
+    }
+    params.push(Math.min(Math.max(Number(limit) || 50, 1), 100));
+    const limitIdx = params.length;
+    params.push(Math.max(0, Number(offset) || 0));
+    const offsetIdx = params.length;
+
+    const rows = await this.all(
+      `SELECT a.id, a.action, a.entity_type, a.entity_id, a.created_at,
+              u.first_name, u.last_name
+       FROM audit_logs a
+       INNER JOIN schools s ON s.id = a.school_id
+       LEFT JOIN users u ON u.id = a.user_id
+       WHERE ${filters.join(" AND ")}
+       ORDER BY a.created_at DESC
+       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      params,
+    );
+
+    return rows.map((row) => ({
+      id: row.id,
+      action: row.action,
+      entityType: row.entity_type,
+      entityId: row.entity_id,
+      actor: [row.first_name, row.last_name].filter(Boolean).join(" ") || "Système",
+      createdAt: row.created_at,
+    }));
+  }
+
+  async getAuditLogs({ schoolCode, userId, action, actions, from, to, limit = 100, offset = 0 } = {}) {
     await this.init();
     const filters = [];
     const params = [];
@@ -2609,10 +2987,17 @@ class PostgresRepository {
     if (schoolCode) addFilter("s.school_code = ?", schoolCode);
     if (userId) addFilter("a.user_id = ?", userId);
     if (action) addFilter("a.action = ?", action);
+    if (Array.isArray(actions) && actions.length) {
+      params.push(actions);
+      filters.push(`a.action = ANY($${params.length}::text[])`);
+    }
     if (from) addFilter("a.created_at >= ?", from);
     if (to) addFilter("a.created_at <= ?", to);
 
     params.push(Math.min(Number(limit) || 100, 500));
+    const limitIdx = params.length;
+    params.push(Math.max(0, Number(offset) || 0));
+    const offsetIdx = params.length;
     const rows = await this.all(
       `SELECT a.*, s.school_code, u.user_code, u.first_name, u.last_name
        FROM audit_logs a
@@ -2620,7 +3005,7 @@ class PostgresRepository {
        LEFT JOIN users u ON u.id = a.user_id
        ${filters.length ? `WHERE ${filters.join(" AND ")}` : ""}
        ORDER BY a.created_at DESC
-       LIMIT $${params.length}`,
+       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
       params
     );
 
@@ -2985,14 +3370,18 @@ class PostgresRepository {
       teacherId = sessionTeacherId;
     }
 
+    // Verrou optimiste atomique : la note existante est verrouillée jusqu'à la fin de la
+    // transaction (pedagogyService.upsertGrade) ; un upsert concurrent attend, relit la version
+    // à jour et reçoit 409 au lieu d'écraser silencieusement (perte de mise à jour).
     let existing = await this.one(
       `SELECT * FROM grades
        WHERE school_id = $1 AND evaluation_id = $2 AND student_id = $3
-       LIMIT 1`,
+       LIMIT 1
+       FOR UPDATE`,
       [evaluation.school_id, evaluation.id, student.id],
     );
     if (!existing && isUuid(payload.id)) {
-      existing = await this.one("SELECT * FROM grades WHERE id = $1", [payload.id]);
+      existing = await this.one("SELECT * FROM grades WHERE id = $1 FOR UPDATE", [payload.id]);
     }
 
     assertTeacherGradeMutationPermission(principal, existing);
@@ -3285,9 +3674,12 @@ class PostgresRepository {
          WHERE e.id = $1`,
         [existing.id],
       );
+      // MONO-FIX-A4 : sans changement de classe demandé, l'évaluation garde son
+      // class_id exact ; jamais de ré-identification par nom (homonymes).
+      const classTouched = evaluationPatchTouches(evaluation, EVALUATION_CLASS_FIELDS);
       attachmentEvaluation = {
         ...attachmentEvaluation,
-        className: attachmentEvaluation.className ?? attachmentEvaluation.class_name ?? refs?.class_name,
+        ...(classTouched ? {} : { classId: existing.class_id, className: undefined, class_name: undefined }),
         subject:
           attachmentEvaluation.subject ??
           attachmentEvaluation.subjectName ??
@@ -3305,7 +3697,19 @@ class PostgresRepository {
             schoolId,
             id,
           ]),
-        findClassByName: (schoolId, name) => this.findClassByNormalizedName(schoolId, name),
+        findClassByCode: (schoolId, code) =>
+          this.one(
+            `SELECT * FROM classes WHERE school_id = $1 AND LOWER(TRIM(class_code)) = LOWER(TRIM($2)) LIMIT 1`,
+            [schoolId, code],
+          ),
+        // MONO-FIX-A4 : TOUS les homonymes (aucun « premier résultat » implicite).
+        findClassesByName: async (schoolId, name) => {
+          const { normalizeText } = require("../lib/evaluationAttachment");
+          const target = normalizeText(name);
+          if (!target) return [];
+          const rows = await this.all(`SELECT * FROM classes WHERE school_id = $1 ORDER BY id`, [schoolId]);
+          return rows.filter((row) => normalizeText(row.name) === target);
+        },
         ensureClass: ensure
           ? async (schoolId, name) => {
               const classId = await this.ensureClassForSchool(schoolId, name);
@@ -3509,7 +3913,7 @@ class PostgresRepository {
       title = patchTouches(["title"])
         ? String(evaluation.title ?? "Évaluation").trim() || "Évaluation"
         : String(existing.title ?? "Évaluation").trim() || "Évaluation";
-      classId = patchTouches(["className", "class_name", "classId", "class_id"])
+      classId = patchTouches(EVALUATION_CLASS_FIELDS)
         ? schoolClass.id
         : existing.class_id;
       subjectId = patchTouches(["subject", "subjectName", "subjectCode", "subjectId", "subject_id"])
@@ -5139,6 +5543,8 @@ class PostgresRepository {
     if (!items.length) {
       return [];
     }
+    // MONO-FIX-A3 : tout le lot est validé avant la première écriture.
+    require("../lib/attendanceStatus").assertAttendanceItemsStatuses(items);
 
     const { mergeAttendanceClassIdentity, mergeAttendanceTeacherKey } = require("../lib/presencesAttendanceAuthz");
     const saved = [];
@@ -5159,7 +5565,14 @@ class PostgresRepository {
     return saved;
   }
 
-  async upsertAttendance(payload, principal = {}) {
+  /**
+   * `options.writeGuard` (facultatif, interne serveur, jamais lu dans le corps client) rend
+   * l'écriture conditionnelle et atomique pour l'appel en classe (CARTE-PR3-B) :
+   *  - { mode: "create" } : insère seulement si aucune présence n'existe (ON CONFLICT DO NOTHING) ;
+   *  - { mode: "correct_absent" } : ne remplace qu'une présence encore `absent`.
+   * Si la garde empêche l'écriture, retourne null. Sans option : comportement inchangé.
+   */
+  async upsertAttendance(payload, principal = {}, options = {}) {
     const attendanceDate = this.parseDate(payload.date);
     if (!payload.studentId || !attendanceDate) {
       const error = new Error("Présence invalide");
@@ -5207,7 +5620,11 @@ class PostgresRepository {
       throw error;
     }
 
-    const isEnseignant = principal.role === "Enseignant";
+    // MONO-REFRESH-R2 : un enseignant multirôle conserve le parcours enseignant
+    // même si son rôle principal est Préfet. Les contrôles d'affectation
+    // et d'isolement établissement sont déjà exécutés ci-dessus.
+    const { isAttendanceTeacherPrincipal } = require("../lib/attendanceTeacherRole");
+    const isEnseignant = isAttendanceTeacherPrincipal(principal);
     const teacherKey = isEnseignant
       ? String(principal.sub ?? "").trim()
       : this.extractExplicitTeacherKey(payload);
@@ -5221,7 +5638,7 @@ class PostgresRepository {
       student.school_id,
       teacherKey,
       targetClass.id,
-      principal.role,
+      isEnseignant ? "Enseignant" : principal.role,
     );
     // Enseignant : parcours inchangé (teacher_id nullable si pas de match fiche).
     // Admin/direction : refus 409 si non résolu / ambigu — jamais d'auteur inventé.
@@ -5235,16 +5652,23 @@ class PostgresRepository {
     // D3.5b : Justifié = absence justifiée (pas de justificatif documentaire)
     const reason =
       payload.reason ?? (status === "excused" ? "Absence justifiée" : null);
-    const row = await this.one(
-      `INSERT INTO attendance (school_id, student_id, class_id, teacher_id, attendance_date, status, reason)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       ON CONFLICT (school_id, student_id, attendance_date)
-       DO UPDATE SET
+    const guardMode = options?.writeGuard?.mode;
+    if (guardMode !== undefined && guardMode !== "create" && guardMode !== "correct_absent") {
+      throw new Error("ATTENDANCE_WRITE_GUARD_INVALID");
+    }
+    const conflictClause = guardMode === "create"
+      ? "DO NOTHING"
+      : `DO UPDATE SET
          status = EXCLUDED.status,
          reason = EXCLUDED.reason,
          teacher_id = EXCLUDED.teacher_id,
          class_id = EXCLUDED.class_id,
-         updated_at = NOW()
+         updated_at = NOW()${guardMode === "correct_absent" ? "\n       WHERE attendance.status = 'absent'" : ""}`;
+    const row = await this.one(
+      `INSERT INTO attendance (school_id, student_id, class_id, teacher_id, attendance_date, status, reason)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (school_id, student_id, attendance_date)
+       ${conflictClause}
        RETURNING id`,
       [
         student.school_id,
@@ -5257,6 +5681,7 @@ class PostgresRepository {
       ],
     );
 
+    if (!row?.id && guardMode) return null;
     return this.getAttendanceById(row.id);
   }
 
@@ -5273,29 +5698,17 @@ class PostgresRepository {
     return attendance ? this.mapAttendance(attendance) : null;
   }
 
-  async seedIfEmpty() {
-    if (!shouldSeedDemoData()) {
-      return;
+  /** Appelé uniquement par runDemoSeedTransaction, sur le client de sa transaction. */
+  async seedIfEmpty(client) {
+    if (!client) {
+      throw new Error("seedIfEmpty: client transactionnel du seed obligatoire (#1219)");
     }
-    const existing = await this.one("SELECT COUNT(*)::int AS count FROM countries");
-
+    const existing = (await client.query("SELECT COUNT(*)::int AS count FROM countries")).rows[0];
     if (existing.count > 0) {
       return;
     }
-
-    const client = await this.pool.connect();
-
-    try {
-      await client.query("BEGIN");
-      const maps = await this.seedReferenceData(client);
-      await this.seedAcademicData(client, maps);
-      await client.query("COMMIT");
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
+    const maps = await this.seedReferenceData(client);
+    await this.seedAcademicData(client, maps);
   }
 
   async seedReferenceData(client) {
@@ -5320,13 +5733,14 @@ class PostgresRepository {
 
     for (const school of seedData.platformSchools) {
       const countryId = countryIds.get(this.getCountryCodeForSchool(school)) ?? countryIds.get("CD") ?? [...countryIds.values()][0];
-      const row = await this.insertOne(
-        client,
-        `INSERT INTO schools (country_id, school_code, name, logo_url, address, city, phone, email, school_type, status, created_at, updated_at)
+      const row = await insertOrReuseDemoSchool(client, {
+        source: "boot:seedReferenceData",
+        schoolCode: school.code,
+        insertSql: `INSERT INTO schools (country_id, school_code, name, logo_url, address, city, phone, email, school_type, status, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), NOW())
-         ON CONFLICT (school_code) DO UPDATE SET name = EXCLUDED.name
+         ON CONFLICT (school_code) DO NOTHING
          RETURNING id`,
-        [
+        params: [
           countryId,
           school.code,
           school.name,
@@ -5337,8 +5751,8 @@ class PostgresRepository {
           school.email ?? "",
           school.type ?? "Établissement",
           this.toDbStatus(school.status),
-        ]
-      );
+        ],
+      });
       schoolIds.set(school.code, row.id);
     }
 
@@ -5362,27 +5776,27 @@ class PostgresRepository {
 
     for (const user of seedData.userAccounts) {
       if (isStudentDemoAccount(user)) continue;
-      const schoolId = user.schoolCode === "*" ? null : schoolIds.get(user.schoolCode);
+      const platform = user.schoolCode === "*";
+      const schoolId = platform ? null : schoolIds.get(user.schoolCode) ?? null;
+      // #1219 : jamais de compte établissement inséré avec school_id NULL.
+      if (!platform && !schoolId) continue;
       const { passwordHash, pinHash } = hashSeedUserSecrets(user);
-      const row = await this.insertOne(
+      const row = await upsertSeedUser(
         client,
-        `INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status, last_login_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-         ON CONFLICT (user_code) DO UPDATE SET first_name = EXCLUDED.first_name
-         RETURNING id`,
-        [
-          schoolId,
-          user.publicId,
-          user.firstName,
-          user.lastName,
-          user.email ?? "",
-          user.phone ?? "",
-          passwordHash,
-          pinHash,
-          canonicalPersistedRole(user.role),
-          this.toDbStatus(user.status),
-          this.parseDate(user.lastLoginAt),
-        ]
+        {
+          school_id: schoolId,
+          user_code: user.publicId,
+          first_name: user.firstName,
+          last_name: user.lastName,
+          email: user.email ?? "",
+          phone: user.phone ?? "",
+          password_hash: passwordHash,
+          pin_hash: pinHash,
+          role: canonicalPersistedRole(user.role),
+          status: this.toDbStatus(user.status),
+          last_login_at: this.parseDate(user.lastLoginAt),
+        },
+        { source: "boot:seedReferenceData", platform },
       );
       userIds.set(user.id, row.id);
       userIds.set(user.phone, row.id);
@@ -5420,9 +5834,10 @@ class PostgresRepository {
         `INSERT INTO classes (school_id, academic_year_id, class_code, name, level, section, status)
          VALUES ($1, $2, $3, $4, $5, $6, 'active')
          ON CONFLICT (class_code) DO UPDATE SET name = EXCLUDED.name
+           WHERE classes.school_id = EXCLUDED.school_id
          RETURNING id`,
         [schoolId, academicYear.id, schoolClass.publicId, schoolClass.name, schoolClass.level, schoolClass.track]
-      );
+      ).then((r) => requireSameTenantRow(r, { table: "classes", codeColumn: "class_code", code: schoolClass.publicId, schoolId }));
       classIds.set(schoolClass.name, row.id);
       classIds.set(schoolClass.id, row.id);
     }
@@ -5449,20 +5864,29 @@ class PostgresRepository {
         `INSERT INTO teachers (school_id, user_id, teacher_code, speciality, hire_date, status)
          VALUES ($1, $2, $3, $4, $5, 'active')
          ON CONFLICT (teacher_code) DO UPDATE SET speciality = EXCLUDED.speciality
+           WHERE teachers.school_id = EXCLUDED.school_id
          RETURNING id`,
         [schoolId, userId, teacher.publicId, teacher.mainSubject, "2025-09-01"]
-      );
+      ).then((r) => requireSameTenantRow(r, { table: "teachers", codeColumn: "teacher_code", code: teacher.publicId, schoolId }));
       teacherIds.set(teacher.id, row.id);
       teacherIds.set(teacher.publicId, row.id);
 
       if (!userId) {
-        const createdUser = await this.insertOne(
+        const createdUser = await upsertSeedUser(
           client,
-          `INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status)
-           VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, 'TEACHER', 'active')
-           ON CONFLICT (user_code) DO UPDATE SET phone = EXCLUDED.phone
-           RETURNING id`,
-          [schoolId, `USR-${teacher.publicId}`, teacher.firstName, teacher.name.replace(teacher.firstName, "").trim() || teacher.name, teacher.email, teacher.phone, hashSecret(teacher.password)]
+          {
+            school_id: schoolId,
+            user_code: `USR-${teacher.publicId}`,
+            first_name: teacher.firstName,
+            last_name: teacher.name.replace(teacher.firstName, "").trim() || teacher.name,
+            email: teacher.email,
+            phone: teacher.phone,
+            password_hash: null,
+            pin_hash: hashSecret(teacher.password),
+            role: "TEACHER",
+            status: "active",
+          },
+          { source: "boot:seedAcademicData:teacher" },
         );
         await client.query("UPDATE teachers SET user_id = $1 WHERE id = $2", [createdUser.id, row.id]);
       }
@@ -5475,6 +5899,7 @@ class PostgresRepository {
         `INSERT INTO students (school_id, student_code, first_name, last_name, gender, birth_date, birth_place, photo_url, parent_phone, parent_email, status)
          VALUES ($1, $2, $3, $4, $5, $6, '', '', $7, $8, $9)
          ON CONFLICT (student_code) DO UPDATE SET first_name = EXCLUDED.first_name
+           WHERE students.school_id = EXCLUDED.school_id
          RETURNING id, student_code`,
         [
           schoolId,
@@ -5487,26 +5912,27 @@ class PostgresRepository {
           student.parentEmail,
           student.archived ? "archived" : "active",
         ]
-      );
+      ).then((r) => requireSameTenantRow(r, { table: "students", codeColumn: "student_code", code: student.matricule, schoolId }));
       studentIds.set(student.id, row.id);
       studentIds.set(student.matricule, row.id);
       studentIds.set(row.student_code, row.id);
 
       const studentLogin = resolveStudentDemoLoginIdentity(student, seedData.userAccounts);
-      await client.query(
-        `INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status)
-         VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, 'STUDENT', $8)
-         ON CONFLICT (user_code) DO UPDATE SET pin_hash = EXCLUDED.pin_hash`,
-        [
-          schoolId,
-          row.student_code,
-          student.firstName ?? firstName,
-          lastNameParts.join(" ") || student.name,
-          studentLogin.email,
-          studentLogin.phone,
-          hashSecret(student.pin ?? "1234"),
-          student.archived ? "archived" : "active",
-        ]
+      await upsertSeedUser(
+        client,
+        {
+          school_id: schoolId,
+          user_code: row.student_code,
+          first_name: student.firstName ?? firstName,
+          last_name: lastNameParts.join(" ") || student.name,
+          email: studentLogin.email,
+          phone: studentLogin.phone,
+          password_hash: null,
+          pin_hash: hashSecret(student.pin ?? "1234"),
+          role: "STUDENT",
+          status: student.archived ? "archived" : "active",
+        },
+        { source: "boot:seedAcademicData:student" },
       );
 
       const classId = classIds.get(student.className);
@@ -5599,25 +6025,24 @@ class PostgresRepository {
     return client.query(sql, params).then((result) => result.rows[0]);
   }
 
+  /** Seed démo (#1219) : appelé uniquement dans runDemoSeedTransaction. */
   async ensurePlatformReferenceData() {
-    if (!shouldSeedDemoData()) {
-      return;
-    }
+    // #1219 : seuls les établissements marqués démo sont résolus ; le school_code seul ne suffit pas.
+    // Sans établissement démo (base non créée par le seed), aucune écriture : ni pays, ni compte
+    // plateforme, ni compte établissement.
+    const schoolRows = await this.all(DEMO_SCHOOLS_BY_CODE_SQL);
+    if (!schoolRows.length) return;
+
+    // #1219 : un pays existant n'est jamais modifié par le seed (is_active compris).
     for (const country of seedData.countries) {
       await this.query(
         `INSERT INTO countries (name, iso_code, phone_code, currency, is_active, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
-         ON CONFLICT (iso_code) DO UPDATE SET
-           name = EXCLUDED.name,
-           phone_code = EXCLUDED.phone_code,
-           currency = EXCLUDED.currency,
-           is_active = EXCLUDED.is_active,
-           updated_at = NOW()`,
+         ON CONFLICT (iso_code) DO NOTHING`,
         [country.name, country.code, country.phonePrefix, country.currency, country.status !== "Suspendu"]
       );
     }
 
-    const schoolRows = await this.all("SELECT school_code, id FROM schools");
     const schoolIds = new Map(schoolRows.map((school) => [school.school_code, school.id]));
     const platformRoles = new Set([
       "Super Administrateur Somafrik",
@@ -5630,114 +6055,101 @@ class PostgresRepository {
     ]);
 
     for (const user of seedData.userAccounts.filter((item) => platformRoles.has(item.role))) {
-      const schoolId = user.schoolCode === "*" ? null : schoolIds.get(user.schoolCode);
+      const platform = user.schoolCode === "*";
+      const schoolId = platform ? null : schoolIds.get(user.schoolCode) ?? null;
+      // #1219 : aucun compte établissement sans établissement démo (jamais de school_id NULL).
+      if (!platform && !schoolId) continue;
       const { passwordHash, pinHash } = hashSeedUserSecrets(user);
-      await this.query(
-        `INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status, last_login_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-         ON CONFLICT (user_code) DO UPDATE SET
-           school_id = EXCLUDED.school_id,
-           first_name = EXCLUDED.first_name,
-           last_name = EXCLUDED.last_name,
-           email = EXCLUDED.email,
-           phone = EXCLUDED.phone,
-           password_hash = COALESCE(EXCLUDED.password_hash, users.password_hash),
-           pin_hash = COALESCE(EXCLUDED.pin_hash, users.pin_hash),
-           role = EXCLUDED.role,
-           status = EXCLUDED.status,
-           last_login_at = COALESCE(users.last_login_at, EXCLUDED.last_login_at)`,
-        [
-          schoolId,
-          user.publicId,
-          user.firstName,
-          user.lastName,
-          user.email ?? "",
-          user.phone ?? "",
-          passwordHash,
-          pinHash,
-          canonicalPersistedRole(user.role),
-          this.toDbStatus(user.status),
-          this.parseDate(user.lastLoginAt),
-        ]
+      await upsertSeedUser(
+        this,
+        {
+          school_id: schoolId,
+          user_code: user.publicId,
+          first_name: user.firstName,
+          last_name: user.lastName,
+          email: user.email ?? "",
+          phone: user.phone ?? "",
+          password_hash: passwordHash,
+          pin_hash: pinHash,
+          role: canonicalPersistedRole(user.role),
+          status: this.toDbStatus(user.status),
+          last_login_at: this.parseDate(user.lastLoginAt),
+        },
+        { source: "boot:ensurePlatformReferenceData", platform },
       );
     }
   }
 
+  /** Seed démo (#1219) : comptes Élève manquants, établissements démo uniquement. */
   async ensureStudentUsers() {
-    if (!shouldSeedDemoData()) {
-      return;
-    }
-    await this.query(
+    const inserted = await this.all(
       `INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status)
        SELECT st.school_id, st.student_code, st.first_name, st.last_name, '', '',
               NULL, $1, 'STUDENT', st.status
        FROM students st
+       JOIN demo_seed_schools dss ON dss.school_id = st.school_id
        LEFT JOIN users u ON u.school_id = st.school_id AND u.user_code = st.student_code
        WHERE u.id IS NULL
-       ON CONFLICT (user_code) DO NOTHING`,
-      [hashSecret("1234")]
+       ON CONFLICT (user_code) DO NOTHING
+       RETURNING id`,
+      [hashSecret("1234")],
     );
+    for (const row of inserted) {
+      await recordSeedAccountProvenance(this, row.id, "boot:ensureStudentUsers");
+    }
   }
 
+  /** Seed démo (#1219) : appelé uniquement dans runDemoSeedTransaction. */
   async ensureDemoWebAccounts() {
-    if (!shouldSeedDemoData()) {
-      return;
-    }
-
     const demoSchoolCode = seedData.school.code;
     const demoPasswordHash = hashSecret("1234");
-    const schoolRows = await this.all("SELECT school_code, id FROM schools");
+    const schoolRows = await this.all(DEMO_SCHOOLS_BY_CODE_SQL);
+    if (!schoolRows.length) return;
     const schoolIds = new Map(schoolRows.map((school) => [school.school_code, school.id]));
     const demoRoles = new Set(["Enseignant", "Parent"]);
 
     for (const user of seedData.userAccounts.filter((item) => demoRoles.has(item.role))) {
-      const schoolId = user.schoolCode === "*" ? null : schoolIds.get(user.schoolCode);
-      if (!schoolId && user.schoolCode !== "*") {
+      const platform = user.schoolCode === "*";
+      const schoolId = platform ? null : schoolIds.get(user.schoolCode) ?? null;
+      if (!schoolId && !platform) {
         continue;
       }
-
-      try {
-        await this.query(
-          `INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status, last_login_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-           ON CONFLICT (user_code) DO UPDATE SET
-             school_id = EXCLUDED.school_id,
-             first_name = EXCLUDED.first_name,
-             last_name = EXCLUDED.last_name,
-             email = EXCLUDED.email,
-             phone = EXCLUDED.phone,
-             password_hash = EXCLUDED.password_hash,
-             pin_hash = EXCLUDED.pin_hash,
-             role = EXCLUDED.role,
-             status = EXCLUDED.status`,
-          [
-            schoolId,
-            user.publicId,
-            user.firstName,
-            user.lastName,
-            user.email ?? "",
-            user.phone ?? "",
-            hashSecret(user.password),
-            hashSecret(user.temporaryPassword || user.password || "1234"),
-            canonicalPersistedRole(user.role),
-            this.toDbStatus(user.status),
-            this.parseDate(user.lastLoginAt),
-          ]
-        );
-      } catch (error) {
-        console.error(`ensureDemoWebAccounts: ${user.publicId} (${user.role})`, error.message);
-      }
+      // #1219 : plus de try/catch silencieux. Une collision annule toute la transaction du seed.
+      await upsertSeedUser(
+        this,
+        {
+          school_id: schoolId,
+          user_code: user.publicId,
+          first_name: user.firstName,
+          last_name: user.lastName,
+          email: user.email ?? "",
+          phone: user.phone ?? "",
+          password_hash: hashSecret(user.password),
+          pin_hash: hashSecret(user.temporaryPassword || user.password || "1234"),
+          role: canonicalPersistedRole(user.role),
+          status: this.toDbStatus(user.status),
+          last_login_at: this.parseDate(user.lastLoginAt),
+        },
+        { source: "boot:ensureDemoWebAccounts", platform },
+      );
     }
 
     const demoSchoolId = schoolIds.get(demoSchoolCode);
     if (demoSchoolId) {
+      // #1219 : complète uniquement les secrets absents des comptes créés par CETTE transaction
+      // de seed (provenance horodatée now() = début de transaction). Un compte préexistant,
+      // même issu d'un seed antérieur, n'est jamais modifié hors du canal reset.
       await this.query(
-        `UPDATE users
+        `UPDATE users u
          SET password_hash = COALESCE(password_hash, $1),
              pin_hash = COALESCE(pin_hash, $1)
-         WHERE school_id = $2
-           AND role IN ('TEACHER', 'PARENT', 'STUDENT')
-           AND (password_hash IS NULL OR pin_hash IS NULL)`,
+         WHERE u.school_id = $2
+           AND u.role IN ('TEACHER', 'PARENT', 'STUDENT')
+           AND (u.password_hash IS NULL OR u.pin_hash IS NULL)
+           AND EXISTS (
+             SELECT 1 FROM seed_account_provenance sap
+             WHERE sap.user_id = u.id AND sap.created_at = now()
+           )`,
         [demoPasswordHash, demoSchoolId]
       );
     }
@@ -5745,11 +6157,12 @@ class PostgresRepository {
     this.cachedDataset = null;
   }
 
+  /** Seed démo (#1219) : établissement démo marqué uniquement. */
   async ensureV2Data() {
-    if (!shouldSeedDemoData()) {
-      return;
-    }
-    const school = await this.one("SELECT id FROM schools WHERE school_code = $1", [seedData.school.code]);
+    const school = await this.one(
+      `SELECT s.id FROM schools s JOIN demo_seed_schools dss ON dss.school_id = s.id WHERE s.school_code = $1`,
+      [seedData.school.code],
+    );
     if (!school) return;
 
     const existingExam = await this.one("SELECT id FROM exams WHERE school_id = $1 LIMIT 1", [school.id]);
@@ -5780,10 +6193,11 @@ class PostgresRepository {
       const subject = subjects[index];
       const examCode = `EXA-2026-${String(index + 1).padStart(4, "0")}`;
       const exam = await this.insertOne(
-        this.pool,
+        this,
         `INSERT INTO exams (school_id, class_id, subject_id, term_id, exam_code, name, exam_type, exam_date, status, created_by, published_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
          ON CONFLICT (exam_code) DO UPDATE SET status = EXCLUDED.status
+           WHERE exams.school_id = EXCLUDED.school_id
          RETURNING id`,
         [
           school.id,
@@ -5797,7 +6211,7 @@ class PostgresRepository {
           index === 0 ? "completed" : "validated",
           adminUser?.id ?? null,
         ]
-      );
+      ).then((r) => requireSameTenantRow(r, { table: "exams", codeColumn: "exam_code", code: examCode, schoolId: school.id }));
 
       for (const [studentIndex, student] of students.slice(0, 5).entries()) {
         const score = 10 + ((studentIndex + index) % 9);
@@ -5860,11 +6274,22 @@ class PostgresRepository {
     ];
 
     for (const [code, firstName, lastName, email, role] of roles) {
-      await this.query(
-        `INSERT INTO users (school_id, user_code, first_name, last_name, email, phone, password_hash, pin_hash, role, status)
-         VALUES ($1, $2, $3, $4, $5, NULL, $6, NULL, $7, 'active')
-         ON CONFLICT (user_code) DO UPDATE SET role = EXCLUDED.role, email = EXCLUDED.email`,
-        [schoolId, code, firstName, lastName, email, hashSecret("1234"), role]
+      // #1219 : plus de promotion de rôle ni de changement d'e-mail d'un compte existant.
+      await upsertSeedUser(
+        this,
+        {
+          school_id: schoolId,
+          user_code: code,
+          first_name: firstName,
+          last_name: lastName,
+          email,
+          phone: null,
+          password_hash: hashSecret("1234"),
+          pin_hash: null,
+          role,
+          status: "active",
+        },
+        { source: "boot:ensureV2Roles" },
       );
     }
   }
@@ -6310,47 +6735,68 @@ class PostgresRepository {
     }));
   }
 
-  async getAdvancedReportsV2() {
+  async getAdvancedReportsV2(schoolId) {
+    const { assertAdvancedReportsSchoolId } = require("../lib/advancedReportsScope");
+    const scopedSchoolId = assertAdvancedReportsSchoolId(schoolId);
     await this.init();
     const [academic, financial, attendance, exams, global] = await Promise.all([
-      this.all(`
+      this.all(
+        `
         SELECT cl.name AS label, AVG(g.score / NULLIF(g.max_score, 0) * 20) AS value, COUNT(g.id) AS count
         FROM grades g
-        JOIN classes cl ON cl.id = g.class_id
+        JOIN classes cl ON cl.id = g.class_id AND cl.school_id = $1
+        WHERE g.school_id = $1
         GROUP BY cl.name
         ORDER BY value DESC NULLS LAST
         LIMIT 10
-      `),
-      this.one(`
+      `,
+        [scopedSchoolId],
+      ),
+      this.one(
+        `
         SELECT
           COALESCE(SUM(CASE WHEN payment_status = 'paid' THEN amount ELSE 0 END), 0) AS paid,
           COALESCE(SUM(CASE WHEN payment_status <> 'paid' THEN amount ELSE 0 END), 0) AS unpaid,
           COUNT(*) AS payments
         FROM payments
-      `),
-      this.all(`
+        WHERE school_id = $1
+      `,
+        [scopedSchoolId],
+      ),
+      this.all(
+        `
         SELECT status AS label, COUNT(*) AS count
         FROM attendance
+        WHERE school_id = $1
         GROUP BY status
         ORDER BY count DESC
-      `),
-      this.all(`
+      `,
+        [scopedSchoolId],
+      ),
+      this.all(
+        `
         SELECT ex.exam_type AS label,
                AVG(er.score / NULLIF(er.max_score, 0) * 20) AS average,
                AVG(CASE WHEN er.score >= er.max_score / 2 THEN 1 ELSE 0 END) * 100 AS success_rate
         FROM exams ex
-        LEFT JOIN exam_results er ON er.exam_id = ex.id
+        LEFT JOIN exam_results er ON er.exam_id = ex.id AND er.school_id = $1
+        WHERE ex.school_id = $1
         GROUP BY ex.exam_type
         ORDER BY ex.exam_type
-      `),
-      this.one(`
+      `,
+        [scopedSchoolId],
+      ),
+      this.one(
+        `
         SELECT
-          (SELECT COUNT(*) FROM countries) AS countries,
-          (SELECT COUNT(*) FROM schools) AS schools,
-          (SELECT COUNT(*) FROM students) AS students,
-          (SELECT COUNT(*) FROM teachers) AS teachers,
-          (SELECT COUNT(*) FROM subscriptions WHERE status = 'active') AS active_subscriptions
-      `),
+          1 AS countries,
+          1 AS schools,
+          (SELECT COUNT(*) FROM students WHERE school_id = $1) AS students,
+          (SELECT COUNT(*) FROM teachers WHERE school_id = $1) AS teachers,
+          (SELECT COUNT(*) FROM subscriptions WHERE school_id = $1 AND status = 'active') AS active_subscriptions
+      `,
+        [scopedSchoolId],
+      ),
     ]);
 
     const attendanceTotal = attendance.reduce((sum, row) => sum + Number(row.count), 0);
@@ -6430,6 +6876,8 @@ class PostgresRepository {
       annualPrice: Number(subscription.price_per_student ?? 0) * 10,
       currency: subscription.billing_currency,
       status: this.fromDbStatus(subscription.status === "active" ? "active" : subscription.status),
+      // Statut stocké brut : fromDbStatus ramène les valeurs non prévues à « Actif » (MONO-FIX-O9).
+      dbStatus: subscription.status ?? null,
       paymentStatus: subscription.status === "active" ? "À jour" : "En retard",
       startDate: this.formatDate(subscription.start_date),
       endDate: this.formatDate(subscription.end_date),
@@ -6484,7 +6932,11 @@ class PostgresRepository {
       scopeLevel: role === "Super Administrateur Somafrik" ? "Global" : role === "Admin Pays" ? "Pays" : "Établissement",
       countryScope,
       countryCode,
-      schoolCode: role === "Admin Pays" ? "*" : user.school_code ?? "*",
+      // SEC-TENANT-01 : "*" réservé aux rôles plateforme ; un compte scolaire sans
+      // établissement n'a aucun rattachement (""), jamais une portée plateforme.
+      schoolCode: role === "Admin Pays"
+        ? "*"
+        : user.school_code ?? (isPlatformScopePrincipal({ role, roleKeys: display.roleKeys }) ? "*" : ""),
       accessChannel: "Application",
       identifier,
       passwordHash: user.password_hash,
@@ -7219,6 +7671,107 @@ class PostgresRepository {
     return this.getCourseSchedulesRepository().listForMobileSync(schoolCode, options);
   }
 
+  /**
+   * BULLETIN-SEC-01 — source fraîche du bulletin historique d'un élève, lue dans
+   * PostgreSQL (pas le jeu de données en cache) et limitée à son établissement
+   * et à sa classe active : établissement propriétaire, camarades de la classe,
+   * notes de la classe avec leurs faits de publication. Le filtrage final est
+   * fait par lib/studentBulletinScope.js. `null` si l'élève est introuvable.
+   */
+  async loadStudentBulletinSource(student = {}) {
+    const studentUuid = String(student.studentUuid ?? "").trim();
+    const schoolId = String(student.schoolId ?? "").trim();
+    if (!studentUuid || !schoolId) return null;
+    const studentRow = await this.one(
+      `SELECT st.id, st.school_id, e.class_id
+       FROM students st
+       LEFT JOIN LATERAL (
+         SELECT en.class_id
+         FROM enrollments en
+         JOIN academic_years ay ON ay.id = en.academic_year_id
+         WHERE en.student_id = st.id
+           AND en.school_id = st.school_id
+           AND en.class_id IS NOT NULL
+           AND lower(btrim(en.status)) IN ('active', 'enrolled')
+         ORDER BY ay.is_current DESC, en.created_at DESC
+         LIMIT 1
+       ) e ON TRUE
+       WHERE st.id::text = $1 AND st.school_id::text = $2`,
+      [studentUuid, schoolId],
+    );
+    if (!studentRow) return null;
+    const classId = studentRow.class_id ? String(studentRow.class_id) : null;
+    const schoolRow = await this.one(
+      `SELECT s.*, c.name AS country_name, c.iso_code, c.currency AS country_currency, c.phone_code
+       FROM schools s
+       JOIN countries c ON c.id = s.country_id
+       WHERE s.id = $1`,
+      [studentRow.school_id],
+    );
+    if (!schoolRow || !classId) {
+      return { school: schoolRow ? this.mapSchool(schoolRow) : null, classId, students: [], notes: [] };
+    }
+    const [classmateRows, gradeRows] = await Promise.all([
+      this.all(
+        `SELECT st.*, s.school_code, e.class_id, cl.name AS class_name
+         FROM students st
+         JOIN schools s ON s.id = st.school_id
+         JOIN enrollments e ON e.student_id = st.id AND lower(btrim(e.status)) IN ('active', 'enrolled')
+         JOIN classes cl ON cl.id = e.class_id
+         WHERE st.school_id = $1 AND e.class_id = $2 AND cl.school_id = $1`,
+        [studentRow.school_id, classId],
+      ),
+      this.all(
+        `SELECT g.*, st.student_code, s.school_code, cl.class_code, cl.name AS class_name, sub.name AS subject_name,
+                COALESCE(
+                  (
+                    SELECT sc.coefficient
+                    FROM school_courses sc
+                    WHERE sc.school_id = g.school_id
+                      AND sc.class_id = g.class_id
+                      AND sc.subject_id = g.subject_id
+                      AND sc.status = 'active'
+                    ORDER BY sc.created_at ASC, sc.id ASC
+                    LIMIT 1
+                  ),
+                  sub.coefficient
+                ) AS subject_coefficient, t.teacher_code, term.name AS term_name,
+                ev.id AS evaluation_uuid, ev.legacy_json_id AS evaluation_legacy_id,
+                ev.title AS evaluation_title, ev.status AS evaluation_status, ev.active AS evaluation_active,
+                ev.max_score AS evaluation_max_score, ev.coefficient AS evaluation_coefficient,
+                ev.evaluation_type AS evaluation_type_pg, ev.evaluation_type_id,
+                et.name AS evaluation_type_name, et.code AS evaluation_type_code
+         FROM grades g
+         JOIN schools s ON s.id = g.school_id
+         JOIN students st ON st.id = g.student_id AND st.school_id = g.school_id
+         JOIN classes cl ON cl.id = g.class_id AND cl.school_id = g.school_id
+         JOIN subjects sub ON sub.id = g.subject_id
+         JOIN teachers t ON t.id = g.teacher_id
+         JOIN terms term ON term.id = g.term_id AND term.academic_year_id = cl.academic_year_id
+         LEFT JOIN evaluations ev ON ev.id = g.evaluation_id AND ev.school_id = g.school_id
+         LEFT JOIN evaluation_types et ON et.id = ev.evaluation_type_id
+         WHERE g.school_id = $1 AND g.class_id = $2
+         ORDER BY g.created_at`,
+        [studentRow.school_id, classId],
+      ),
+    ]);
+    const students = classmateRows.map((row) => ({ ...this.mapStudent(row), classId: String(row.class_id) }));
+    const studentIdByUuid = new Map(students.map((row) => [String(row.studentUuid), row.id]));
+    const notes = gradeRows.map((row) => ({
+      ...this.mapGrade(row),
+      // Clé élève alignée sur l'identifiant canonique de mapStudent (même élève, même UUID).
+      studentId: studentIdByUuid.get(String(row.student_id)) ?? row.student_code,
+      classId: String(row.class_id),
+      bulletinPublication: {
+        publicationStatus: row.publication_status,
+        hasEvaluation: Boolean(row.evaluation_id),
+        evaluationStatus: row.evaluation_status ?? null,
+        evaluationActive: row.evaluation_uuid ? row.evaluation_active !== false : false,
+      },
+    }));
+    return { school: this.mapSchool(schoolRow), classId, students, notes };
+  }
+
   async getGradeById(id) {
     const grade = await this.one(
       `SELECT g.*, st.student_code, s.school_code, cl.class_code, cl.name AS class_name, sub.name AS subject_name,
@@ -7486,24 +8039,10 @@ class PostgresRepository {
   }
 
   toAttendanceStatus(status, present) {
-    const normalized = String(status ?? "")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .trim()
-      .toLowerCase();
-    if (normalized === "absent" || normalized === "absence") return "absent";
-    if (normalized === "retard" || normalized === "late") return "late";
-    // Justifié = absence justifiée (contrat D3.5b)
-    if (
-      normalized === "justifie" ||
-      normalized === "justifiee" ||
-      normalized === "excused" ||
-      normalized === "excuse"
-    ) {
-      return "excused";
-    }
-    if (normalized === "present" || normalized === "present.") return "present";
-    return present ? "present" : "absent";
+    // MONO-FIX-A3 : statut inconnu, vide sans booléen present, ou mal typé ⇒ 400
+    // ATTENDANCE_STATUS_INVALID (jamais de conversion silencieuse en « absent »).
+    const { normalizeAttendanceStatus } = require("../lib/attendanceStatus");
+    return normalizeAttendanceStatus(status, present);
   }
 
   fromAttendanceStatus(status) {

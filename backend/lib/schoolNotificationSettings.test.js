@@ -49,6 +49,13 @@ const LOT_I_EVENTS = Object.freeze([
   "ANNOUNCEMENT_PUBLISHED",
   "TIMETABLE_CHANGED",
   "TEACHER_REPLACEMENT",
+  // PEDAGO-PROGRESSION-01 / PR 3.
+  "PEDAGO_CHAPTER_STARTED",
+  "PEDAGO_CHAPTER_COMPLETED",
+  "PEDAGO_PROGRESS_SUBMITTED",
+  "PEDAGO_PROGRESS_VALIDATED",
+  "PEDAGO_CORRECTION_REQUESTED",
+  "PEDAGO_CHAPTER_REOPENED",
 ]);
 
 const RECIPIENT_CATEGORIES = Object.freeze(["PARENT", "STUDENT", "TEACHER", "SCHOOL_ADMIN"]);
@@ -65,6 +72,12 @@ const CANONICAL_ALLOWED_RECIPIENTS = Object.freeze({
   ANNOUNCEMENT_PUBLISHED: ["PARENT", "STUDENT", "TEACHER", "SCHOOL_ADMIN"],
   TIMETABLE_CHANGED: ["TEACHER", "SCHOOL_ADMIN"],
   TEACHER_REPLACEMENT: ["PARENT", "TEACHER", "SCHOOL_ADMIN"],
+  PEDAGO_CHAPTER_STARTED: ["PARENT", "STUDENT"],
+  PEDAGO_CHAPTER_COMPLETED: ["PARENT", "STUDENT"],
+  PEDAGO_PROGRESS_SUBMITTED: ["TEACHER", "SCHOOL_ADMIN"],
+  PEDAGO_PROGRESS_VALIDATED: ["PARENT", "STUDENT", "TEACHER", "SCHOOL_ADMIN"],
+  PEDAGO_CORRECTION_REQUESTED: ["TEACHER", "SCHOOL_ADMIN"],
+  PEDAGO_CHAPTER_REOPENED: ["TEACHER", "SCHOOL_ADMIN"],
 });
 
 function read(rel) {
@@ -1031,4 +1044,31 @@ test("Lot I n'importe aucun SDK provider et n'utilise pas backoffice_state", () 
   assert.doesNotMatch(src, /require\(["'][^"']*(nodemailer|expo-server-sdk|@getbrevo|twilio)/);
   assert.doesNotMatch(src, /backoffice_state|localStorage/);
   assert.doesNotMatch(src, /fanOutNotificationChannels/);
+});
+
+test("PROD-V25-POSTSMOKE-01 — configured signale l'absence de règle enregistrée, par établissement", async () => {
+  const policy = requirePolicy();
+  const store = policy.createMemorySchoolNotificationStore({
+    schools: [
+      { id: SCHOOL_A, school_code: "SCH-A" },
+      { id: SCHOOL_B, school_code: "SCH-B" },
+    ],
+  });
+  const adminA = adminPrincipal("SCH-A");
+  const adminB = adminPrincipal("SCH-B", { sub: USER_B });
+  assert.equal((await policy.getSchoolNotificationSettings(store, adminA, "SCH-A")).configured, false);
+  assert.equal((await policy.getSchoolNotificationSettings(store, adminB, "SCH-B")).configured, false);
+  const saved = await policy.patchSchoolNotificationSettings(store, adminA, "SCH-A", {
+    events: { STUDENT_ABSENT: { PARENT: { IN_APP: true } } },
+  });
+  assert.equal(saved.configured, true);
+  assert.equal((await policy.getSchoolNotificationSettings(store, adminA, "SCH-A")).configured, true);
+  // Isolation : l'enregistrement de A ne configure pas B.
+  assert.equal((await policy.getSchoolNotificationSettings(store, adminB, "SCH-B")).configured, false);
+  // RBAC inchangé : A ne lit ni n'écrit B.
+  await assert.rejects(() => policy.getSchoolNotificationSettings(store, adminA, "SCH-B"), (error) => error.statusCode === 403);
+  await assert.rejects(
+    () => policy.patchSchoolNotificationSettings(store, adminA, "SCH-B", { events: { STUDENT_ABSENT: { PARENT: { IN_APP: true } } } }),
+    (error) => error.statusCode === 403,
+  );
 });

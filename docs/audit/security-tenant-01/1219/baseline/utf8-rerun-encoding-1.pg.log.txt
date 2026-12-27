@@ -1,0 +1,123 @@
+[teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+[teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+[teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+[teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+[users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+[parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+[parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+[education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+[establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+[evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+[school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+[documents-exams] inventaire residual : 0 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+[documents-exams] inventaire statuts exams : unknown=0
+OK communicationsC2.http.pg.test.js — parcours COM-C2 PostgreSQL réel
+✔ backend/lib/communicationsC2.http.pg.test.js (14522.86068ms)
+[teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+[teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+[teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+[teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+[users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+[parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+[parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+[education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+[establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+[evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+[school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+[documents-exams] inventaire residual : 0 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+[documents-exams] inventaire statuts exams : unknown=0
+OK communicationsC3.http.pg.test.js — parcours COM-C3 PostgreSQL réel
+✔ backend/lib/communicationsC3.http.pg.test.js (14611.625618ms)
+[teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+[teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+[teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+[teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+[users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+[parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+[parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+[education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+[establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+[evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+[school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+[documents-exams] inventaire residual : 0 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+[documents-exams] inventaire statuts exams : unknown=0
+COM-C4 GO — notifications internes, outbox, read/unread, tenant, RBAC et PJ validés.
+✔ backend/lib/communicationsC4.http.pg.test.js (4163.049984ms)
+[teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+[teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+[teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+[teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+[users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+[parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+[parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+[education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+[establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+[evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+[school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+[documents-exams] inventaire residual : 0 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+[documents-exams] inventaire statuts exams : unknown=0
+platformAnnouncements.http.pg.test.js GO — PA-01..PA-14
+✔ backend/lib/platformAnnouncements.http.pg.test.js (3577.28753ms)
+[teachers-domain] inventaire read-only (school_id, user_id) : 0 groupe(s) en doublon ; aucun doublon
+[teachers-domain] contraintes satisfaites (index teachers_school_user_unique présent, 0 doublon)
+[teacher-assignments] inventaire read-only (affectations actives) : 0 groupe(s) en doublon
+[teacher-assignments] contrainte active satisfaite (index uq_teacher_assignments_active_tuple)
+[users-identity] inventaire read-only (email/téléphone) : 0 groupe(s) en doublon
+[parent-linking] inventaire contacts (school_id, user_id) actifs : 0 groupe(s) en doublon
+[parent-linking] inventaire relations actives : 0 groupe(s) en doublon
+[education-reference] inventaire legacy JSON levels/tracks : 0 établissement(s)
+[establishment-roles] inventaire legacy JSON userRoles : 0 établissement(s)
+[evaluation-types] inventaire legacy JSON evaluationTypes : 0 établissement(s), 0 ambigu(s)
+[school-settings] inventaire legacy academic-config : 0 établissement(s), 0 ambigu(s)
+[documents-exams] inventaire residual : 0 établissement(s), exams=0 bulletins=0 documents=0 ambigu(s)
+[documents-exams] inventaire statuts exams : unknown=0
+  ✔ Directeur (SCHOOL_ADMIN) : pack 35 élèves, 22 présences (teacher_id NULL), 13 sans ligne, journal staff, auteur réel, rejeu idempotent
+  ✔ Secrétaire (SECRETARY) : pack 35 élèves, 22 présences (teacher_id NULL), 13 sans ligne, journal staff, auteur réel, rejeu idempotent
+  ✔ Droit dédié : directeur sans accès Classes/Élèves effectue l'appel ; liste des classes minimale par périmètre (staff, enseignant, autre établissement) ; droit Présences seul → refus
+  ✔ Enseignant affecté : journal teacher, présences attribuées à l'enseignant
+  ✔ Refus : enseignant non affecté, surveillant, parent, superadmin, autre établissement, compte désactivé (pack et sync)
+  ✔ Enseignant + Proviseur : sa classe en autorité enseignant, autre classe en autorité responsable
+  ✔ Révocations : droit retiré entre pack et sync, rôle révoqué, directeur sans droit → refus ; enseignant + secrétaire sans droit : pas d'élargissement
+  ✔ Override d'établissement : accordé en A seulement (B refusé), refusé en A malgré le global, aucune union via TEACHER
+  ✔ Écriture staff : création, correction absent→présent (enseignant conservé), Justifié/Retard/Présent préservés, rejeu sans écriture
+  ✔ Échec après écriture (journal) : transaction annulée, aucune présence ni journal
+  ✔ Concurrence : deux appels staff simultanés sur les mêmes élèves → 5 créations au total, 5 inchangés, aucun doublon
+  ✔ Migration : staff rejeté sur l'ancien schéma, accepté après migration, rejouable, lignes historiques intactes
+rollCallRoles.http.pg.test.js OK
+✔ backend/lib/rollCallRoles.http.pg.test.js (6170.254486ms)
+OK schoolLoginCode PostgreSQL: initiales ISC pas ISDC / SEQ pays+année / négatif ISDC / Burundi + année suivante / concurrence 10 / pas de rewrite boot / backfill opt-in GUC
+✔ backend/lib/schoolLoginCode.pg.test.js (1493.193219ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 44558.734146
+
+## Baseline tests backend — pg
+
+Fichiers de test du mode : 6 (dont 0 sous régime d'exception)
+
+Plan CI-FAST-01 : sélection targeted (6 / 175 fichiers).
+
+Variables de base retirées de l'environnement des tests : `SOMAFRIK_TEST_PG_URL`.
+
+Cluster de test vérifié (base sentinelle, commentaire, bases toutes de test) — PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1).
+
+Base source des tests : `postgres` du cluster vérifié ; base NFC `nfc_encoding_test` créée et possédée par cette exécution (`somafrik:test-run:19237_8ea523cc5f14`).
+
+| Catégorie | Nombre |
+|---|---|
+| PASS | 6 |
+| FAIL | 0 |
+| SKIP | 0 |
+| TODO | 0 |
+| Échecs attendus vérifiés (manifeste) | 0 / 0 |
+
+Couverture pg : non demandée.
+
+Limite connue : backend/server.js est lancé dans des processus enfants arrêtés par signal ; sa couverture HTTP n'est pas collectée.
+
+✔ Baseline pg verte.

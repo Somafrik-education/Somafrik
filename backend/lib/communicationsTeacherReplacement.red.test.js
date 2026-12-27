@@ -108,40 +108,55 @@ function withDatabaseName(databaseUrl, databaseName) {
   return parsed.toString();
 }
 
+let isolatedPgMutex = Promise.resolve();
+
 async function withIsolatedPg(run) {
-  if (!DATABASE_URL) {
-    return { skipped: true };
-  }
-  const dbName = `somafrik_tr_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
-  const admin = new Pool({ connectionString: withDatabaseName(DATABASE_URL, "postgres") });
-  await admin.query(`CREATE DATABASE ${dbName}`);
-  await admin.end();
-  const url = withDatabaseName(DATABASE_URL, dbName);
-  const pool = new Pool({ connectionString: url });
-  try {
-    await pool.query("DROP SCHEMA public CASCADE");
-    await pool.query("CREATE SCHEMA public");
-    await pool.query(read("backend/db/schema.sql"));
-    await pool.query(PEDAGOGY_SCHEMA_SQL);
-    await ensureClientsCanonicalBootstrap(pool, { info() {}, error() {} });
-    return { skipped: false, ...(await run(pool)) };
-  } finally {
-    await pool.end();
-    const drop = new Pool({ connectionString: withDatabaseName(DATABASE_URL, "postgres") });
-    await drop.query(
-      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`,
-      [dbName],
-    );
-    await drop.query(`DROP DATABASE IF EXISTS ${dbName}`);
-    await drop.end();
-  }
+  const execute = async () => {
+    if (!DATABASE_URL) {
+      return { skipped: true };
+    }
+    const dbName = `somafrik_tr_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    const admin = new Pool({ connectionString: withDatabaseName(DATABASE_URL, "postgres") });
+    try {
+      await admin.query(`CREATE DATABASE ${dbName}`);
+    } finally {
+      await admin.end();
+    }
+    const url = withDatabaseName(DATABASE_URL, dbName);
+    const pool = new Pool({ connectionString: url });
+    try {
+      const { initializeVirginTenantSchema } = require("../db/tenantIntegrityFinal");
+      const integrity = await initializeVirginTenantSchema(pool);
+      assert.equal(integrity.installed, true, "fixture vierge requise");
+      assert.equal(integrity.ready, true);
+      await pool.query(PEDAGOGY_SCHEMA_SQL);
+      await ensureClientsCanonicalBootstrap(pool, { info() {}, error() {} });
+      return { skipped: false, ...(await run(pool)) };
+    } finally {
+      await pool.end();
+      const drop = new Pool({ connectionString: withDatabaseName(DATABASE_URL, "postgres") });
+      try {
+        const { waitForNoDatabaseSessions } = require("./pgTestLifecycle");
+        assert.equal(await waitForNoDatabaseSessions(drop, dbName), 0, "fixture encore connectée");
+        await drop.query(`DROP DATABASE IF EXISTS ${dbName}`);
+      } finally {
+        await drop.end();
+      }
+    }
+  };
+  const queued = isolatedPgMutex.then(execute, execute);
+  isolatedPgMutex = queued.then(
+    () => undefined,
+    () => undefined,
+  );
+  return queued;
 }
 
 async function withRepo(pool, fn) {
   const { createPostgresRepository } = require("../db/repositoryFactory");
   const repo = createPostgresRepository(pool.options.connectionString);
-  await repo.init();
   try {
+    await repo.init();
     return await fn(repo);
   } finally {
     await repo.close();
@@ -228,10 +243,16 @@ async function seedReplacementFixtures(pool) {
       ($1,$4,'STU-A1','Eleve','A1','active'),($2,$4,'STU-A2','Eleve','A2','active'),($3,$5,'STU-B','Eleve','B','active')`,
     [STUDENT_A1, STUDENT_A2, STUDENT_B, SCHOOL_A, SCHOOL_B],
   );
+  // La classe B de l'école A ne peut pas être utilisée par un élève de l'école B.
+  await assert.rejects(pool.query(
+    `INSERT INTO enrollments (school_id,student_id,class_id,academic_year_id,enrollment_date,status)
+     VALUES ($1,$2,$3,$4,$5,'active')`,
+    [SCHOOL_B, STUDENT_B, CLASS_B, YEAR_B, OCCURRENCE],
+  ), error => error.code === "23503" && error.constraint === "enrollments_class_tenant_fk");
   await pool.query(
     `INSERT INTO enrollments (school_id,student_id,class_id,academic_year_id,enrollment_date,status) VALUES
       ($1,$2,$3,$4,$5,'active'),($1,$6,$3,$4,$5,'active'),($7,$8,$9,$10,$5,'active')`,
-    [SCHOOL_A, STUDENT_A1, CLASS_A, YEAR_A, OCCURRENCE, STUDENT_A2, SCHOOL_B, STUDENT_B, CLASS_B, YEAR_B],
+    [SCHOOL_A, STUDENT_A1, CLASS_A, YEAR_A, OCCURRENCE, STUDENT_A2, SCHOOL_B, STUDENT_B, CLASS_OTHER, YEAR_B],
   );
   const contactA = (await pool.query(
     `INSERT INTO contacts (school_id,country_id,first_name,last_name,contact_type,phone,status,user_id)
@@ -337,7 +358,10 @@ function outboxEventTypesFromSchema() {
   const teacherTypes = [...teacherOutbox.matchAll(eventTypePattern)].map((m) => m[1]);
   const sweep = read("backend/lib/communicationsPaymentDueSweep.js");
   const sweepTypes = [...sweep.matchAll(/PD_EVENT = "([^"]+)"/g)].map((m) => m[1]);
-  return [...new Set([...matches, ...teacherTypes, ...sweepTypes])].sort();
+  // PEDAGO-PROGRESSION-01 / PR 3 : producteur applicatif (même transaction que la mutation).
+  const pedagoTypes = [...read("backend/lib/pedagogicalProgressNotifications.js")
+    .matchAll(/: "(pedagogy\.(?:chapter|progress)\.[a-z_]+)"/g)].map((m) => m[1]);
+  return [...new Set([...matches, ...teacherTypes, ...sweepTypes, ...pedagoTypes])].sort();
 }
 
 test("RED-TR-02 — mapping dispatcher → TEACHER_REPLACEMENT", () => {
@@ -746,17 +770,23 @@ test("RED-TR-26 — non-régression TIMETABLE_CHANGED : remplacement n'incrémen
   });
 });
 
-test("RED-TR-27 — AUDIT-COM-FINAL matrice 9/9", () => {
+test("RED-TR-27 — AUDIT-COM-FINAL matrice 15/15", () => {
   const wired = outboxEventTypesFromSchema();
   assert.ok(wired.includes(TR_EVENT));
   const mapped = wired.map((eventType) => mapDispatcherEventToLotI(eventType)).filter(Boolean).sort();
-  assert.equal(LOT_I_EVENTS.length, 9);
-  assert.equal(mapped.length, 9);
+  assert.equal(LOT_I_EVENTS.length, 15);
+  assert.equal(mapped.length, 15);
   assert.deepEqual(mapped, [
     "ANNOUNCEMENT_PUBLISHED",
     "GRADE_PUBLISHED",
     "PAYMENT_DUE",
     "PAYMENT_RECEIVED",
+    "PEDAGO_CHAPTER_COMPLETED",
+    "PEDAGO_CHAPTER_REOPENED",
+    "PEDAGO_CHAPTER_STARTED",
+    "PEDAGO_CORRECTION_REQUESTED",
+    "PEDAGO_PROGRESS_SUBMITTED",
+    "PEDAGO_PROGRESS_VALIDATED",
     "REPORT_CARD_PUBLISHED",
     "STUDENT_ABSENT",
     "STUDENT_LATE",

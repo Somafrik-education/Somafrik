@@ -2,6 +2,8 @@ import type { Ionicons } from "@expo/vector-icons";
 import type { AdminEntity } from "../context/AdminDataContext";
 import { canReadEntity, canReadRoute, canReadView } from "../domain/security/permissions";
 import { canAccessMessagesRoute } from "../lib/mobileCtaRbacAlignment";
+import { entryControlActor } from "../lib/studentCardEntryControl";
+import { canDiagnoseNfc } from "../lib/studentCardNfcDiagnosis";
 import { ENTITY_VIEW_MAP } from "../lib/constants";
 
 export type DrawerSectionId = "quotidien" | "admin" | "outils";
@@ -50,6 +52,8 @@ const I = {
   studentPayments: { label: "Paiements", icon: "card-outline" as const, route: "StudentPayments", view: "StudentPayments" },
   mobilePayment: { label: "Paiements", icon: "phone-portrait-outline" as const, route: "MobilePayment", view: "MobilePayment" },
   attendance: { label: "Présences", icon: "checkbox-outline" as const, route: "TeacherAttendance", view: "TeacherAttendance" },
+  nfcDiagnosis: { label: "Diagnostic NFC", icon: "scan-outline" as const, route: "NfcDiagnosis", view: "NfcDiagnosis" },
+  entryControl: { label: "Contrôle d’entrée", icon: "enter-outline" as const, route: "EntryControl", view: "EntryControl" },
   studentNotes: { label: "Notes", icon: "book-outline" as const, route: "StudentNotes", view: "StudentNotes" },
   studentPresences: { label: "Présences", icon: "calendar-outline" as const, route: "StudentPresences", view: "StudentPresences" },
   grades: { label: "Notes", icon: "reader-outline" as const, route: "TeacherGrades", view: "TeacherGrades" },
@@ -64,6 +68,10 @@ const I = {
   support: { label: "Support", icon: "help-circle-outline" as const, route: "Support", view: "Support" },
   settings: { label: "Paramètres", icon: "settings-outline" as const, route: "Configuration", view: "Configuration" },
   structure: { label: "Structure pédagogique", icon: "layers-outline" as const, route: "SchoolPedagogicalStructure", view: "SchoolPedagogicalStructure" },
+  pedagoProgress: { label: "Progression pédagogique", icon: "book-outline" as const, route: "TeacherCoursesProgress", view: "TeacherCoursesProgress" },
+  pedagoValidation: { label: "Validation pédagogique", icon: "checkmark-done-outline" as const, route: "ValidationQueue", view: "ValidationQueue" },
+  pedagoSettings: { label: "Progression pédagogique — paramétrage", icon: "options-outline" as const, route: "PedagogicalProgressSettings", view: "PedagogicalProgressSettings" },
+  classJournal: { label: "Journal de classe", icon: "journal-outline" as const, route: "ClassJournal", view: "ClassJournal" },
   internalNotifications: { label: "Notifications", icon: "notifications-outline" as const, route: "InternalNotifications", view: "InternalNotifications" },
 };
 
@@ -75,6 +83,7 @@ const platformItems: RoleDrawerItem[] = [
 
 const schoolAdminItems: RoleDrawerItem[] = [
   quotidien(I.schooling),
+  quotidien(I.nfcDiagnosis),
   quotidien(I.students),
   quotidien(I.classes),
   quotidien(I.attendance),
@@ -82,15 +91,19 @@ const schoolAdminItems: RoleDrawerItem[] = [
   quotidien(I.teachers),
   quotidien(I.feeGrids),
   quotidien(I.grades),
+  quotidien(I.pedagoProgress),
+  quotidien(I.pedagoValidation),
   quotidien(I.classStats),
   quotidien(I.exams),
   quotidien(I.timetable),
+  quotidien(I.entryControl),
   admin(I.users),
   admin(I.reportCards),
   admin(I.announcements),
   admin(I.messages),
   admin(I.internalNotifications),
   admin(I.structure),
+  admin(I.pedagoSettings),
   admin(I.settings),
   admin(I.sync),
   admin(I.offline),
@@ -103,6 +116,8 @@ const prefetItems: RoleDrawerItem[] = [
   quotidien(I.classes),
   quotidien(I.attendance),
   quotidien(I.grades),
+  quotidien(I.pedagoProgress),
+  quotidien(I.pedagoValidation),
   quotidien(I.classStats),
   quotidien(I.exams),
   quotidien(I.timetable),
@@ -113,8 +128,10 @@ const prefetItems: RoleDrawerItem[] = [
   quotidien(I.messages),
   quotidien(I.announcements),
   quotidien(I.internalNotifications),
+  quotidien(I.entryControl),
   admin(I.users),
   admin(I.structure),
+  admin(I.pedagoSettings),
   admin(I.settings),
   admin(I.sync),
   admin(I.offline),
@@ -129,6 +146,8 @@ const principalItems: RoleDrawerItem[] = [
   quotidien(I.payments),
   quotidien(I.feeGrids),
   quotidien(I.grades),
+  quotidien(I.pedagoProgress),
+  quotidien(I.pedagoValidation),
   quotidien(I.classStats),
   quotidien(I.exams),
   quotidien(I.timetable),
@@ -137,8 +156,10 @@ const principalItems: RoleDrawerItem[] = [
   quotidien(I.messages),
   quotidien(I.announcements),
   quotidien(I.internalNotifications),
+  quotidien(I.entryControl),
   admin(I.users),
   admin(I.structure),
+  admin(I.pedagoSettings),
   admin(I.settings),
   admin(I.sync),
   admin(I.offline),
@@ -157,12 +178,15 @@ const secretaryItems: RoleDrawerItem[] = [
   quotidien(I.announcements),
   quotidien(I.internalNotifications),
   quotidien(I.reportCards),
+  quotidien(I.entryControl),
   admin(I.users),
   admin(I.grades),
+  admin(I.pedagoProgress),
   admin(I.classStats),
   admin(I.exams),
   admin(I.timetable),
   admin(I.structure),
+  admin(I.pedagoSettings),
   admin(I.settings),
   admin(I.sync),
   admin(I.offline),
@@ -185,6 +209,7 @@ const accountantItems: RoleDrawerItem[] = [
   admin(I.timetable),
   admin(I.reportCards),
   admin(I.structure),
+  admin(I.pedagoSettings),
   admin(I.settings),
   admin(I.sync),
   admin(I.offline),
@@ -201,6 +226,8 @@ const adjointItems: RoleDrawerItem[] = [
   quotidien(I.internalNotifications),
   quotidien(I.teachers),
   quotidien(I.grades),
+  quotidien(I.pedagoProgress),
+  quotidien(I.pedagoValidation),
   quotidien(I.classStats),
   quotidien(I.exams),
   quotidien(I.timetable),
@@ -209,6 +236,7 @@ const adjointItems: RoleDrawerItem[] = [
   quotidien(I.reportCards),
   admin(I.users),
   admin(I.structure),
+  admin(I.pedagoSettings),
   admin(I.settings),
   admin(I.sync),
   admin(I.offline),
@@ -224,14 +252,18 @@ const supervisorItems: RoleDrawerItem[] = [
   quotidien(I.internalNotifications),
   quotidien(I.teachers),
   quotidien(I.grades),
+  quotidien(I.pedagoProgress),
+  quotidien(I.pedagoValidation),
   quotidien(I.classStats),
   quotidien(I.exams),
   quotidien(I.timetable),
   quotidien(I.reportCards),
   quotidien(I.payments),
   quotidien(I.feeGrids),
+  quotidien(I.entryControl),
   admin(I.users),
   admin(I.structure),
+  admin(I.pedagoSettings),
   admin(I.settings),
   admin(I.sync),
   admin(I.offline),
@@ -242,6 +274,8 @@ const teacherItems: RoleDrawerItem[] = [
   quotidien(I.teacherClasses),
   quotidien({ ...I.attendance, label: "Présences" }),
   quotidien(I.grades),
+  quotidien(I.pedagoProgress),
+  quotidien(I.pedagoValidation),
   quotidien(I.teacherStudents),
   quotidien(I.classStats),
   quotidien(I.exams),
@@ -258,6 +292,7 @@ const parentItems: RoleDrawerItem[] = [
   quotidien(I.studentNotes),
   quotidien(I.studentPresences),
   quotidien(I.reportCards),
+  quotidien(I.classJournal),
   quotidien(I.studentPayments),
   quotidien(I.messages),
   quotidien(I.announcements),
@@ -272,6 +307,7 @@ const studentItems: RoleDrawerItem[] = [
   quotidien(I.studentPresences),
   quotidien(I.timetable),
   quotidien(I.reportCards),
+  quotidien(I.classJournal),
   quotidien(I.messages),
   quotidien(I.announcements),
   quotidien(I.internalNotifications),
@@ -296,6 +332,8 @@ export function getRoleDrawerCatalog(role?: string): RoleDrawerItem[] {
 }
 
 export function isRoleDrawerItemAllowed(session: any, item: RoleDrawerItem): boolean {
+  if (item.route === "EntryControl") return entryControlActor(session);
+  if (item.route === "NfcDiagnosis") return canDiagnoseNfc(session);
   if (item.route === "Messages" || item.view === "Messages") {
     return canAccessMessagesRoute(session);
   }

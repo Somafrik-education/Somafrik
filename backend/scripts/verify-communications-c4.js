@@ -16,10 +16,17 @@ function exists(relative) {
 }
 
 function run(cmd, args, label) {
-  const result = spawnSync(cmd, args, { cwd: ROOT, encoding: "utf8" });
+  const result = spawnSync(cmd, args, {
+    cwd: ROOT,
+    encoding: "utf8",
+    maxBuffer: 20 * 1024 * 1024,
+  });
   if (result.stdout) process.stdout.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);
-  assert.equal(result.status, 0, label);
+  if (result.status !== 0) {
+    const tail = `${result.error ? `${result.error}\n` : ""}${result.stderr || ""}\n${result.stdout || ""}`.slice(-4000);
+    assert.equal(result.status, 0, `${label}\n${tail}`);
+  }
 }
 
 function sourceGuards() {
@@ -411,6 +418,12 @@ function main() {
   run(process.execPath, ["--test", "backend/lib/communicationsPaymentDue.red.test.js"], "Lot L3 PAYMENT_DUE RED/GREEN");
   run(process.execPath, ["--test", "backend/lib/communicationsTimetableChanged.red.test.js"], "Lot L4 TIMETABLE_CHANGED RED/GREEN");
   run(process.execPath, ["--test", "backend/lib/communicationsTeacherReplacement.red.test.js"], "Lot L5 TEACHER_REPLACEMENT RED/GREEN");
+  // PEDAGO-PROGRESSION-01 / PR 3 — notifications de progression pédagogique. Ne pas SKIP.
+  run(process.execPath, ["--test", "backend/lib/pedagogicalProgressNotifications.test.js"], "PR3 pédagogie : politique, canaux, textes");
+  run(process.execPath, ["backend/lib/pedagogicalProgressNotifications.pg.test.js"], "PR3 pédagogie : parcours PostgreSQL réel");
+  run("npm", ["--prefix", "web", "run", "test", "--", "src/components/communications/InternalNotificationsCenter.pedagogicalProgress.test.tsx", "src/pages/parametres/SettingsNotificationsPage.pedagogicalProgress.test.tsx"], "PR3 pédagogie : Web réception, ouverture, règles");
+  run("npx", ["--yes", "tsx", "Mobile/src/lib/pedagogicalProgressNotificationNav.test.ts"], "PR3 pédagogie : Mobile Push / ouverture");
+  run("npx", ["--yes", "tsx", "--test", "Mobile/src/lib/schoolNotificationSettingsMobile.pedago.test.ts"], "PR3 pédagogie : Mobile règles");
   run(process.execPath, ["--test", "backend/lib/trialAccessRequestNotification.red.test.js"], "trial EMAIL durable unit");
   run(process.execPath, ["--test", "backend/lib/schoolNotificationSettings.test.js"], "Lot I school notification settings");
   run(process.execPath, ["--test", "backend/lib/communicationsPushWitness.audit.test.js"], "P0 PUSH Annonce Tous + createManual");

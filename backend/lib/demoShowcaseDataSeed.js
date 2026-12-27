@@ -308,16 +308,25 @@ async function verifyShowcaseData(client) {
   return counts;
 }
 
+/**
+ * #1219 / LOT B — écritures du showcase Démo sur le client d'une transaction DÉJÀ ouverte
+ * (transaction unique du reset). N'émet ni BEGIN ni COMMIT.
+ */
+async function writeDemoShowcaseData(client) {
+  const finance = await seedDemoFinance(client);
+  const reportCards = await seedDemoReportCards(client);
+  const verified = await verifyShowcaseData(client);
+  return { finance, reportCards, verified };
+}
+
 async function seedDemoShowcaseData(databaseUrl) {
   const pool = new Pool({ connectionString: databaseUrl });
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    const finance = await seedDemoFinance(client);
-    const reportCards = await seedDemoReportCards(client);
-    const verified = await verifyShowcaseData(client);
+    const result = await writeDemoShowcaseData(client);
     await client.query("COMMIT");
-    return { finance, reportCards, verified };
+    return result;
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
@@ -334,4 +343,5 @@ module.exports = {
   seedDemoReportCards,
   verifyShowcaseData,
   seedDemoShowcaseData,
+  writeDemoShowcaseData,
 };

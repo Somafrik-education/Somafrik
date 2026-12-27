@@ -46,11 +46,13 @@ test("materializeAccountSecretHashes ne réécrit pas un hash scrypt existant", 
   assert.equal(verifySecret("1234", user.passwordHash), false);
 });
 
-test("materializeAccountSecretHashes ne promeut pas un hash-field resté en clair", () => {
-  const user = { passwordHash: "1234", pinHash: "1234" };
+test("materializeAccountSecretHashes refuse de promouvoir les champs hash restés en clair", () => {
+  const user = { passwordHash: "1234", pinHash: "5678" };
   materializeAccountSecretHashes(user);
   assert.equal(user.passwordHash, "1234");
-  assert.equal(user.pinHash, "1234");
+  assert.equal(user.pinHash, "5678");
   assert.equal(isHashedSecret(user.passwordHash), false);
+  assert.equal(isHashedSecret(user.pinHash), false);
   assert.equal(verifySecret("1234", user.passwordHash), false);
+  assert.equal(verifySecret("5678", user.pinHash), false);
 });

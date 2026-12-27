@@ -13,6 +13,12 @@ const TEACHER_REPLACEMENT_OUTBOX_SQL = fs.readFileSync(
   "utf8",
 );
 
+// PEDAGO-PROGRESSION-01 / PR 3 — élargissement des CHECK de la politique établissement.
+const PEDAGO_NOTIFICATIONS_POLICY_SQL = fs.readFileSync(
+  path.join(__dirname, "pedagogicalProgressNotificationsPolicy.sql"),
+  "utf8",
+);
+
 const COMMUNICATIONS_C4_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS communication_event_outbox (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -400,6 +406,8 @@ CREATE TABLE IF NOT EXISTS school_notification_settings (
 
 CREATE INDEX IF NOT EXISTS idx_school_notification_settings_school
   ON school_notification_settings (school_id);
+
+${PEDAGO_NOTIFICATIONS_POLICY_SQL}
 `;
 
 module.exports = {

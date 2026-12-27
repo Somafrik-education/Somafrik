@@ -49,6 +49,7 @@ export function StudentIdentityTab({
 
         <dl className="mt-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
           <IdentityField label="Sexe" value={workspace.genderLabel} />
+          <IdentityField label="Nom d'usage" value={dossier?.preferredName?.trim() || "—"} />
           <IdentityField
             label="Date de naissance"
             value={workspace.birthDateLabel}
@@ -69,13 +70,24 @@ export function StudentIdentityTab({
           <div className="sm:col-span-2 xl:col-span-3">
             <IdentityField label="Adresse" value={workspace.addressLabel} />
           </div>
+          <div className="sm:col-span-2 xl:col-span-3">
+            <dt className="text-xs font-semibold uppercase tracking-wide text-muted">
+              Notes administratives
+            </dt>
+            <dd
+              className="mt-1 whitespace-pre-wrap break-words text-sm font-medium text-ink"
+              data-testid="student-administrative-notes"
+            >
+              {dossier?.administrativeNotes?.trim() || "—"}
+            </dd>
+          </div>
         </dl>
       </Card>
 
       <Card className="p-6">
         <SectionHeader
           title="Édition contrôlée"
-          description="Les champs persistés (prénom, nom, sexe, naissance, lieu, téléphone, e-mail) sont enregistrés en PostgreSQL. Nationalité, adresse et nom d'usage restent hors contrat PATCH."
+          description="Les champs d’identité, le nom d’usage, la nationalité, l’adresse et les notes administratives sont enregistrés en PostgreSQL. Le canal de contact préféré reste hors contrat."
         />
         <div className="mt-6">
           <StudentEditingPanel

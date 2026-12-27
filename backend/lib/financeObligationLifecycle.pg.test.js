@@ -4,8 +4,7 @@
  * F3 — PostgreSQL réel : UNIQUE, retry, concurrence, tenant, snapshot, transfert, rollback.
  */
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("path");
+const { randomBytes } = require("node:crypto");
 const { Pool } = require("pg");
 const { createFinancePgStore } = require("../db/financePgStore");
 const { PostgresRepository } = require("../db/postgresRepository");
@@ -13,11 +12,15 @@ const { FINANCE_SCHEMA_SQL } = require("../db/financeSchema");
 const { FINANCE_ERROR } = require("./financeManagement");
 const { createTxAdapter } = require("../db/txAdapter");
 const { NO_APPLICABLE_GRID } = require("./financeObligationLifecycle");
+const { initializeVirginTenantSchema, readTenantIntegrity } = require("../db/tenantIntegrityFinal");
+const { assertDisposableLocalDatabaseUrl, assertConnectedToDisposableDatabase } = require("./disposableTestDatabaseGuard");
+const { waitForNoDatabaseSessions } = require("./pgTestLifecycle");
 
 const DATABASE_URL = String(process.env.DATABASE_URL ?? "").trim();
 const FINANCE_IT_DATABASE = String(process.env.SOMAFRIK_FINANCE_F3_IT_DATABASE ?? "somafrik_finance_f3_it")
   .trim()
-  .replace(/[^a-zA-Z0-9_]/g, "");
+  .replace(/[^a-zA-Z0-9_]/g, "")
+  .slice(0, 45) + "_" + randomBytes(5).toString("hex");
 
 function withDatabaseName(databaseUrl, databaseName) {
   const parsed = new URL(databaseUrl);
@@ -39,10 +42,11 @@ async function ensureIsolatedDatabase(databaseUrl, databaseName) {
   const maintenanceUrl = withDatabaseName(databaseUrl, "postgres");
   const pool = new Pool({ connectionString: maintenanceUrl });
   try {
-    const existing = await pool.query("SELECT 1 FROM pg_database WHERE datname = $1", [databaseName]);
-    if (!existing.rowCount) {
-      await pool.query(`CREATE DATABASE ${databaseName}`);
-    }
+    await assertConnectedToDisposableDatabase(pool, "postgres");
+    const { rows } = await pool.query("SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_database WHERE datname = 'somafrik_disposable_test_cluster' AND pg_catalog.shobj_description(oid, 'pg_database') = 'somafrik:disposable-test-cluster') AS approved");
+    assert.equal(rows[0].approved, true, "cluster jetable explicitement marqué requis");
+    assert.match(databaseName, /^[a-zA-Z_][a-zA-Z0-9_]*_[a-f0-9]{10}$/);
+    await pool.query("CREATE DATABASE " + '"' + databaseName + '"');
   } finally {
     await pool.end();
   }
@@ -97,13 +101,14 @@ async function main() {
     return;
   }
 
+  assertDisposableLocalDatabaseUrl(DATABASE_URL);
   const isolatedUrl = await ensureIsolatedDatabase(DATABASE_URL, FINANCE_IT_DATABASE);
   const pool = new Pool({ connectionString: isolatedUrl });
   try {
-    await pool.query("DROP SCHEMA public CASCADE");
-    await pool.query("CREATE SCHEMA public");
-    const schema = fs.readFileSync(path.join(__dirname, "../db/schema.sql"), "utf8");
-    await pool.query(schema);
+    await assertConnectedToDisposableDatabase(pool, FINANCE_IT_DATABASE);
+    const integrity = await initializeVirginTenantSchema(pool);
+    assert.equal(integrity.installed, true, "FINAL-INTEGRITY : fixture réellement vierge");
+    assert.equal(integrity.ready, true, "FINAL-INTEGRITY : 8 FK conformes avant seed");
     await pool.query(FINANCE_SCHEMA_SQL);
 
     const country = await pool.query(
@@ -393,26 +398,23 @@ async function main() {
     assert.equal(Number(sep.amountDue), 30_000, "snapshot tarif non réécrit");
 
     const beforePay = (await pool.query("SELECT count(*)::int AS n FROM student_fee_obligations")).rows[0].n;
-    const unallocatedPayment = await store.createSchoolPayment(
-      {
-        studentId: "CD-2026-0001-STU-0001",
-        items: [{ feeType: "Non imputé", amount: 1_000 }],
-        method: "Espèces",
-        date: "2026-09-02",
-      },
-      admin,
+    const paymentsBefore = (await pool.query("SELECT count(*)::int AS n FROM payments")).rows[0].n;
+    await assert.rejects(
+      () =>
+        store.createSchoolPayment(
+          {
+            studentId: "CD-2026-0001-STU-0001",
+            items: [{ feeType: "Non imputé", amount: 1_000 }],
+            method: "Espèces",
+            date: "2026-09-02",
+          },
+          admin,
+        ),
+      (error) => error.statusCode === 422 && error.code === "FINANCE_UNALLOCATED_FORBIDDEN",
     );
     const afterPay = (await pool.query("SELECT count(*)::int AS n FROM student_fee_obligations")).rows[0].n;
-    assert.equal(afterPay, beforePay, "paiement ne crée pas d'obligation");
-    assert.equal(Number(unallocatedPayment.unallocatedAmount), 1_000);
-    assert.equal(unallocatedPayment.status, "Non imputé");
-    const unallocatedCount = await pool.query(
-      `SELECT count(*)::int AS n FROM payment_allocations pa
-       JOIN payments p ON p.id = pa.payment_id
-       WHERE p.payment_code = $1 AND pa.reversed_at IS NULL`,
-      [unallocatedPayment.reference],
-    );
-    assert.equal(unallocatedCount.rows[0].n, 0, "encaissement Non imputé sans allocation");
+    assert.equal(afterPay, beforePay, "un encaissement refusé ne crée pas d'obligation");
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM payments")).rows[0].n, paymentsBefore);
 
     const gridB = await store.upsertFinanceFeeGrid(
       {
@@ -497,6 +499,7 @@ async function main() {
     const pgRepo = new PostgresRepository(isolatedUrl);
     pgRepo.ready = true;
     try {
+      assert.equal((await pgRepo.getTenantIntegrityReadiness()).ready, true);
       const beforeUndated = await pool.query(
         `SELECT class_id, class_effective_date FROM enrollments WHERE student_id = $1`,
         [studentTransfer.rows[0].id],
@@ -604,6 +607,20 @@ async function main() {
         [studentRecovery.rows[0].id],
       );
 
+      // Empreinte complète des deux tables métier, y compris autres élèves/établissements.
+      const financeFingerprint = async () => ({
+        enrollments: (await pool.query("SELECT to_jsonb(e) AS row FROM enrollments e ORDER BY id")).rows,
+        obligations: (await pool.query("SELECT to_jsonb(o) AS row FROM student_fee_obligations o ORDER BY id")).rows,
+      });
+      const fingerprintBefore = await financeFingerprint();
+      await assert.rejects(
+        () => pgRepo.ensureActiveEnrollment(schoolA.rows[0].id, studentRecovery.rows[0].id, klassBI.rows[0].id, {
+          effectiveDate: "2026-09-15", principal: admin,
+        }),
+        (error) => error.code === "23503" && error.constraint === "enrollments_class_tenant_fk",
+      );
+      assert.deepEqual(await financeFingerprint(), fingerprintBefore, "FK tenant : aucune mutation métier");
+
       const originalWithTransaction = pgRepo.withTransaction.bind(pgRepo);
       let failFinanceOnce = true;
       pgRepo.withTransaction = (fn) =>
@@ -676,6 +693,34 @@ async function main() {
       assert.equal(recoveryAudit.rows[0].new_value.academicYear, "2026-2027");
       assert.equal(recoveryAudit.rows[0].new_value.retryStatus, "pending");
       assert.equal(recoveryAudit.rows[0].new_value.lifecycleReason, "class_transfer");
+
+      assert.deepEqual(await financeFingerprint(), fingerprintBefore, "panne moteur : rollback intégral");
+
+      // Deuxième panne : après les écritures réussies, juste avant le COMMIT réel.
+      let preCommitObserved = false;
+      pgRepo.withTransaction = (fn) => originalWithTransaction(async (tx) => {
+        const result = await fn(tx);
+        if (!preCommitObserved && result?.classChanged === true) {
+          const current = await tx.one("SELECT class_id FROM enrollments WHERE student_id = $1", [studentRecovery.rows[0].id]);
+          assert.equal(String(current.class_id), String(klassB.rows[0].id));
+          const created = await tx.one("SELECT count(*)::int AS n FROM student_fee_obligations WHERE student_id = $1 AND class_id = $2 AND archived_at IS NULL", [studentRecovery.rows[0].id, klassB.rows[0].id]);
+          const archived = await tx.one("SELECT count(*)::int AS n FROM student_fee_obligations WHERE student_id = $1 AND class_id = $2 AND archived_at IS NOT NULL AND cancel_reason = 'CLASS_TRANSFER'", [studentRecovery.rows[0].id, klassA.rows[0].id]);
+          assert.ok(created.n > 0, "obligations de la nouvelle classe effectivement écrites");
+          assert.ok(archived.n > 0, "obligations de la classe initiale effectivement archivées");
+          preCommitObserved = true;
+          throw Object.assign(new Error("forced pre-commit failure"), { code: "FORCED_PRE_COMMIT_FAILURE" });
+        }
+        return result;
+      });
+      try {
+        await assert.rejects(() => pgRepo.ensureActiveEnrollment(schoolA.rows[0].id, studentRecovery.rows[0].id, klassB.rows[0].id, {
+          effectiveDate: "2026-09-15", principal: admin,
+        }), error => error.code === "FORCED_PRE_COMMIT_FAILURE" && error.financeSync?.retryStatus === "pending");
+      } finally {
+        pgRepo.withTransaction = originalWithTransaction;
+      }
+      assert.equal(preCommitObserved, true);
+      assert.deepEqual(await financeFingerprint(), fingerprintBefore, "pré-COMMIT : rollback intégral enrollment + obligations");
 
       const recoveryRetry = await pgRepo.ensureActiveEnrollment(
         schoolA.rows[0].id,
@@ -952,9 +997,19 @@ async function main() {
     const countAfterRollback = (await pool.query("SELECT count(*)::int AS n FROM student_fee_obligations")).rows[0].n;
     assert.equal(countAfterRollback, countBeforeRollback, "rollback transactionnel");
 
+    assert.equal((await readTenantIntegrity(pool)).ready, true, "8 FK toujours conformes après le cycle Finance");
+    console.log("FINAL-INTEGRITY Finance : rejet FK tenant, rollback moteur et pré-COMMIT, retry légitime — OK");
     console.log("financeObligationLifecycle.pg.test.js: OK");
   } finally {
     await pool.end();
+    const adminPool = new Pool({ connectionString: withDatabaseName(DATABASE_URL, "postgres") });
+    try {
+      await assertConnectedToDisposableDatabase(adminPool, "postgres");
+      assert.equal(await waitForNoDatabaseSessions(adminPool, FINANCE_IT_DATABASE), 0, "fixture encore connectée");
+      await adminPool.query("DROP DATABASE " + '"' + FINANCE_IT_DATABASE + '"');
+    } finally {
+      await adminPool.end();
+    }
   }
 }
 
