@@ -220,7 +220,7 @@ function createClientsPgStore(repo) {
       },
       async listDelegationCatalogRows({ lock = true } = {}) {
         return all(
-          `SELECT id, role_code, role_name, status FROM establishment_roles ORDER BY id${lock ? " FOR SHARE" : ""}`,
+          `SELECT id, role_code, role_name, status, school_assignable FROM establishment_roles ORDER BY id${lock ? " FOR SHARE" : ""}`,
         );
       },
       // Dépôt lié à la transaction : le moteur RBAC lit sous les verrous de la

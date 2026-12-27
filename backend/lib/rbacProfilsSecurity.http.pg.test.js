@@ -1083,6 +1083,26 @@ async function main() {
       );
       await pool.query("DELETE FROM role_module_permissions WHERE created_by = 's1-r4c'");
     }
+    // (h) Retrait concurrent de l'attribuabilité du rôle après le contrôle initial.
+    {
+      const ADA6 = await login("SX-ADMIN-A", "A");
+      const target = await newTarget("h");
+      const before = await rowHash(target);
+      try {
+        await concurrentRefusal("S1-17h retrait concurrent de school_assignable", {
+          prepare: (h) => h.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [target]),
+          request: () => grant(ADA6, target, "SECRETARY"),
+          mutate: (h) => h.query("UPDATE establishment_roles SET school_assignable = FALSE WHERE role_code = 'SECRETARY'"),
+          status: 403,
+          code: "PRIVILEGE_ESCALATION",
+          reason: "TARGET_NOT_ASSIGNABLE",
+          verify: () => noGrantWritten("S1-17h", target, before),
+        });
+      } finally {
+        await pool.query("UPDATE establishment_roles SET school_assignable = TRUE WHERE role_code = 'SECRETARY'");
+      }
+      expectStatus(await grant(ADA6, target, "SECRETARY"), 200, "S1-17h attribuabilité rétablie : attribution acceptée");
+    }
     ok("S1-17 révision 4 : acteur verrouillé et revalidé (statut, rôle, pays, droit d'opération), cible revalidée, portées restreintes fail-closed");
 
     // ── Audit des refus : présent, sans secret ──
