@@ -575,35 +575,24 @@ async function main() {
        VALUES ($1, $2, 'SUB-ASG-B', 'Physique B', 'active')`,
       [SUBJECT_B, fixture.schoolB],
     );
-    await repo.pool.query(
-      `INSERT INTO teacher_assignments (
-         id, school_id, teacher_id, class_id, subject_id, academic_year_id, assignment_role, status, updated_at
-       ) VALUES
-         ($1, $6, $7, $8, $9, $10, 'cross-class', 'active', NOW()),
-         ($2, $6, $11, $12, $9, $10, 'cross-teacher', 'active', NOW()),
-         ($3, $6, $7, $12, $13, $10, 'cross-subject', 'active', NOW()),
-         ($4, $6, $7, $12, $9, $14, 'cross-year', 'active', NOW()),
-         ($5, $6, $15, $16, $17, $10, 'cross-user', 'active', NOW())`,
-      [
-        ASSIGN_CROSS_CLASS,
-        ASSIGN_CROSS_TEACHER,
-        ASSIGN_CROSS_SUBJECT,
-        ASSIGN_CROSS_YEAR,
-        ASSIGN_CROSS_USER,
-        fixture.schoolA,
-        TEACHER_ID,
-        CLASS_B_ONLY,
-        SUBJECT_ID,
-        yearA,
-        TEACHER_B_ID,
-        CLASS_A,
-        SUBJECT_B,
-        yearB,
-        TEACHER_ORPHAN_ID,
-        CLASS_C,
-        DUAL_SUBJECT_ID,
-      ],
+    const insertAssignment = (id, teacher, cls, subject, year, role) => repo.pool.query(
+      `INSERT INTO teacher_assignments
+        (id,school_id,teacher_id,class_id,subject_id,academic_year_id,assignment_role,status,updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'active',NOW())`,
+      [id,fixture.schoolA,teacher,cls,subject,year,role],
     );
+    for (const [id,teacher,cls,subject,year,role,constraint] of [
+      [ASSIGN_CROSS_CLASS,TEACHER_ID,CLASS_B_ONLY,SUBJECT_ID,yearA,"cross-class","teacher_assignments_class_tenant_fk"],
+      [ASSIGN_CROSS_TEACHER,TEACHER_B_ID,CLASS_A,SUBJECT_ID,yearA,"cross-teacher","teacher_assignments_teacher_tenant_fk"],
+      [ASSIGN_CROSS_SUBJECT,TEACHER_ID,CLASS_A,SUBJECT_B,yearA,"cross-subject","teacher_assignments_subject_tenant_fk"],
+      [ASSIGN_CROSS_YEAR,TEACHER_ID,CLASS_A,SUBJECT_ID,yearB,"cross-year","teacher_assignments_academic_year_tenant_fk"],
+    ]) {
+      await assert.rejects(insertAssignment(id,teacher,cls,subject,year,role),
+        error => error.code === "23503" && error.constraint === constraint, constraint);
+    }
+    // La relation teacher.user_id historique n'est pas couverte par ces huit FK :
+    // conserver le témoin de filtrage HTTP existant.
+    await insertAssignment(ASSIGN_CROSS_USER,TEACHER_ORPHAN_ID,CLASS_C,DUAL_SUBJECT_ID,yearA,"cross-user");
 
     const leakL1 = await request("/mobile-sync/l1/assignments", { token: adminToken });
     assert.equal(leakL1.status, 200, `leak L1: ${JSON.stringify(leakL1.data)}`);

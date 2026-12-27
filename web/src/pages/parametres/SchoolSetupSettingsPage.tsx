@@ -76,29 +76,31 @@ export function SchoolSetupSettingsPage() {
             {error}
           </InlineAlert>
         ) : null}
-        {guidedError ? (
+        {guidedError && !guidedLoading ? (
           <InlineAlert tone="danger" title="Assistant complet indisponible">
             <p>{guidedError}</p>
-            <button type="button" onClick={() => setReloadKey((key) => key + 1)}>
-              Réessayer le chargement
-            </button>
+            <button type="button" onClick={() => {
+              setGuidedLoading(true);
+              setGuidedError(null);
+              setReloadKey((key) => key + 1);
+            }}>Réessayer le chargement</button>
             {payload ? (
               <p>Le parcours simplifié en 3 étapes reste accessible, mais ne remplace pas la configuration complète en 10 étapes.</p>
             ) : null}
           </InlineAlert>
         ) : null}
-        {(!payload && !error) || guidedLoading ? <LoadingState message="Chargement de la configuration…" /> : null}
-        {guided ? (
+        {guidedLoading ? <LoadingState message="Chargement de la configuration…" /> : null}
+        {!guidedLoading && guided ? (
           <GuidedSchoolSetupWizard
             payload={guided}
             onLeave={() => navigate("/etablissement", { replace: true })}
             onCompleted={setGuided}
             onFinish={() => navigate("/tableau-de-bord", { replace: true })}
           />
-        ) : payload && guidedError ? (
+        ) : !guidedLoading && payload && guidedError ? (
           <SchoolSetupWizard payload={payload} onLater={() => navigate("/etablissement", { replace: true })} />
         ) : null}
-        {payload ? (
+        {!guidedLoading && payload ? (
           <div className="space-y-4">
             <p className="text-sm text-muted">
               Progression : {dashboardSetupProgressLabel(payload)} · {schoolSetupStatusLabel(payload.status)}

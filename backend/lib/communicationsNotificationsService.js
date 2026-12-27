@@ -24,6 +24,12 @@ const { enabledChannelsForUser } = require("./communicationsPreferences");
 const { isPaymentDueEligible } = require("./communicationsPaymentDueEligibility");
 const { sanitizeNavigationTargets } = require("./communicationsNavigationTargets");
 const {
+  isPedagoOutboxEventType,
+  pedagoNotificationSpec,
+  pedagoRecipientNavigation,
+  reauthorizePedagoRecipients,
+} = require("./pedagogicalProgressNotifications");
+const {
   resolveAllowedChannels,
   getSchoolPolicyEventsBySchoolId,
   isSchoolWideRecipientKind,
@@ -164,7 +170,55 @@ async function hydrateAttachments(tx, notificationIds) {
   return result;
 }
 
+/** Notification pédagogique devenue inaccessible : visible, mais vidée de toute donnée scolaire. */
+const PEDAGO_REVOKED_TITLE = "Notification indisponible";
+const PEDAGO_REVOKED_BODY = "Cette information n'est plus accessible avec vos droits actuels.";
+
+function mapRevokedPedagoNotification(row, extras = {}) {
+  return {
+    type: "notification",
+    id: row.id,
+    schoolCode: row.school_code ?? extras.schoolCode ?? "",
+    eventType: row.event_type,
+    sourceEntityType: null,
+    sourceEntityId: null,
+    senderType: row.sender_type,
+    senderUserId: null,
+    senderName: SYSTEM_SENDER_NAME,
+    title: PEDAGO_REVOKED_TITLE,
+    body: PEDAGO_REVOKED_BODY,
+    message: PEDAGO_REVOKED_BODY,
+    createdAt: isoOf(row.created_at),
+    publishedAt: isoOf(row.published_at || row.created_at),
+    readAt: row.read_at ? isoOf(row.read_at) : "",
+    archivedAt: row.recipient_archived_at ? isoOf(row.recipient_archived_at) : "",
+    status: row.read_at ? "Lu" : "Non lu",
+    attachments: [],
+    navigationTarget: {},
+    metadataSafe: {},
+    accessRevoked: true,
+  };
+}
+
+/**
+ * PEDAGO-PROGRESSION-01 / PR 3 — réautorisation à chaque lecture : droits pédagogiques,
+ * affectation, rattachement Parent–Élève, module et mode « validée uniquement » relus par les
+ * fonctions canoniques du module. Contexte réduit aux accès encore valides, ou accès perdu.
+ */
+async function withCurrentPedagoAccess(tx, schoolId, userId, rows) {
+  const decisions = await reauthorizePedagoRecipients(tx, { schoolId, userId }, rows);
+  if (!decisions.size) return rows;
+  return rows.map((row) => {
+    const decision = decisions.get(String(row?.id));
+    if (!decision) return row;
+    return decision.allowed
+      ? { ...row, recipient_context: decision.context }
+      : { ...row, recipient_context: {}, pedago_access_revoked: true };
+  });
+}
+
 function mapNotification(row, extras = {}) {
+  if (row?.pedago_access_revoked) return mapRevokedPedagoNotification(row, extras);
   return {
     type: "notification",
     id: row.id,
@@ -184,9 +238,41 @@ function mapNotification(row, extras = {}) {
     archivedAt: row.recipient_archived_at ? isoOf(row.recipient_archived_at) : "",
     status: row.read_at ? "Lu" : "Non lu",
     attachments: extras.attachments ?? [],
-    navigationTarget: typeof row.navigation_target === "string" ? JSON.parse(row.navigation_target || "{}") : (row.navigation_target ?? {}),
+    navigationTarget: recipientNavigationTarget(row),
     metadataSafe: typeof row.metadata === "string" ? JSON.parse(row.metadata || "{}") : (row.metadata ?? {}),
+    ...concernedStudentsOf(row),
   };
+}
+
+/**
+ * Cible servie au destinataire. Pédagogie : vue d'arrivée calculée depuis le contexte de CE
+ * destinataire (valideur, enseignant, parent, élève), puis contrôlée par
+ * `sanitizeNavigationTargets` (identifiants d'un autre établissement ⇒ cible vidée).
+ */
+function recipientNavigationTarget(row) {
+  const raw = typeof row.navigation_target === "string" ? JSON.parse(row.navigation_target || "{}") : (row.navigation_target ?? {});
+  if (!isPedagoOutboxEventType(row?.event_type)) return raw;
+  return pedagoRecipientNavigation(raw, row?.recipient_context);
+}
+
+/**
+ * PEDAGO-PROGRESSION-01 / PR 3 — enfants concernés, tirés du contexte du destinataire courant
+ * uniquement (jamais celui d'un autre destinataire). Champ additif, absent hors pédagogie.
+ */
+function concernedStudentsOf(row) {
+  if (!isPedagoOutboxEventType(row?.event_type)) return {};
+  let context = row?.recipient_context ?? {};
+  if (typeof context === "string") {
+    try {
+      context = JSON.parse(context || "{}");
+    } catch {
+      context = {};
+    }
+  }
+  const ids = Array.isArray(context?.studentIds)
+    ? context.studentIds.filter((id) => /^[0-9a-f-]{36}$/i.test(String(id)))
+    : [];
+  return ids.length ? { concernedStudentIds: ids } : {};
 }
 
 async function loadVisible(tx, notificationId, schoolId, userId) {
@@ -307,7 +393,7 @@ async function list(store, principal, query = {}) {
       if (visible.length > limit) break;
     }
   }
-  const page = visible.slice(0, limit);
+  const page = await withCurrentPedagoAccess(tx, school.id, userId, visible.slice(0, limit));
   const attachments = await hydrateAttachments(tx, page.map((row) => row.id));
   const items = page.map((row) => mapNotification(row, { schoolCode, attachments: attachments.get(String(row.id)) ?? [] }));
   return {
@@ -316,16 +402,56 @@ async function list(store, principal, query = {}) {
   };
 }
 
+// Un tap Push ne donne pas accès au contenu IN_APP. Ce mode ne sert que le pointeur
+// pédagogique d'une livraison effectivement envoyée au destinataire courant.
+const PEDAGO_PUSH_OPEN = "pedago-push-open";
+
+async function pedagoPushTarget(tx, school, userId, row, schoolCode) {
+  if (!isPedagoOutboxEventType(row.event_type) || !row.recipient_user_id || row.recipient_archived_at) throw notFound();
+  const [current] = await withCurrentPedagoAccess(tx, school.id, userId, [row]);
+  if (current.pedago_access_revoked) throw notFound();
+  const enabled = await enabledChannelsForUser(tx, { userId, schoolId: school.id });
+  const schoolPolicy = await getSchoolPolicyEventsBySchoolId(tx, school.id);
+  const categories = await resolveUserRecipientCategories(tx, { userId, schoolId: school.id });
+  const allowed = resolveAllowedChannels({
+    eventType: row.event_type,
+    recipient: row.recipient_kind,
+    recipientCategories: rowPolicyCategories(current, categories),
+    schoolPolicy,
+    userPreferences: { IN_APP: enabled.includes("IN_APP"), PUSH: enabled.includes("PUSH"), EMAIL: false },
+  });
+  if (!allowed.includes("PUSH")) throw notFound();
+  const delivery = await tx.one(
+    `SELECT id FROM communication_channel_deliveries
+      WHERE notification_id = $1::uuid AND school_id = $2::uuid AND user_id = $3::uuid
+        AND channel = 'PUSH' AND status = 'sent' LIMIT 1`,
+    [row.id, school.id, userId],
+  );
+  if (!delivery) throw notFound();
+  const [result] = await sanitizeNavigationTargets(tx, school.id, [{
+    id: row.id,
+    schoolCode: row.school_code ?? schoolCode,
+    navigationTarget: recipientNavigationTarget(current),
+  }]);
+  if (!Object.keys(result.navigationTarget ?? {}).length) throw notFound();
+  return result;
+}
+
 async function get(store, notificationId, principal, query = {}) {
   const userId = actorUserId(principal);
   if (!userId) throw createClientsError(403, "Non authentifié.", CLIENTS_ERROR.FORBIDDEN);
   const { school, schoolCode, tx } = await requireSchool(store, principal, query);
+  if (query.purpose === PEDAGO_PUSH_OPEN) {
+    const row = await loadVisible(tx, notificationId, school.id, userId);
+    return pedagoPushTarget(tx, school, userId, row, schoolCode);
+  }
   if (!(await isInAppVisible(tx, { userId, schoolId: school.id }))) throw notFound();
   const row = await loadVisible(tx, notificationId, school.id, userId);
   const viewerCategories = await resolveUserRecipientCategories(tx, { userId, schoolId: school.id });
   if (!(await allowsInAppForRow(tx, school.id, row, true, viewerCategories))) throw notFound();
+  const [current] = await withCurrentPedagoAccess(tx, school.id, userId, [row]);
   const attachments = (await hydrateAttachments(tx, [row.id])).get(String(row.id)) ?? [];
-  const [item] = await sanitizeNavigationTargets(tx, school.id, [mapNotification(row, { schoolCode, attachments })]);
+  const [item] = await sanitizeNavigationTargets(tx, school.id, [mapNotification(current, { schoolCode, attachments })]);
   return item;
 }
 
@@ -362,6 +488,22 @@ async function markRead(store, notificationId, principal, auditMeta, query = {})
   if (!userId) throw createClientsError(403, "Non authentifié.", CLIENTS_ERROR.FORBIDDEN);
   const { school, schoolCode } = await requireSchool(store, principal, query);
   return store.withTransaction(async (tx) => {
+    const before = await loadVisible(tx, notificationId, school.id, userId);
+    const pushOpen = query.purpose === PEDAGO_PUSH_OPEN;
+    if (pushOpen) {
+      await pedagoPushTarget(tx, school, userId, before, schoolCode);
+    } else if (isPedagoOutboxEventType(before.event_type)) {
+      const userVisible = await isInAppVisible(tx, { userId, schoolId: school.id });
+      const categories = await resolveUserRecipientCategories(tx, { userId, schoolId: school.id });
+      if (!(await allowsInAppForRow(tx, school.id, before, userVisible, categories))) throw notFound();
+      const [current] = await withCurrentPedagoAccess(tx, school.id, userId, [before]);
+      const [item] = await sanitizeNavigationTargets(tx, school.id, [mapNotification(current, { schoolCode })]);
+      // Le refus doit précéder l'UPDATE et l'audit : une notification inaccessible reste non lue.
+      if (current.pedago_access_revoked || !Object.keys(item.navigationTarget ?? {}).length) {
+        if (before.recipient_archived_at) throw notFound();
+        return item;
+      }
+    }
     const recipient = await tx.one(
       `UPDATE notification_recipients
        SET read_at = COALESCE(read_at, NOW())
@@ -382,12 +524,20 @@ async function markRead(store, notificationId, principal, auditMeta, query = {})
         userAgent: auditMeta.userAgent,
       });
     }
+    if (pushOpen) {
+      const row = await loadVisible(tx, notificationId, school.id, userId);
+      // Réautorisation après UPDATE : une perte d'accès annule toute la transaction.
+      return { ...await pedagoPushTarget(tx, school, userId, row, schoolCode), readAt: isoOf(recipient.read_at) };
+    }
     const row = await loadVisible(tx, notificationId, school.id, userId, false);
     const userVisible = await isInAppVisible(tx, { userId, schoolId: school.id });
     const viewerCategories = await resolveUserRecipientCategories(tx, { userId, schoolId: school.id });
     if (!(await allowsInAppForRow(tx, school.id, row, userVisible, viewerCategories))) throw notFound();
+    const [current] = await withCurrentPedagoAccess(tx, school.id, userId, [row]);
+    if (current.pedago_access_revoked) throw notFound();
     const attachments = (await hydrateAttachments(tx, [row.id])).get(String(row.id)) ?? [];
-    const [item] = await sanitizeNavigationTargets(tx, school.id, [mapNotification(row, { schoolCode, attachments })]);
+    const [item] = await sanitizeNavigationTargets(tx, school.id, [mapNotification(current, { schoolCode, attachments })]);
+    if (isPedagoOutboxEventType(row.event_type) && !Object.keys(item.navigationTarget ?? {}).length) throw notFound();
     return item;
   });
 }
@@ -879,6 +1029,10 @@ async function eventSpec(tx, event) {
       endTime: payload.endTime ?? null,
       status: payload.status ?? null,
     };
+  } else if (isPedagoOutboxEventType(eventType)) {
+    // PEDAGO-PROGRESSION-01 / PR 3 : destinataires relus et réautorisés au moment du traitement.
+    const spec = await pedagoNotificationSpec(tx, event);
+    return { title: spec.title, body: spec.body, navigationTarget: spec.navigationTarget, metadata: spec.metadata, recipients: spec.recipients };
   } else {
     throw new Error(`Type d'événement C4 non supporté: ${eventType}`);
   }

@@ -12,6 +12,7 @@ import {
   type SchoolNotificationRecipient,
   type SchoolNotificationSettings,
 } from "../../lib/schoolNotificationSettingsApi";
+import { isChannelAllowed } from "../../lib/schoolNotificationChannels";
 import {
   DashboardLayout,
   EmptyState,
@@ -31,6 +32,12 @@ const EVENT_ORDER: SchoolNotificationEvent[] = [
   "ANNOUNCEMENT_PUBLISHED",
   "TIMETABLE_CHANGED",
   "TEACHER_REPLACEMENT",
+  "PEDAGO_CHAPTER_STARTED",
+  "PEDAGO_CHAPTER_COMPLETED",
+  "PEDAGO_PROGRESS_SUBMITTED",
+  "PEDAGO_PROGRESS_VALIDATED",
+  "PEDAGO_CORRECTION_REQUESTED",
+  "PEDAGO_CHAPTER_REOPENED",
 ];
 
 const EVENT_LABELS: Record<SchoolNotificationEvent, string> = {
@@ -43,6 +50,12 @@ const EVENT_LABELS: Record<SchoolNotificationEvent, string> = {
   ANNOUNCEMENT_PUBLISHED: "Annonce publiée",
   TIMETABLE_CHANGED: "Emploi du temps modifié",
   TEACHER_REPLACEMENT: "Remplacement d'enseignant",
+  PEDAGO_CHAPTER_STARTED: "Chapitre commencé",
+  PEDAGO_CHAPTER_COMPLETED: "Chapitre terminé (déclaré)",
+  PEDAGO_PROGRESS_SUBMITTED: "Progression soumise pour validation",
+  PEDAGO_PROGRESS_VALIDATED: "Progression validée",
+  PEDAGO_CORRECTION_REQUESTED: "Correction de progression demandée",
+  PEDAGO_CHAPTER_REOPENED: "Chapitre rouvert",
 };
 
 const RECIPIENT_LABELS: Record<SchoolNotificationRecipient, string> = {
@@ -78,6 +91,7 @@ function rowsFromSettings(settings: SchoolNotificationSettings | null): GridRow[
 }
 
 function channelOf(rule: SchoolNotificationEventRule | undefined, recipient: SchoolNotificationRecipient, channel: SchoolNotificationChannel) {
+  if (!isChannelAllowed(rule, channel)) return false;
   return rule?.[recipient]?.[channel] ?? true;
 }
 
@@ -138,6 +152,7 @@ export function SettingsNotificationsPage() {
 
   async function toggle(event: SchoolNotificationEvent, recipient: SchoolNotificationRecipient, channel: SchoolNotificationChannel) {
     if (!settings || !canEdit || savingKey || loading) return;
+    if (!isChannelAllowed(settings.events[event], channel)) return;
     const previous = settings;
     const nextValue = !channelOf(settings.events[event], recipient, channel);
     const next: SchoolNotificationSettings = {
@@ -230,13 +245,15 @@ export function SettingsNotificationsPage() {
                           <td className="px-4 py-3 text-ink">{RECIPIENT_LABELS[row.recipient]}</td>
                           {CHANNELS.map((channel) => {
                             const checked = channelOf(rule, row.recipient, channel.key);
+                            const unavailable = !isChannelAllowed(rule, channel.key);
                             const label = `${EVENT_LABELS[row.event]} — ${RECIPIENT_LABELS[row.recipient]} — ${channel.label}`;
                             return (
                               <td key={channel.key} className="px-4 py-3">
                                 <Switch
                                   checked={checked}
                                   aria-label={label}
-                                  disabled={!canEdit || Boolean(savingKey) || loading}
+                                  disabled={unavailable || !canEdit || Boolean(savingKey) || loading}
+                                  title={unavailable ? "Canal non disponible pour cet événement" : undefined}
                                   onCheckedChange={() => void toggle(row.event, row.recipient, channel.key)}
                                 />
                               </td>

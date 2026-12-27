@@ -29,6 +29,13 @@ BEGIN
           AND d.objid = p.oid
           AND d.deptype = 'e'
       )
+      -- PEDAGO-DEMO-RESET-01 : après provisionnement, le runtime n'est plus
+      -- propriétaire des fonctions de protection. ALTER FUNCTION exige d'être
+      -- propriétaire (ou superuser) ; ignorer les fonctions hors de portée.
+      AND (
+        current_setting('is_superuser') = 'on'
+        OR pg_get_userbyid(p.proowner) = current_user
+      )
   LOOP
     EXECUTE format(
       'ALTER FUNCTION %s SET search_path TO pg_catalog, public, pg_temp',

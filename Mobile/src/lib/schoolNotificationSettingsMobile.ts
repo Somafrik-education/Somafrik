@@ -16,12 +16,20 @@ export type SchoolNotificationEvent =
   | "PAYMENT_DUE"
   | "ANNOUNCEMENT_PUBLISHED"
   | "TIMETABLE_CHANGED"
-  | "TEACHER_REPLACEMENT";
+  | "TEACHER_REPLACEMENT"
+  | "PEDAGO_CHAPTER_STARTED"
+  | "PEDAGO_CHAPTER_COMPLETED"
+  | "PEDAGO_PROGRESS_SUBMITTED"
+  | "PEDAGO_PROGRESS_VALIDATED"
+  | "PEDAGO_CORRECTION_REQUESTED"
+  | "PEDAGO_CHAPTER_REOPENED";
 
 export type SchoolNotificationChannels = Record<SchoolNotificationChannel, boolean>;
 
 export type SchoolNotificationEventRule = {
   allowedRecipients: SchoolNotificationRecipient[];
+  /** Canaux possibles pour l'événement (absent = tous). Progression pédagogique : IN_APP + PUSH. */
+  allowedChannels?: SchoolNotificationChannel[];
 } & Partial<Record<SchoolNotificationRecipient, Partial<SchoolNotificationChannels>>>;
 
 export type SchoolNotificationSettings = {
@@ -47,6 +55,12 @@ export const NOTIFICATION_EVENT_ORDER: SchoolNotificationEvent[] = [
   "ANNOUNCEMENT_PUBLISHED",
   "TIMETABLE_CHANGED",
   "TEACHER_REPLACEMENT",
+  "PEDAGO_CHAPTER_STARTED",
+  "PEDAGO_CHAPTER_COMPLETED",
+  "PEDAGO_PROGRESS_SUBMITTED",
+  "PEDAGO_PROGRESS_VALIDATED",
+  "PEDAGO_CORRECTION_REQUESTED",
+  "PEDAGO_CHAPTER_REOPENED",
 ];
 
 export const NOTIFICATION_EVENT_LABELS: Record<SchoolNotificationEvent, string> = {
@@ -59,6 +73,12 @@ export const NOTIFICATION_EVENT_LABELS: Record<SchoolNotificationEvent, string> 
   ANNOUNCEMENT_PUBLISHED: "Annonce publiée",
   TIMETABLE_CHANGED: "Emploi du temps modifié",
   TEACHER_REPLACEMENT: "Remplacement d'enseignant",
+  PEDAGO_CHAPTER_STARTED: "Chapitre commencé",
+  PEDAGO_CHAPTER_COMPLETED: "Chapitre terminé (déclaré)",
+  PEDAGO_PROGRESS_SUBMITTED: "Progression soumise pour validation",
+  PEDAGO_PROGRESS_VALIDATED: "Progression validée",
+  PEDAGO_CORRECTION_REQUESTED: "Correction de progression demandée",
+  PEDAGO_CHAPTER_REOPENED: "Chapitre rouvert",
 };
 
 export const NOTIFICATION_RECIPIENT_LABELS: Record<SchoolNotificationRecipient, string> = {
@@ -89,12 +109,21 @@ export function notificationRowsFromSettings(settings: SchoolNotificationSetting
   return rows;
 }
 
-/** Canal absent = activé, comme à l'écran Web. */
+/** Canal possible pour l'événement (parité Web `isChannelAllowed`). */
+export function notificationChannelAllowed(
+  rule: SchoolNotificationEventRule | undefined,
+  channel: SchoolNotificationChannel,
+): boolean {
+  return !rule?.allowedChannels || rule.allowedChannels.includes(channel);
+}
+
+/** Canal absent = activé, comme à l'écran Web ; canal hors périmètre = toujours désactivé. */
 export function notificationChannelOf(
   rule: SchoolNotificationEventRule | undefined,
   recipient: SchoolNotificationRecipient,
   channel: SchoolNotificationChannel,
 ): boolean {
+  if (!notificationChannelAllowed(rule, channel)) return false;
   return rule?.[recipient]?.[channel] ?? true;
 }
 
