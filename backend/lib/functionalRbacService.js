@@ -122,6 +122,9 @@ async function ensureFunctionalRbacBootstrap(repo) {
   await reconcileCanonicalPlanningGrants(store);
   await reconcileCanonicalRoomsReplacementsGrants(store);
   await reconcileCanonicalCriticalParityGrants(store);
+  // RBAC-PROFILS-01 / S1 (D4) : alignement unique de SCHOOL_ADMIN (arbitrage CTO).
+  const { reconcileSchoolAdminDelegationAlignment } = require("./schoolAdminDelegationAlignment");
+  await reconcileSchoolAdminDelegationAlignment(store, repo);
   const { reconcileCanonicalReportCardGrants } = require("./reportCardRbacCanonical");
   await reconcileCanonicalReportCardGrants(store);
   const { reconcileCanonicalAnnouncementsGrants } = require("./announcementsRbacCanonical");

@@ -176,7 +176,10 @@ async function prepareDatabase(databaseUrl) {
   try {
     await pool.query("DROP SCHEMA public CASCADE");
     await pool.query("CREATE SCHEMA public");
-    await pool.query(fs.readFileSync(path.join(ROOT, "backend/db/schema.sql"), "utf8"));
+    const { initializeVirginTenantSchema } = require("../db/tenantIntegrityFinal");
+    const integrity = await initializeVirginTenantSchema(pool);
+    assert.equal(integrity.installed, true, "fixture vierge requise");
+    assert.equal(integrity.ready, true);
     await pool.query(PEDAGOGY_SCHEMA_SQL);
     const country = await pool.query(
       `INSERT INTO countries (name, iso_code, phone_code, currency) VALUES ('RDC', 'CD', '+243', 'CDF') RETURNING id`,

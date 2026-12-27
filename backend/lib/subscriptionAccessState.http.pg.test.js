@@ -140,7 +140,7 @@ async function main() {
     console.log("subscriptionAccessState.http.pg.test.js: contrôles statiques OK ; SKIP PostgreSQL (DATABASE_URL absent)");
     return;
   }
-  const owned = await createOwnedDisposableDatabase(DATABASE_URL);
+  const owned = await createOwnedDisposableDatabase(DATABASE_URL, undefined, { tenantSchema: true });
   await assertOwnedDisposable(owned.pool, owned.databaseName, owned.token);
   await owned.pool.end();
   process.env.SOMAFRIK_SKIP_DEMO_SEED = "true";

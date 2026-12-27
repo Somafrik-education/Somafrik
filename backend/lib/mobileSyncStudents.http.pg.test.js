@@ -625,15 +625,19 @@ async function main() {
        RETURNING id`,
       [fixture.schoolA],
     );
-    await repo.pool.query(
+    const yearA = (await repo.pool.query("SELECT id FROM academic_years WHERE school_id=$1 LIMIT 1",[fixture.schoolA])).rows[0].id;
+    const enroll = (cls,year) => repo.pool.query(
       `INSERT INTO enrollments (school_id, student_id, class_id, academic_year_id, status, updated_at)
        VALUES ($1, $2, $3, $4, 'active', NOW())`,
-      [fixture.schoolA, crossStudent.rows[0].id, ID_B_ONLY, yearB.id],
+      [fixture.schoolA,crossStudent.rows[0].id,cls,year],
     );
+    await assert.rejects(enroll(ID_B_ONLY,yearA),e=>e.code==="23503" && e.constraint==="enrollments_class_tenant_fk");
+    await assert.rejects(enroll(null,yearB.id),e=>e.code==="23503" && e.constraint==="enrollments_academic_year_tenant_fk");
+    await enroll(null,yearA);
     const crossAdmin = await request("/mobile-sync/l1/students", { token: adminToken });
     assert.equal(crossAdmin.status, 200, `cross-tenant 200: ${JSON.stringify(crossAdmin.data)}`);
     const crossItem = (crossAdmin.data.items ?? []).find((item) => item.id === crossStudent.rows[0].id);
-    assert.ok(crossItem, "élève A corrompu reste dans le tenant A");
+    assert.ok(crossItem, "élève A sans classe reste dans le tenant A");
     assert.equal(crossItem.classId, null);
     assert.equal(crossItem.classCode, null);
     assert.ok(!(crossAdmin.data.items ?? []).some((item) => item.classCode === "MS-CLS-B-ONLY"));

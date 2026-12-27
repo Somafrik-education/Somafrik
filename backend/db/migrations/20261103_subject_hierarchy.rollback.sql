@@ -11,6 +11,7 @@ DROP INDEX IF EXISTS uq_subjects_parent_child_name;
 ALTER TABLE subjects DROP CONSTRAINT IF EXISTS subjects_display_order_check;
 ALTER TABLE subjects DROP CONSTRAINT IF EXISTS subjects_parent_not_self;
 ALTER TABLE subjects DROP CONSTRAINT IF EXISTS subjects_parent_same_school_fk;
-DROP INDEX IF EXISTS uq_subjects_school_id_id;
+-- Conserver la clé parente partagée avec teacher_assignments_subject_tenant_fk
+-- (SECURITY-TENANT-01). Le rollback de la hiérarchie ne retire pas l'intégrité tenant.
 ALTER TABLE subjects DROP COLUMN IF EXISTS display_order;
 ALTER TABLE subjects DROP COLUMN IF EXISTS parent_subject_id;

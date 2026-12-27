@@ -495,6 +495,13 @@ const STUDENT_CARD_PR3_M1_NAV_ANCHORS = Object.freeze([
   "Mobile/src/lib/studentCardEntryControl.ts",
   "Mobile/src/screens/StudentCardEntryControlScreen.tsx",
 ]);
+// PEDAGO-PROGRESSION-01 PR 2 : entrée « Progression pédagogique » du tiroir (LOT 0 §12),
+// admise seulement avec les DEUX ancres exactes du module (jamais une modification isolée du menu).
+const PEDAGO_PR2_OUTBOX_GUARD_FILE = "Mobile/scripts/verify-student-card-qr.js";
+const PEDAGO_PR2_NAV_ANCHORS = Object.freeze([
+  "Mobile/src/lib/pedagogicalProgressOffline.ts",
+  "Mobile/src/screens/pedagogicalProgress/CourseProgramScreen.tsx",
+]);
 
 // NFC-P0-R3-2: the administrator drawer can expose diagnostic only alongside
 // these exact mobile-only, read-only implementation anchors (no backend/RBAC/SQL).
@@ -943,7 +950,8 @@ function evaluateLot4Scope(changed: readonly string[]): Lot409Verdict {
   const navAnchored = STUDENT_CARD_PR3_M1_NAV_ANCHORS.every((anchor) => changed.includes(anchor));
   const r3DiagnosticAnchored = STUDENT_CARD_R3_DIAG_ANCHORS.every((anchor) => changed.includes(anchor))
     && changed.includes(STUDENT_CARD_R3_DIAG_NAV_FILE);
-  if (navChanged && !navAnchored && !r3DiagnosticAnchored) {
+  const pedagoNavAnchored = PEDAGO_PR2_NAV_ANCHORS.every((anchor) => changed.includes(anchor));
+  if (navChanged && !navAnchored && !r3DiagnosticAnchored && !pedagoNavAnchored) {
     return { kind: "fail", message: "L4-09: navigation Contrôle d'entrée sans les deux ancres CARTE-PR3-M1" };
   }
   const guidedDedicated = changed.filter(isGuidedDedicatedFile);
@@ -1015,7 +1023,13 @@ function evaluateLot4Scope(changed: readonly string[]): Lot409Verdict {
     }
     return { kind: "na", message: "L4-09 N/A: NFC-PRES-LOCAL-PR1c synchronisation hors ligne, ancres et liste fermée vérifiées." };
   }
-  if (changed.some(isStudentCardPr6Signal)) {
+  // PEDAGO-PROGRESSION-01 PR 2 : la seule mise à jour du garde NFC (allowlist outbox
+  // + domaine pedagogical_progress) n'ouvre pas un chantier Carte élève, uniquement avec les ancres.
+  const cardSignals = changed.filter(isStudentCardPr6Signal);
+  const pedagoOutboxGuardOnly = pedagoNavAnchored
+    && cardSignals.length > 0
+    && cardSignals.every((file) => file === PEDAGO_PR2_OUTBOX_GUARD_FILE);
+  if (cardSignals.length > 0 && !pedagoOutboxGuardOnly) {
     const pr3EntryControl = changed.includes(STUDENT_CARD_PR3_A1_ANCHOR);
     const pr3RollCall = STUDENT_CARD_PR3_B_ANCHORS.every((anchor) => changed.includes(anchor));
     const cardCycle01 = STUDENT_CARD_CYCLE_01_ANCHORS.every((anchor) => changed.includes(anchor));
@@ -2012,6 +2026,32 @@ const cases: { id: string; title: string; run: () => void | Promise<void> }[] = 
         assert.equal(evaluateLot4Scope(m1NavFiles.filter((f) => f !== omitted)).kind, "fail", `M1 sans ancre ${omitted} FAIL`);
       }
       assert.equal(evaluateLot4Scope([STUDENT_CARD_PR3_M1_NAV_FILE]).kind, "fail", "modification isolée du menu FAIL");
+      // PEDAGO-PROGRESSION-01 PR 2 : menu + deux ancres du module ; sans ancre, refus.
+      const pedagoNavFiles = [...PEDAGO_PR2_NAV_ANCHORS, STUDENT_CARD_PR3_M1_NAV_FILE];
+      assert.equal(evaluateLot4Scope(pedagoNavFiles).kind, "na", "menu Progression pédagogique + deux ancres autorisé");
+      for (const omitted of PEDAGO_PR2_NAV_ANCHORS) {
+        assert.equal(evaluateLot4Scope(pedagoNavFiles.filter((f) => f !== omitted)).kind, "fail", `menu pédagogie sans ancre ${omitted} FAIL`);
+      }
+      assert.equal(
+        evaluateLot4Scope([...pedagoNavFiles, "backend/lib/schoolSetupStatus.js"]).kind,
+        "fail",
+        "menu pédagogie + fichier LOT 4 interdit FAIL",
+      );
+      assert.equal(
+        evaluateLot4Scope([...pedagoNavFiles, PEDAGO_PR2_OUTBOX_GUARD_FILE]).kind,
+        "na",
+        "menu pédagogie + garde outbox NFC (allowlist) autorisés avec les ancres",
+      );
+      assert.equal(
+        evaluateLot4Scope([PEDAGO_PR2_OUTBOX_GUARD_FILE, "backend/lib/financeManagement.js"]).kind,
+        "fail",
+        "garde NFC sans ancres pédagogie reste un chantier Carte élève contrôlé",
+      );
+      assert.equal(
+        evaluateLot4Scope([...pedagoNavFiles, PEDAGO_PR2_OUTBOX_GUARD_FILE, "Mobile/src/lib/studentCardEntryControl.ts"]).kind,
+        "fail",
+        "un autre fichier Carte élève relance le contrôle Carte élève",
+      );
       assert.equal(evaluateLot4Scope([STUDENT_CARD_PR3_M1_NAV_FILE, "Mobile/src/navigation/AppNavigator.tsx"]).kind, "fail", "catalogue sans ancre FAIL");
       assert.equal(evaluateLot4Scope([...m1NavFiles, "Mobile/src/navigation/rolesUnauthorized.ts"]).kind, "fail", "autre navigation hors liste FAIL");
       assert.equal(evaluateLot4Scope([...m1NavFiles, "backend/db/migrations/20261017_unrelated.sql"]).kind, "fail", "migration hors liste FAIL");

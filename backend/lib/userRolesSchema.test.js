@@ -111,10 +111,15 @@ test("le seed démo PostgreSQL écrit user_roles après les INSERT users", () =>
   const fs = require("node:fs");
   const path = require("node:path");
   const src = fs.readFileSync(path.join(__dirname, "../db/postgresRepository.js"), "utf8");
-  const seedStart = src.indexOf("if (shouldSeedDemoData())");
-  const seedEnd = src.indexOf("await this.ensurePlatformPersonalDataDeny()", seedStart);
+  // #1219 : init() n'appelle le seed que derrière l'autorisation explicite ; l'ordre des
+  // écritures est porté par runDemoSeedTransaction (une seule transaction).
+  const gate = src.indexOf("if (shouldWriteDemoSeedToPostgres())");
+  assert.ok(gate >= 0);
+  assert.ok(src.indexOf("await this.runDemoSeedTransaction()", gate) > gate);
+  const seedStart = src.indexOf("async runDemoSeedTransaction()");
+  const seedEnd = src.indexOf('await client.query("COMMIT")', seedStart);
   const block = src.slice(seedStart, seedEnd);
-  const usersInsert = block.indexOf("await this.seedIfEmpty()");
+  const usersInsert = block.indexOf("await this.seedIfEmpty(client)");
   const rolesInsert = block.lastIndexOf("await this.ensureSeededUserRoles()");
   assert.ok(usersInsert >= 0 && rolesInsert > usersInsert);
   assert.ok(block.indexOf("await this.ensureV2Data()") < rolesInsert);
