@@ -20,10 +20,20 @@ Sinon : **HTTP 403 `PRIVILEGE_ESCALATION`**, aucune écriture (transaction annul
 | Périmètre | Portée métier par **clé** de rôle (D5 réutilisée, non refondue) : TEACHER = classes affectées, PARENT = famille, STUDENT = soi, autres rôles natifs = établissement. Rôle personnalisé : établissement côté cible (majorant), **non garanti** côté acteur (ne couvre rien). Un jeton n'est couvert que par un rôle acteur de portée couvrante |
 | Jamais les libellés | Identité = clé canonique du catalogue (`role_code`, ou nom canonique pour un rôle personnalisé, comme `assertGrantableRole`) |
 | Jamais le client ni le JWT seul | Rôles de l'acteur relus dans `user_roles` actifs de l'établissement cible ; aucun repli sur les claims (un compte sans rôle en base est refusé) |
+| Autorité de l'acteur relue sous verrou (révision 4) | Dans la transaction, **avant toute décision et toute écriture** (provisionnement compris) : compte de l'acteur verrouillé (`FOR UPDATE`) puis relu — statut **actif** exigé (`ACTOR_INACTIVE`) ; Admin Pays : pays relu en base, égal à celui de la session et à celui de l'établissement visé (`ACTOR_SCOPE_CHANGED`) ; l'acteur doit **encore détenir le droit d'effectuer l'opération** (clé de route HTTP de l'opération, même règle `canAccess` que la porte HTTP, appliquée aux rôles et à la matrice relus sous verrou : `ACTOR_NOT_AUTHORIZED`) |
+| Périmètre de la cible relu sous verrou (révision 4) | Attribution, retrait, réactivation, réaffectation : contrôle de tenant rejoué sur la ligne **verrouillée** de la cible (une réaffectation concurrente donne `TENANT_MISMATCH`, sans écriture) |
+| Portées restreintes (révision 4, LOT C) | Une portée restreinte (classes affectées, famille, soi) **ne couvre rien**, même une portée de même catégorie : l'égalité des catégories ne prouve pas l'inclusion des périmètres réels (classes de l'acteur ⊇ classes de la cible), qu'aucune donnée de S1 ne permet de démontrer. Refus `EXCEEDS_ACTOR` (fail-closed), sans anticiper S2 |
 | Fail-closed | Refus si : établissement cible non résolu (ou résolu sur un autre identifiant), acteur sans rôle dans l'établissement, rôle cible absent / archivé / ambigu (saisie désignant plusieurs entrées ou une autre entrée), primitive transactionnelle absente |
 
 Motifs (`details.reason`) : `EXCEEDS_ACTOR` (avec `details.excess[]`), `ACTOR_NOT_IN_TARGET_SCHOOL`, `ACTOR_UNRESOLVED`,
-`TARGET_UNRESOLVED`, `TARGET_SCHOOL_UNRESOLVED`, `RESOLUTION_UNAVAILABLE`.
+`ACTOR_INACTIVE`, `ACTOR_NOT_AUTHORIZED`, `ACTOR_SCOPE_CHANGED` (révision 4), `TARGET_UNRESOLVED`, `TARGET_SCHOOL_UNRESOLVED`,
+`RESOLUTION_UNAVAILABLE`.
+
+Droit d'opération exigé (`OPERATION_ROUTE_KEYS`) : attribution, retrait, réactivation, réaffectation → clé de route de
+`POST /backoffice/users/:id/roles/grant` (`Utilisateurs:UPDATE`, …) ; provisionnement → clé de `POST /backoffice/users/provision`
+(`Utilisateurs:CREATE`, …). Le catalogue (lecture) n'en exige aucun. Conséquence documentée : la création d'un enseignant
+depuis un compte (`create-teacher`) attribue TEACHER, donc exige aussi le droit d'attribution ; tous les rôles natifs qui ont
+`Utilisateurs:CREATE` ont aussi `Utilisateurs:UPDATE` (mesuré) — aucun changement de comportement pour eux.
 
 ## 2. Exceptions — explicites, bornées, testées
 
@@ -83,7 +93,9 @@ Chemins qui contournaient `assertGrantableRole` : #4 (insertion directe, contrô
 Dans la transaction de l'écriture, avant celle-ci :
 
 1. `SELECT … FROM users WHERE id = ANY(acteur, cible) ORDER BY id FOR UPDATE` : une révocation concurrente du rôle de l'acteur
-   (même verrou côté révocation) est sérialisée ; ordre stable, pas d'interblocage.
+   (même verrou côté révocation) est sérialisée ; ordre stable, pas d'interblocage. Révision 4 : le compte de l'acteur est
+   verrouillé et relu (statut, pays) au début de **chaque** décision, provisionnement compris ; la cible est revalidée sur sa
+   ligne verrouillée.
 2. `pg_advisory_xact_lock_shared` sur chaque portée RBAC concernée (rôles de l'acteur et rôle cible × global / pays /
    établissement) ; l'écriture de matrice prend le même verrou en **exclusif** (`lockFunctionalRbacScope`).
 3. `establishment_roles … FOR SHARE` : archivage ou modification concurrente du catalogue sérialisé.
@@ -91,6 +103,22 @@ Dans la transaction de l'écriture, avant celle-ci :
 
 Preuves : S1-13a (rôle de l'acteur retiré pendant l'attente → 403, aucune attribution) ; S1-13b (matrice élargie pendant l'attente
 → 403). Sur la base, les deux attributions étaient accordées (RED).
+
+Révision 4 (S1-17, HTTP réel sur PostgreSQL jetable) : chaque scénario tient une transaction concurrente, **constate que la
+requête attend son verrou** (`pg_stat_activity`), modifie l'état, valide, puis vérifie le refus, le motif, l'audit conservé et
+l'absence d'écriture :
+
+| Scénario | Résultat attendu (HEAD) | Sur `b3b981f` (révision 3) |
+|---|---|---|
+| S1-17a retrait de `Utilisateurs:UPDATE` à l'Admin School (surcharge écrite sous le verrou exclusif de matrice) pendant une attribution | 403 `ACTOR_NOT_AUTHORIZED`, cible inchangée ; droit rétabli → même attribution 200 | 200 (attribution accordée) |
+| S1-17b suspension de l'Admin School pendant une attribution | 403 `ACTOR_INACTIVE`, aucune écriture | 200 |
+| S1-17c retrait du rôle `COUNTRY_ADMIN` pendant un provisionnement | 403 `ACTOR_NOT_IN_TARGET_SCHOOL`, aucun compte créé | 201 (compte créé) |
+| S1-17d suspension de l'Admin Pays pendant un provisionnement | 403 `ACTOR_INACTIVE`, aucun compte créé | 201 |
+| S1-17e pays de l'Admin Pays modifié (CD → BI) pendant un provisionnement en CD | 403 `ACTOR_SCOPE_CHANGED`, aucun compte créé | 201 |
+| S1-17f cible réaffectée à un autre établissement pendant une attribution | 403 `TENANT_MISMATCH`, aucun rôle | 403 `PRIVILEGE_ESCALATION` (refus, motif non exact) |
+| S1-17g (LOT C) enseignant doté par surcharge de la gestion des utilisateurs attribue TEACHER | 403 `EXCEEDS_ACTOR`, excédent en portée « classes affectées », aucune écriture | 200 |
+
+Relevé rouge : `evidence/red-r4-on-b3b981f.txt` (31 écarts, tous dans S1-17).
 
 Refus : `delegation_refused` écrit sur une **connexion distincte** (`recordAuditDetached`), donc conservé malgré le ROLLBACK ;
 contenu : opération, motif, clé du rôle, jetons excédentaires, acteur, cible, horodatage — aucun jeton ni secret (vérifié).
@@ -120,15 +148,22 @@ aucun SKIP). Inclus d'office par `ci-pg-select` (`SECURITY_CORE`).
 | S1-13 | Concurrence (rôle de l'acteur, matrice) |
 | S1-14 | Catalogues (Web et Mobile) = écriture |
 | S1-15, S1-15X | Admin School : tous les rôles natifs ; autorité de délégation bornée, sans exécution, contournements |
+| S1-17 (révision 4) | Acteur verrouillé et revalidé (droit d'opération, suspension, rôle, pays), cible revalidée, portées restreintes fail-closed (§5) |
 | G-13 / G-13b, FAM-1..4, S1-16, AUDIT | Secrétaire, rôles famille, Superadmin / Admin Pays, journal sans secret |
 
-RED (base `4ede7f6`, mode relevé) : `evidence/red-base-4ede7f6.txt` — 138 écarts. GREEN au HEAD : `evidence/green-head.txt`.
+RED (base `4ede7f6`, mode relevé, banc de la révision 4) : `evidence/red-base-4ede7f6.txt` — 171 écarts (138 avant S1-17, 33 dans S1-17).
+RED révision 4 (`b3b981f`, mode relevé) : `evidence/red-r4-on-b3b981f.txt` — 31 écarts. GREEN au HEAD : `evidence/green-head.txt`.
+
+Tests unitaires : `delegationGuard.test.js` (portées restreintes fail-closed, droit d'opération par clé de route). Les fixtures
+mémoire inscrivent un compte **actif** minimal pour chaque acteur (jamais un compte existant modifié) ; seule assertion de
+fixture ajustée : le pays `CD` de l'Admin Pays des fixtures, égal à celui de sa session.
 
 ## 7. Risques résiduels
 
 1. **Réinitialisation de mot de passe** (`POST /api/users/:id/reset-password`) et modification d'identité d'un compte de rang
-   supérieur dans le même établissement : prise de contrôle possible d'un compte plus privilégié sans attribution. Hors D4
-   (pas d'attribution de rôle) ; à traiter dans un lot dédié.
+   supérieur dans le même établissement : prise de contrôle possible d'un compte plus privilégié sans attribution. **Risque P0
+   reconnu par le CTO**, hors D4 (pas d'attribution de rôle) : traité par une PR distincte « S1-BIS — Protection des comptes
+   privilégiés » sous mandat séparé, **non ouverte** dans S1.
 2. **Acteur à rôle personnalisé** : sa portée n'est pas garantie (S2) ; il ne couvre aucun jeton, donc ne délègue rien (fail-closed).
    Sans effet pratique tant que la connexion des rôles personnalisés est fermée (#1200, A1/A2).
 3. **Surcharges existantes** : une surcharge pays / établissement qui retire un droit à SCHOOL_ADMIN restreint ses délégations
@@ -137,6 +172,10 @@ RED (base `4ede7f6`, mode relevé) : `evidence/red-base-4ede7f6.txt` — 138 éc
    source canonique ; le serveur fait autorité.
 5. **Catalogue mémoire** : l'archivage concurrent n'est sérialisé qu'en PostgreSQL (`FOR SHARE`) ; le mode mémoire est mono-processus.
 6. **Rôles famille** (PARENT, STUDENT) hors D4 par arbitrage : gouvernés par leurs contrôles métier.
+7. **Portées restreintes** (révision 4) : un acteur dont le seul rôle couvrant est TEACHER ne peut déléguer aucun jeton de portée
+   « classes affectées ». Aucun rôle natif concerné aujourd'hui (TEACHER n'a pas de droit de gestion des utilisateurs) ; une
+   délégation entre portées restreintes exigera la preuve d'inclusion des périmètres (S2).
+8. **Mode démo mémoire** : le compte acteur est relu dans les comptes amorcés (même source que la connexion) ; sans compte, refus.
 
 ## 8. Preuves d'exécution (HEAD final)
 

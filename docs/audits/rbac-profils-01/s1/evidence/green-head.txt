@@ -17,6 +17,6 @@ OK S1-15X autorité de délégation bornée : 4 rôles natifs, 4 droits, sans ex
 OK G-13 / G-13b Secrétaire sans compétence d'attribution
 OK FAM rôles famille : restrictions inchangées (hors D4)
 OK S1-16 Superadmin / Admin Pays : compétences et restrictions conservées
+OK S1-17 révision 4 : acteur verrouillé et revalidé (statut, rôle, pays, droit d'opération), cible revalidée, portées restreintes fail-closed
 OK AUDIT refus présents, sans secret
-rbacProfilsSecurity.http.pg.test.js: 20 groupes OK
-exit 0
+rbacProfilsSecurity.http.pg.test.js: 21 groupes OK
