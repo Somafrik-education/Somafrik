@@ -177,15 +177,16 @@ fixture ajustée : le pays `CD` de l'Admin Pays des fixtures, égal à celui de 
    délégation entre portées restreintes exigera la preuve d'inclusion des périmètres (S2).
 8. **Mode démo mémoire** : le compte acteur est relu dans les comptes amorcés (même source que la connexion) ; sans compte, refus.
 
-## 8. Preuves d'exécution (HEAD final)
+## 8. Preuves d'exécution (HEAD final, révision 4)
 
-Environnement local identique à la CI (`NODE_ENV=test`, `SOMAFRIK_DEMO_SEED_AUTHORIZED=true`), cluster PostgreSQL 16 jetable
-neuf, boucle locale uniquement :
+Environnement local identique à la CI (`NODE_ENV=test`, `SOMAFRIK_DEMO_SEED_AUTHORIZED=true`, `JWT_SECRET` de CI), cluster
+PostgreSQL 16 jetable **neuf**, boucle locale uniquement. Code mesuré : `0ba2989` (les commits suivants ne touchent que la
+documentation et les preuves).
 
 | Contrôle | Résultat |
 |---|---|
-| Baseline unit | 3039 PASS, 0 FAIL, 4 SKIP (les 4 préexistants sur la base) |
-| Baseline PostgreSQL complète | 643 PASS, 0 FAIL, 0 SKIP (banc S1 inclus : 20 groupes OK) |
+| Banc S1 (HTTP réel, PostgreSQL jetable) | 21 groupes OK (`evidence/green-head.txt`) ; base `4ede7f6` : 171 écarts ; `b3b981f` : 31 écarts (S1-17) |
+| Baseline unit | 3045 PASS, 0 FAIL, 4 SKIP (les 4 préexistants sur la base) |
+| Baseline PostgreSQL complète | 647 PASS, 0 FAIL, 0 SKIP (banc S1 inclus : 21 groupes OK) |
 | Scripts `verify-*` (7) | OK, scripts inchangés |
-| CI GitHub au même SHA | verte (shards PostgreSQL 288 + 335 + 20 PASS, 0 FAIL) |
-
+| CI GitHub | voir la PR #1239 (HEAD courant) |
