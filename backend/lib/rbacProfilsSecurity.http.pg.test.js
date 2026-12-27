@@ -1088,18 +1088,39 @@ async function main() {
       const ADA6 = await login("SX-ADMIN-A", "A");
       const target = await newTarget("h");
       const before = await rowHash(target);
+      // Les codes persistés du catalogue ne sont pas nécessairement les clés RBAC
+      // natives (ex. SECRETAIRE). Résoudre la cible comme le garde, puis agir par ID.
+      const { indexCatalog } = require("./delegationGuard");
+      const catalogRows = (await pool.query(
+        "SELECT id, role_code, role_name, status, school_assignable FROM establishment_roles",
+      )).rows;
+      const secretary = indexCatalog(catalogRows).resolve("SECRETARY");
+      assert.ok(secretary?.id, "S1-17h : entrée secrétaire unique et active");
+      assert.equal(secretary.school_assignable, true, "S1-17h : rôle initialement attribuable");
       try {
         await concurrentRefusal("S1-17h retrait concurrent de school_assignable", {
           prepare: (h) => h.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [target]),
           request: () => grant(ADA6, target, "SECRETARY"),
-          mutate: (h) => h.query("UPDATE establishment_roles SET school_assignable = FALSE WHERE role_code = 'SECRETARY'"),
+          mutate: async (h) => {
+            const updated = await h.query(
+              "UPDATE establishment_roles SET school_assignable = FALSE WHERE id = $1 RETURNING school_assignable",
+              [secretary.id],
+            );
+            assert.equal(updated.rowCount, 1, "S1-17h : mutation réelle d'une seule ligne catalogue");
+            assert.equal(updated.rows[0].school_assignable, false, "S1-17h : attribuabilité retirée");
+          },
           status: 403,
           code: "PRIVILEGE_ESCALATION",
           reason: "TARGET_NOT_ASSIGNABLE",
           verify: () => noGrantWritten("S1-17h", target, before),
         });
       } finally {
-        await pool.query("UPDATE establishment_roles SET school_assignable = TRUE WHERE role_code = 'SECRETARY'");
+        const restored = await pool.query(
+          "UPDATE establishment_roles SET school_assignable = $2 WHERE id = $1 RETURNING school_assignable",
+          [secretary.id, secretary.school_assignable],
+        );
+        assert.equal(restored.rowCount, 1, "S1-17h : entrée catalogue restaurée");
+        assert.equal(restored.rows[0].school_assignable, secretary.school_assignable);
       }
       expectStatus(await grant(ADA6, target, "SECRETARY"), 200, "S1-17h attribuabilité rétablie : attribution acceptée");
     }
