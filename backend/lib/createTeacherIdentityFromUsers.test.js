@@ -1,6 +1,20 @@
 "use strict";
 
 const test = require("node:test");
+
+// RBAC-PROFILS-01 / S1 : D4 relit les rôles actifs des acteurs en base.
+const { getDelegationRootRepository: __d4Root, seedDelegationActors: __d4Seed } = require("./delegationTestRepository");
+let __d4RootRepo = null;
+require("node:test").before(async () => {
+  __d4RootRepo = await __d4Root();
+});
+const __D4_ACTORS = [
+  { userId: "super", roleKey: "SUPER_ADMIN", schoolId: null },
+  { userId: "admin-pays", roleKey: "COUNTRY_ADMIN", schoolId: null },
+  { userId: "admin-school", roleKey: "SCHOOL_ADMIN", schoolId: "school-cd" },
+  { userId: "admin-cd", roleKey: "SCHOOL_ADMIN", schoolId: "school-cd" },
+  { userId: "admin-bi", roleKey: "SCHOOL_ADMIN", schoolId: "school-bi" },
+];
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -121,6 +135,7 @@ test("createTeacherIdentityFromUsers mémoire : TEACHER_PROFILE_AMBIGUOUS rollba
   });
   const repository = memoryRepository(store);
   const principal = { sub: "admin-cd", role: "Admin School", schoolCode: "CD-2026-0001", identifier: "admin" };
+  __d4Seed(store, __d4RootRepo, __D4_ACTORS);
   const auditMeta = { ipAddress: "127.0.0.1", userAgent: "memory-atomic" };
   const civil = {
     firstName: "Awa",
@@ -177,6 +192,7 @@ test("GRANT Enseignant : birth_date Date JS détecte TEACHER_PROFILE_AMBIGUOUS",
   });
   const repository = memoryRepository(store);
   const principal = { sub: "admin-cd", role: "Admin School", schoolCode: "CD-2026-0001", identifier: "admin" };
+  __d4Seed(store, __d4RootRepo, __D4_ACTORS);
   const auditMeta = { ipAddress: "127.0.0.1", userAgent: "memory-pg-date" };
   const civil = {
     firstName: "Awa",
