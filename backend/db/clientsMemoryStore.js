@@ -295,8 +295,13 @@ function createClientsMemoryStore(seed = {}) {
       },
       async getDelegationActorState(id) {
         const row = tables.users.find((user) => user.id === id);
-        if (!row) return null;
-        return { id: row.id, status: row.status, school_id: row.school_id, profile_payload: row.profile_payload };
+        if (row) {
+          return { id: row.id, status: row.status, school_id: row.school_id, profile_payload: row.profile_payload };
+        }
+        // Mode démo mémoire : les comptes amorcés vivent dans le dépôt racine
+        // (même source que la connexion). Aucun compte trouvé ⇒ null (refus).
+        const seeded = typeof store.findSeedActorAccount === "function" ? store.findSeedActorAccount(id) : null;
+        return seeded ?? null;
       },
       async lockDelegationRbacScopes() {
         return undefined;
