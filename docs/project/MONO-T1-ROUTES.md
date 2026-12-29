@@ -2,7 +2,7 @@
 
 Généré par `node scripts/mono-t1-route-inventory.js` ; le contrat des routes est vérifié en CI par `--check`. Ne pas éditer à la main.
 
-Routes réellement enregistrées : **393** (relevé runtime d'Express, pas une recherche textuelle).
+Routes réellement enregistrées : **416** (relevé runtime d'Express, pas une recherche textuelle).
 
 Tous les routes authentifiées (hors expression régulière) sont aussi couvertes par les balayages A de `backend/lib/monoT1.authSessions.http.pg.test.js` (anonyme, en-tête invalide, signature étrangère, jeton expiré, session inconnue ⇒ 401 sans donnée) ; la matrice RBAC observée (`backend/lib/monoT1.rbacMatrix.http.pg.test.js`, référence `docs/project/MONO-T1-RBAC-MATRIX.json`) couvre chaque route sous `requirePermission` pour six comptes établissement ; la colonne « Tests MONO-T1 » ne liste que les tests ciblés qui appellent le chemin.
 
@@ -13,7 +13,7 @@ Limites : `allowedRoles` = matrice de rôles **par défaut** (seed), la matrice 
 | Famille | Routes | CRITIQUE | ÉLEVÉ | MOYEN | FAIBLE | Tests existants (HTTP / toute mention) | Tests MONO-T1 ciblés |
 |---|---|---|---|---|---|---|---|
 | A. Authentification et sessions | 12 | 0 | 9 | 3 | 0 | 8 / 11 | 6 |
-| Autres | 10 | 0 | 0 | 3 | 7 | 8 / 8 | 1 |
+| Autres | 33 | 0 | 0 | 18 | 15 | 8 / 8 | 1 |
 | B. Utilisateurs et rôles | 37 | 0 | 25 | 12 | 0 | 6 / 8 | 6 |
 | C. Élèves et inscriptions | 50 | 0 | 29 | 21 | 0 | 39 / 42 | 7 |
 | D. Notes et présences | 78 | 0 | 42 | 36 | 0 | 56 / 57 | 8 |
@@ -72,6 +72,29 @@ Limites : `allowedRoles` = matrice de rôles **par défaut** (seed), la matrice 
 | `POST /api/public/report-cards/verify` | backend/lib/reportCard/reportCardHttp.js:587 | **non** | — | — | — | schoolId | — | — | — | MOYEN | 3 | — |
 | `GET /api/v2/notes` | backend/server.js:5049 | oui | `GET /api/notes` | — | PARENT, PREFET_ETUDES, PROVISEUR, SCHOOL_ADMIN, STUDENT, TEACHER | — | — | — | — | FAIBLE | 1 | — |
 | `GET /api/v2/payments` | backend/server.js:5061 | oui | `GET /api/payments` | — | ACCOUNTANT, PARENT, PREFET_ETUDES, PROVISEUR, SCHOOL_ADMIN, SECRETARY, STUDENT | — | — | — | — | FAIBLE | 1 | — |
+| `PATCH /api/v2/pedagogical-progress/chapters/:chapterId` | backend/lib/pedagogicalProgressRoutes.js:88 | oui | `PATCH /api/v2/pedagogical-progress/chapters/:chapterId` | — | aucun | — | — | — | — | MOYEN | **0** | — |
+| `POST /api/v2/pedagogical-progress/chapters/:chapterId/archive` | backend/lib/pedagogicalProgressRoutes.js:89 | oui | `POST /api/v2/pedagogical-progress/chapters/:chapterId/archive` | — | aucun | — | — | — | — | MOYEN | **0** | — |
+| `POST /api/v2/pedagogical-progress/chapters/:chapterId/complete` | backend/lib/pedagogicalProgressRoutes.js:94 | oui | `POST /api/v2/pedagogical-progress/chapters/:chapterId/complete` | — | aucun | — | — | — | — | MOYEN | **0** | — |
+| `GET /api/v2/pedagogical-progress/chapters/:chapterId/history` | backend/lib/pedagogicalProgressRoutes.js:79 | oui | `GET /api/v2/pedagogical-progress/chapters/:chapterId/history` | — | aucun | — | — | — | — | FAIBLE | **0** | — |
+| `POST /api/v2/pedagogical-progress/chapters/:chapterId/progress` | backend/lib/pedagogicalProgressRoutes.js:93 | oui | `POST /api/v2/pedagogical-progress/chapters/:chapterId/progress` | — | aucun | — | — | — | — | MOYEN | **0** | — |
+| `POST /api/v2/pedagogical-progress/chapters/:chapterId/reopen` | backend/lib/pedagogicalProgressRoutes.js:96 | oui | `POST /api/v2/pedagogical-progress/chapters/:chapterId/reopen` | — | aucun | — | — | — | — | MOYEN | **0** | — |
+| `POST /api/v2/pedagogical-progress/chapters/:chapterId/request-correction` | backend/lib/pedagogicalProgressRoutes.js:100 | oui | `POST /api/v2/pedagogical-progress/chapters/:chapterId/request-correction` | — | aucun | — | — | — | — | MOYEN | **0** | — |
+| `POST /api/v2/pedagogical-progress/chapters/:chapterId/start` | backend/lib/pedagogicalProgressRoutes.js:92 | oui | `POST /api/v2/pedagogical-progress/chapters/:chapterId/start` | — | aucun | — | — | — | — | MOYEN | **0** | — |
+| `POST /api/v2/pedagogical-progress/chapters/:chapterId/submit` | backend/lib/pedagogicalProgressRoutes.js:95 | oui | `POST /api/v2/pedagogical-progress/chapters/:chapterId/submit` | — | aucun | — | — | — | — | MOYEN | **0** | — |
+| `POST /api/v2/pedagogical-progress/chapters/:chapterId/validate` | backend/lib/pedagogicalProgressRoutes.js:99 | oui | `POST /api/v2/pedagogical-progress/chapters/:chapterId/validate` | — | aucun | — | — | — | — | MOYEN | **0** | — |
+| `GET /api/v2/pedagogical-progress/courses` | backend/lib/pedagogicalProgressRoutes.js:77 | oui | `GET /api/v2/pedagogical-progress/courses` | — | aucun | — | — | — | — | FAIBLE | **0** | — |
+| `GET /api/v2/pedagogical-progress/courses/:schoolCourseId/program` | backend/lib/pedagogicalProgressRoutes.js:78 | oui | `GET /api/v2/pedagogical-progress/courses/:schoolCourseId/program` | — | aucun | — | — | — | — | FAIBLE | **0** | — |
+| `POST /api/v2/pedagogical-progress/courses/:schoolCourseId/program` | backend/lib/pedagogicalProgressRoutes.js:84 | oui | `POST /api/v2/pedagogical-progress/courses/:schoolCourseId/program` | — | aucun | — | — | — | — | MOYEN | **0** | — |
+| `GET /api/v2/pedagogical-progress/journal` | backend/lib/pedagogicalProgressRoutes.js:80 | oui | `GET /api/v2/pedagogical-progress/journal` | — | aucun | — | — | — | — | FAIBLE | **0** | — |
+| `PATCH /api/v2/pedagogical-progress/programs/:programId` | backend/lib/pedagogicalProgressRoutes.js:85 | oui | `PATCH /api/v2/pedagogical-progress/programs/:programId` | — | aucun | — | — | — | — | MOYEN | **0** | — |
+| `POST /api/v2/pedagogical-progress/programs/:programId/chapters` | backend/lib/pedagogicalProgressRoutes.js:86 | oui | `POST /api/v2/pedagogical-progress/programs/:programId/chapters` | — | aucun | — | — | — | — | MOYEN | **0** | — |
+| `POST /api/v2/pedagogical-progress/programs/:programId/reorder` | backend/lib/pedagogicalProgressRoutes.js:87 | oui | `POST /api/v2/pedagogical-progress/programs/:programId/reorder` | — | aucun | — | — | — | — | MOYEN | **0** | — |
+| `GET /api/v2/pedagogical-progress/settings` | backend/lib/pedagogicalProgressRoutes.js:72 | oui | `GET /api/v2/pedagogical-progress/settings` | — | PREFET_ETUDES, PROVISEUR, SCHOOL_ADMIN | — | — | — | — | FAIBLE | **0** | — |
+| `PUT /api/v2/pedagogical-progress/settings/classes/:classId` | backend/lib/pedagogicalProgressRoutes.js:74 | oui | `PUT /api/v2/pedagogical-progress/settings/classes/:classId` | — | SCHOOL_ADMIN | — | — | — | — | MOYEN | **0** | — |
+| `PUT /api/v2/pedagogical-progress/settings/school` | backend/lib/pedagogicalProgressRoutes.js:73 | oui | `PUT /api/v2/pedagogical-progress/settings/school` | — | SCHOOL_ADMIN | — | — | — | — | MOYEN | **0** | — |
+| `GET /api/v2/pedagogical-progress/students/:studentId/journal` | backend/lib/pedagogicalProgressRoutes.js:104 | oui | `GET /api/v2/pedagogical-progress/students/:studentId/journal` | — | aucun | — | — | — | — | FAIBLE | **0** | — |
+| `GET /api/v2/pedagogical-progress/students/:studentId/overview` | backend/lib/pedagogicalProgressRoutes.js:103 | oui | `GET /api/v2/pedagogical-progress/students/:studentId/overview` | — | aucun | — | — | — | — | FAIBLE | **0** | — |
+| `GET /api/v2/pedagogical-progress/validations` | backend/lib/pedagogicalProgressRoutes.js:81 | oui | `GET /api/v2/pedagogical-progress/validations` | — | aucun | — | — | — | — | FAIBLE | **0** | — |
 | `GET /api/v2/presences` | backend/server.js:5032 | oui | `GET /api/presences` | assertPresenceReadable | PARENT, PREFET_ETUDES, PROVISEUR, SCHOOL_ADMIN, SECRETARY, STUDENT, SUPERVISOR, TEACHER | — | — | — | — | FAIBLE | 1 | — |
 
 ### B. Utilisateurs et rôles
@@ -136,7 +159,7 @@ Limites : `allowedRoles` = matrice de rôles **par défaut** (seed), la matrice 
 | `POST /api/student-cards/:id/nfc-retry` | backend/server.js:2443 | oui | `POST /api/student-cards/:id/nfc-retry` | — | PREFET_ETUDES, PROVISEUR, SCHOOL_ADMIN, SECRETARY | — | — | — | — | ÉLEVÉ | 1 | — |
 | `POST /api/student-cards/:id/replace` | backend/server.js:2604 | oui | `POST /api/student-cards/:id/replace` | assertEnrollmentStudentAccess | PREFET_ETUDES, PROVISEUR, SCHOOL_ADMIN, SECRETARY | — | — | getSchoolStudentByCode | 404, 503 | ÉLEVÉ | 6 | — |
 | `POST /api/student-cards/:id/revoke` | backend/server.js:2527 | oui | `POST /api/student-cards/:id/revoke` | — | PREFET_ETUDES, PROVISEUR, SCHOOL_ADMIN, SECRETARY | — | — | — | — | ÉLEVÉ | 6 | — |
-| `GET /api/student-cards/capabilities` | backend/server.js:2542 | oui | `GET /api/student-cards/capabilities` | — | PREFET_ETUDES, PROVISEUR, SECRETARY, SUPERVISOR, TEACHER | schoolId | — | — | — | MOYEN | 1 | — |
+| `GET /api/student-cards/capabilities` | backend/server.js:2542 | oui | `GET /api/student-cards/capabilities` | — | PREFET_ETUDES, PROVISEUR, SECRETARY, SUPERVISOR, TEACHER | schoolId | — | — | — | MOYEN | 2 | — |
 | `GET /api/student-cards/entries` | backend/server.js:2865 | oui | `GET /api/student-cards/entries` | — | aucun | — | — | — | — | MOYEN | 1 | — |
 | `POST /api/student-cards/entry-scan` | backend/server.js:2823 | oui | `POST /api/student-cards/entry-scan` | canAccess | aucun | schoolId | — | resolveFinanceLivePermissions | — | ÉLEVÉ | 1 | — |
 | `POST /api/student-cards/nfc-diagnose` | backend/server.js:2474 | oui | `POST /api/student-cards/:id/nfc-confirm` | — | PREFET_ETUDES, PROVISEUR, SCHOOL_ADMIN, SECRETARY | — | — | — | — | ÉLEVÉ | 1 | — |

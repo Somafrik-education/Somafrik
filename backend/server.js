@@ -191,6 +191,16 @@ app.use((error, req, res, next) => {
   }
   return next(error);
 });
+// FINAL-INTEGRITY : toutes les routes API sauf la readiness sont fermées avant auth et accès métier.
+app.use("/api", asyncHandler(async (req, res, next) => {
+  if (req.path === "/health" && (req.method === "GET" || req.method === "HEAD")) return next();
+  if (typeof repository.getTenantIntegrityReadiness === "function") {
+    const status = await repository.getTenantIntegrityReadiness();
+    if (!status.ready) return res.status(503).json({ code: status.code, message: "Intégrité tenant PostgreSQL non conforme." });
+  }
+  next();
+}));
+
 // S2.1 — JWT uniquement via Authorization: Bearer (jamais ?token= / ?access_token=).
 app.use("/api", rejectJwtInQueryString);
 app.use(
@@ -333,6 +343,13 @@ app.get("/", asyncHandler(async (req, res) => {
 }));
 
 app.get("/api/health", asyncHandler(async (_req, res) => {
+  if (typeof repository.getTenantIntegrityReadiness === "function") {
+    const integrity = await repository.getTenantIntegrityReadiness();
+    if (!integrity.ready) return res.status(503).json(withDeployGitSha({
+      status: "not_ready", database: "postgresql", code: integrity.code,
+      tenantIntegrity: { ready: false, issues: integrity.issues },
+    }));
+  }
   await repository.init();
   const { probeCommunicationStorageWritable } = require("./lib/communicationsAttachments");
   const { probeReportCardSourceStorageWritable } = require("./lib/reportCard/reportCardSourceStorage");
@@ -2059,7 +2076,11 @@ app.post("/api/backoffice/establishment-roles/:roleId/archive", requireAuth, req
 }));
 
 app.get("/api/establishment-roles/assignable", requireAuth, requirePermission("GET /api/establishment-roles/assignable"), asyncHandler(async (req, res) => {
-  const roles = await repository.listEstablishmentRoles({ schoolAssignableOnly: true });
+  const catalogue = await repository.listEstablishmentRoles({ schoolAssignableOnly: true });
+  // RBAC-PROFILS-01 / S1 (D4) : même règle que l'écriture d'attribution.
+  const { filterDelegableRoles } = require("./lib/userRoleLifecycleService");
+  const { grantKeyOfCatalogRole } = require("./lib/delegationGuard");
+  const roles = await filterDelegableRoles(repository.getClientsStore(), req.principal, catalogue, grantKeyOfCatalogRole);
   res.json({ roles });
 }));
 
@@ -7372,6 +7393,22 @@ async function issueRefreshedAccessToken(session, payload) {
     );
   }
 
+  // PARITE-WEB-MOBILE-RECOVERY-01 / LOT 1 : le périmètre Élève (studentIds) est recalculé comme
+  // à la connexion ; sans lui, l'élève ne voit plus ses propres données après un refresh.
+  const { isStudentSession, resolveRefreshStudentScope } = require("./lib/refreshStudentScope");
+  // Rôle choisi à la connexion (PostgreSQL : session_role, car sess.role est masqué par
+  // users.role dans findSessionByCode ; mémoire : role). Un compte multirôle connecté comme
+  // Parent n'obtient jamais de studentIds (revue CTO #1195).
+  const loginSessionRole = session.session_role ?? session.role;
+  const studentScopeFields = sessionRole !== "Sans affectation" && isStudentSession(loginSessionRole, roleKeys)
+    ? resolveRefreshStudentScope({
+        authService: (await getRuntime()).authService,
+        userId: session.user_id,
+        sessionRole: loginSessionRole,
+        roleKeys,
+      })
+    : {};
+
   // REFRESH-R1 : mêmes libellés/roleKeys que le principal de connexion.
   // Les rôles restent relus en direct : aucune attribution révoquée n'est restaurée.
   const liveDisplay = displayRoles(roleKeys);
@@ -7394,6 +7431,7 @@ async function issueRefreshedAccessToken(session, payload) {
     publicId: payload.publicId,
     mustChangePassword,
     ...assignmentFields,
+    ...studentScopeFields,
   });
   return { accessToken, permissions };
 }
@@ -8221,6 +8259,15 @@ function asyncHandler(handler) {
   };
 }
 
+// PEDAGO-PROGRESSION-01 / PR 1 — socle backend : branchement seul (logique dans lib/pedagogicalProgress*).
+require("./lib/pedagogicalProgressRoutes").registerPedagogicalProgressRoutes(app, {
+  requireAuth,
+  requirePermission,
+  asyncHandler,
+  withIdempotency,
+  getRepository: () => repository,
+});
+
 function appSecurityHeaders(req, res, next) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
@@ -8295,8 +8342,10 @@ async function initRepository() {
   auditService = new AuditService(repository);
   idempotencyService = new IdempotencyService(repository);
   app.locals.idempotencyService = idempotencyService;
-  startCommunicationsNotificationsWorker(repository);
-  startExpoPushReceiptsWorker(repository);
+  if (typeof repository.getTenantIntegrityReadiness !== "function" || (await repository.getTenantIntegrityReadiness()).ready) {
+    startCommunicationsNotificationsWorker(repository);
+    startExpoPushReceiptsWorker(repository);
+  }
 }
 
 function warnIfUnsafeConfiguration() {

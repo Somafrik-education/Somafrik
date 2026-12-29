@@ -6,6 +6,20 @@
  */
 
 const { test } = require("node:test");
+
+// RBAC-PROFILS-01 / S1 : D4 relit les rôles actifs des acteurs en base.
+const { getDelegationRootRepository: __d4Root, seedDelegationActors: __d4Seed } = require("./delegationTestRepository");
+let __d4RootRepo = null;
+require("node:test").before(async () => {
+  __d4RootRepo = await __d4Root();
+});
+const __D4_ACTORS = [
+  { userId: "super", roleKey: "SUPER_ADMIN", schoolId: null },
+  { userId: "admin-pays", roleKey: "COUNTRY_ADMIN", schoolId: null },
+  { userId: "admin-school", roleKey: "SCHOOL_ADMIN", schoolId: "school-cd" },
+  { userId: "admin-cd", roleKey: "SCHOOL_ADMIN", schoolId: "school-cd" },
+  { userId: "admin-bi", roleKey: "SCHOOL_ADMIN", schoolId: "school-bi" },
+];
 const assert = require("node:assert/strict");
 const { createClientsMemoryStore } = require("../db/clientsMemoryStore");
 const {
@@ -19,6 +33,10 @@ const SCHOOL_ID_A = "11111111-1111-4111-8111-111111111111";
 const SCHOOL_ID_B = "22222222-2222-4222-8222-222222222222";
 
 function buildStore() {
+  return __d4Seed(buildBareStore(), __d4RootRepo, __D4_ACTORS);
+}
+
+function buildBareStore() {
   return createClientsMemoryStore({
     platformSchools: [
       {

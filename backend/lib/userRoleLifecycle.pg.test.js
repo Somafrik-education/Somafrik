@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { Pool } = require("pg");
 const { USER_ROLES_SCHEMA_SQL } = require("../db/userRolesSchema");
+const { prepareDelegationPgFixture } = require("./delegationPgTestFixture");
 const { createClientsPgStore } = require("../db/clientsPgStore");
 const { createTxAdapter } = require("../db/txAdapter");
 const { USER_ROLE_ERROR } = require("./userRoleLifecycle");
@@ -100,6 +101,11 @@ async function main() {
        RETURNING id`,
       [schoolRow.rows[0].id],
     );
+
+    // RBAC-PROFILS-01 / S1 : matrice canonique + rôle vivant de l'acteur (D4 relit user_roles).
+    await prepareDelegationPgFixture(pool, [
+      { userId: actor.rows[0].id, roleKey: "SCHOOL_ADMIN", schoolId: schoolRow.rows[0].id },
+    ]);
 
     const repo = createRepo(pool);
     const store = createClientsPgStore(repo);

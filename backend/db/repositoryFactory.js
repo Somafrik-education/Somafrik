@@ -6,6 +6,7 @@
  */
 
 const { PostgresRepository } = require("./postgresRepository");
+const { TenantIntegrityNotReadyError } = require("./tenantIntegrityFinal");
 const { FallbackRepository } = require("./fallbackRepository");
 const {
   attachStudentLifecyclePg,
@@ -169,6 +170,11 @@ async function initializeRepository({
       usedFallback: false,
     };
   } catch (error) {
+    if (error instanceof TenantIntegrityNotReadyError) {
+      // Le serveur technique démarre, mais aucune migration annexe / aucun fallback.
+      logger.warn("TENANT_INTEGRITY_NOT_READY : accès métier bloqués, redémarrage opérateur requis.");
+      return { repository: primary, engine: "postgresql", usedFallback: false };
+    }
     if (error instanceof DbConfigError) {
       throw error;
     }

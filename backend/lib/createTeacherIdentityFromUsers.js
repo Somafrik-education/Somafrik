@@ -33,11 +33,14 @@ function resolveTransactionalClientsStore(repository, tx) {
 
 async function createTeacherIdentityOnStore(store, payload, principal, auditMeta) {
   const created = await store.createUser(payload ?? {}, principal, auditMeta);
+  // RBAC-PROFILS-01 / S1 (révision 5) : la création d'enseignant exige les droits de
+  // création ET d'attribution, revalidés ensemble sous verrou dans cette transaction.
   const granted = await store.grantUserRole(
     created.id,
     { role: TEACHER_ROLE_LABEL },
     principal,
     auditMeta,
+    { alsoRequire: ["createTeacher"], deferRefusalAudit: true },
   );
 
   const login = loginFromUser(granted) || loginFromUser(created);
@@ -70,6 +73,15 @@ async function createTeacherIdentityFromUsers(repository, payload, principal, au
       const store = resolveTransactionalClientsStore(repository, tx);
       return createTeacherIdentityOnStore(store, payload, principal, auditMeta);
     });
+  } catch (error) {
+    // RBAC-PROFILS-01 / S1 (révision 5) : refus D4 journalisé APRÈS le rollback (verrous
+    // libérés), sur une connexion distincte : la preuve survit à l'annulation.
+    if (error?.delegationRefusalAudit && typeof repository.getClientsStore === "function") {
+      const { recordDelegationRefusal } = require("./delegationGuard");
+      await recordDelegationRefusal(repository.getClientsStore(), principal, error, error.delegationRefusalAudit);
+      delete error.delegationRefusalAudit;
+    }
+    throw error;
   } finally {
     if (repository && "cachedDataset" in repository) {
       repository.cachedDataset = null;

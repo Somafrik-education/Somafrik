@@ -200,14 +200,16 @@ function createTeacherLifecycleRepository(db) {
     }
   }
 
-  async function assertNoActivePedagogy(scope, teacherId) {
+  async function assertNoActivePedagogy(scope, teacherId, schoolId) {
     const activeRefs = await scope.one(
       `SELECT
+         (SELECT COUNT(*)::int FROM teacher_assignments ta
+          WHERE ta.teacher_id = $1 AND ta.school_id = $2 AND ta.status = 'active') AS assignments,
          (SELECT COUNT(*)::int FROM school_courses sc
           WHERE sc.teacher_id = $1 AND sc.status = 'active') AS courses,
          (SELECT COUNT(*)::int FROM course_schedule_slots css
           WHERE css.teacher_id = $1 AND css.ends_at > NOW()) AS schedules`,
-      [teacherId],
+      [teacherId, schoolId],
     );
     let weekly = 0;
     const weeklyTable = await scope.one(`SELECT to_regclass('public.course_schedule_weekly_slots') AS rel`);
@@ -220,10 +222,10 @@ function createTeacherLifecycleRepository(db) {
       );
       weekly = Number(weeklyRow?.count ?? 0);
     }
-    if (Number(activeRefs?.courses ?? 0) > 0 || Number(activeRefs?.schedules ?? 0) > 0 || weekly > 0) {
+    if (Number(activeRefs?.assignments ?? 0) > 0 || Number(activeRefs?.courses ?? 0) > 0 || Number(activeRefs?.schedules ?? 0) > 0 || weekly > 0) {
       throw createTeacherHttpError(
         409,
-        "Cet enseignant possède encore des cours ou créneaux actifs. Retirez-les avant suppression.",
+        "Cet enseignant possède encore des affectations, cours ou créneaux actifs. Retirez-les avant de l'archiver.",
         "TEACHER_ACTIVE_PEDAGOGY_REFERENCES",
       );
     }
@@ -309,15 +311,14 @@ function createTeacherLifecycleRepository(db) {
       return db.withTransaction(async (tx) => {
         const scope = teacherAuditScope(db, tx);
         await acquireTeacherSchoolCreationLock(scope, school.id);
+        // Même verrou que les mutations d'affectation : une création ne peut
+        // pas passer entre la vérification des références et l'archivage.
+        await scope.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+          `teacher-assignment:${school.id}`,
+        ]);
         const current = await lockedTeacher(scope, school.id, teacherCode);
-        await assertNoActivePedagogy(scope, current.teacher_id);
+        await assertNoActivePedagogy(scope, current.teacher_id, school.id);
 
-        await scope.query(
-          `UPDATE teacher_assignments
-           SET status = 'deleted', updated_at = NOW()
-           WHERE teacher_id = $1 AND status = 'active'`,
-          [current.teacher_id],
-        );
         await scope.query(
           `UPDATE sessions
            SET revoked_at = NOW(), revoke_reason = 'teacher_archived'

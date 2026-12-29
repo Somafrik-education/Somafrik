@@ -116,6 +116,7 @@ describe("ADMIN-07 — autorité Web replay", () => {
     expect(page).toContain("expectedUpdatedAt: matrix?.updatedAt ?? null");
     expect(page).toContain("setMatrix(next)");
     // NFC-ROLES-ACCESS-01 : + module « Appel NFC/QR » (roll_call).
-    expect((catalog.match(/moduleKey: "/g) ?? []).length).toBe(33);
+    // PEDAGO-PROGRESSION-01 : + pedagogical_progress et pedagogical_progress_validation.
+    expect((catalog.match(/moduleKey: "/g) ?? []).length).toBe(35);
   });
 });
