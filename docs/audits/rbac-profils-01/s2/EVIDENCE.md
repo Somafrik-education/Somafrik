@@ -17,8 +17,8 @@ pièces d'élève déposées, module Cartes activé. Surcharges RBAC via `PATCH 
 
 | Exécution | SHA | Résultat |
 |---|---|---|
-| RED (mode relevé) | base develop `088f9098a4da90de2b7982d133015012871fc64a`, banc de HEAD `cb21e6889` | **72 écarts** — `evidence/red-base-088f9098a.txt` |
-| GREEN (mode bloquant) | HEAD `cb21e68897d6a7a320362279241d2bb973b039e0` | **PASS**, 0 écart — `evidence/green-head.txt` |
+| RED (mode relevé) | base develop `088f9098a4da90de2b7982d133015012871fc64a`, banc final | **72 écarts** — `evidence/red-base-088f9098a.txt` |
+| GREEN (mode bloquant) | `b269620095100105f63fdccdaf2bb39184dff0b2` (code backend identique au HEAD final) | **PASS**, 0 écart — `evidence/green-head.txt` |
 | E6 avant / après | base / HEAD | instantanés **identiques** — `evidence/snapshot-base.json`, `evidence/snapshot-head.json` |
 
 Le RED est obtenu en copiant le seul fichier du banc dans un arbre de travail détaché sur la base, sans
@@ -51,23 +51,32 @@ pour les écritures, d'une empreinte de non-écriture (notes, statut des pièces
 | V-4 Enseignant + Préfet, Mobile « teacher » | E2-2 | établissement | établissement, identique quel que soit le rôle choisi |
 | P-PARENT-*, P-ELEVE-* | E5-1, E5-2 | conforme | conforme |
 
-## 3. Suites de non-régression (HEAD)
+## 3. Suites de non-régression
+
+Exécutées sur `b26962009` (code backend identique au HEAD final : le dernier commit ne modifie qu'un
+script de vérification et la documentation), sauf mention.
 
 | Suite | Résultat |
 |---|---|
+| Banc S2 (GREEN) ; E6 avant / après | PASS ; 7 instantanés identiques |
 | Banc S1 `rbacProfilsSecurity.http.pg.test.js` | 22 groupes OK |
 | Banc S1-BIS `rbacProfilsAccountProtection.http.pg.test.js` | 13 groupes OK |
-| `verify-rbac-s1-4`, `verify-sanitize-user-responses`, `verify-rbac-admin-01` (API réelle, seed démo sur cluster jetable approuvé) | SUCCESS |
-| `verify-functional-rbac` | OK |
-| `verify-notes-p1-teacher-runtime` (garde mis à jour, voir AUDIT §5) | OK |
-| `verify-teacher-login-scope`, `verify-academic-year-tenant`, `verify-finance-readiness`, `verify-presence-tenant`, `verify-presences-roster`, `verify-student-access-cards`, `verify-users-tenant`, `verify-pre-e1-v1`, `verify-pre-e1-v2-identity-fix-adapted-v1`, `verify-remove-legacy-sync-core` | OK |
-| Web `vitest run` | 2028 / 2028 tests ; 1 fichier non chargé en local (`financeL308PaymentStudent.parity.test.ts` : `Mobile/node_modules` absent, `expo/tsconfig.base`) — couvert par la CI |
+| `verify-rbac-s1-4`, `verify-sanitize-user-responses`, `verify-rbac-admin-01`, `verify-functional-rbac`, `verify-notes-p1-teacher-runtime` (API réelle, cluster jetable) | SUCCESS |
+| Liste « Risk-targeted » rejouée localement (`functional-rbac`, `user-role-lifecycle`, `platform-personal-data-deny`, `classes-management`, `class-student-enrollment`, `students-fiche-consolidation`, `presences-roster`, `mobile-sync-l1-*`, `teachers-lifecycle`, `teacher-login-scope`, `pedagogy-management`, `education-reference-data`, `evaluation-types-data`, `student-access-cards`, `finance-rbac`, `sync-end-to-end` sur `cf6ef28c7`, …) | OK |
+| `verify-academic-year-tenant`, `verify-finance-readiness`, `verify-presence-tenant`, `verify-users-tenant`, `verify-pre-e1-v1`, `verify-pre-e1-v2-identity-fix-adapted-v1`, `verify-remove-legacy-sync-core` | OK |
+| Web `vitest run` (aucun fichier Web modifié par S2) | 2028 / 2028 tests ; 1 fichier non chargé en local (`financeL308PaymentStudent.parity.test.ts` : `Mobile/node_modules` absent) — couvert par la CI |
 | Mobile (`mobileCrudParity`, `userTeacherSync`, `dataTruth`, `studentEnrollmentC18Access`) | OK |
-| Baseline backend unitaire | voir §4 |
-| Baseline backend PostgreSQL (inclut SECURITY-TENANT-01, SEC-AUTH-03/04/05, SEC-JWT-01, Parent / Élève, notes, évaluations, présences, pédagogie, planning, cartes, bancs S1 / S1-BIS / S2) | voir §4 |
 
-Aucun test désactivé, aucune assertion affaiblie, aucun nouveau SKIP.
+Aucun test désactivé, aucune assertion affaiblie, aucun nouveau SKIP. Contrats existants ajustés
+uniquement après arbitrage CTO (n°1, n°2, n°5) ou par une fixture plus fidèle (affectations vivantes),
+voir AUDIT §4 et §5.
 
-## 4. Baselines backend
+## 4. Baselines backend (`b26962009`)
 
-Consignées après exécution complète (SHA, totaux, SKIP préexistants).
+| Baseline | PASS | FAIL | SKIP |
+|---|---|---|---|
+| Unitaire (392 fichiers + 1 nouveau) | 3065 | 0 | 4, préexistants et identiques à la base (`pedagogicalProgressPgFixtures.guard`, `studentCardsNfcEncoding.sql`, `teacherAssignmentsRepository`, `usersLoginIdentity`) |
+| PostgreSQL (187 fichiers, cluster jetable vérifié) | 649 | 0 | 0 |
+
+La baseline PostgreSQL inclut SECURITY-TENANT-01, SEC-AUTH-03/04/05, SEC-JWT-01, Parent / Élève, notes,
+évaluations, présences, pédagogie, planning, cartes, la matrice MONO-T1 et les bancs S1, S1-BIS et S2.
