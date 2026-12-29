@@ -112,6 +112,20 @@ function denied(routeKey, reason) {
   });
 }
 
+/**
+ * Dépôt mémoire uniquement : un compte sans identifiant d'établissement canonique n'a
+ * que son code, vérifié par requireAuth (SEC-TENANT-01/02, inchangé) contre le compte ;
+ * l'identifiant est celui de l'établissement de ce code. PostgreSQL : jamais (requireAuth
+ * pose toujours l'identifiant canonique vérifié), absence ⇒ refus.
+ */
+async function memorySchoolIdFromVerifiedCode(repo, principal) {
+  if (repo?.engine !== "memory" || typeof repo?.getSchoolByCode !== "function") return "";
+  const code = asRef(principal?.schoolCode);
+  if (!code || code === "*") return "";
+  const school = await repo.getSchoolByCode(code);
+  return asRef(school?.id);
+}
+
 async function readLiveRoleKeys(repo, principal, schoolId) {
   const { loadLiveRoleState } = require("./liveRoleState");
   const live = await loadLiveRoleState(repo, asRef(principal?.sub ?? principal?.id), { schoolId });
@@ -189,9 +203,10 @@ function roleCarriesRoute(principal, roleKey, permissions, routeKey) {
   );
 }
 
-async function readLiveAssignments(repo, userId, schoolId) {
+async function readLiveAssignments(repo, userId, schoolId, schoolCode) {
   if (typeof repo?.listLiveTeacherClassAssignmentsForSync !== "function") return null;
-  const rows = await repo.listLiveTeacherClassAssignmentsForSync(userId, schoolId);
+  // schoolCode : seul le dépôt mémoire l'exige (vérifié contre schoolId) ; PostgreSQL l'ignore.
+  const rows = await repo.listLiveTeacherClassAssignmentsForSync(userId, schoolId, schoolCode);
   if (!Array.isArray(rows)) return null;
   const classIds = new Set();
   const classCodes = new Set();
@@ -226,7 +241,14 @@ function unionOf(carriers) {
 async function resolveLiveRoleScopes(repo, principal) {
   const fail = (reason) => ({ resolved: false, reason, roles: [], classIds: [], classCodes: [] });
   if (!principal) return fail(DENY_REASON.NO_PRINCIPAL);
-  const schoolId = asRef(principal.schoolId);
+  let schoolId = asRef(principal.schoolId);
+  if (!schoolId) {
+    try {
+      schoolId = await memorySchoolIdFromVerifiedCode(repo, principal);
+    } catch {
+      return fail(DENY_REASON.NO_SCHOOL);
+    }
+  }
   if (!schoolId) return fail(DENY_REASON.NO_SCHOOL);
 
   let live;
@@ -270,7 +292,7 @@ async function resolveLiveRoleScopes(repo, principal) {
   if (roles.some((role) => role.scope === BUSINESS_SCOPE.ASSIGNED_CLASSES)) {
     let assignments;
     try {
-      assignments = await readLiveAssignments(repo, asRef(principal.sub ?? principal.id), schoolId);
+      assignments = await readLiveAssignments(repo, asRef(principal.sub ?? principal.id), schoolId, asRef(principal.schoolCode));
     } catch {
       return fail(DENY_REASON.ASSIGNMENTS_UNAVAILABLE);
     }

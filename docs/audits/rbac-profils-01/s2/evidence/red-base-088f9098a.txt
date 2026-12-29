@@ -1,7 +1,8 @@
 # RBAC-PROFILS-01 S2 — banc rbacProfilsMultiroleScope.http.pg.test.js — base develop 088f9098a4da90de2b7982d133015012871fc64a
 # Mode relevé (RBAC_PROFILS_S2_REPRO=1), PostgreSQL 16 local jetable, serveur HTTP réel, sessions Web et Mobile réelles.
+# Banc de HEAD cb21e68897d6a7a320362279241d2bb973b039e0 copié seul dans un arbre détaché sur la base.
 # Données : fixtures fictives (matricules CD-SSA-EL-26-00x, codes ENS-S2-*), aucun secret ni jeton.
-RBAC-PROFILS-01 S2 REPRO : 69 écart(s)
+RBAC-PROFILS-01 S2 REPRO : 72 écart(s)
 ✗ E1-3 / M-3 S2-TA-NOCLASS (Enseignant + Comptable, sans classe) Web : aucun élève attendu, reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
 ✗ E1-3 / M-4 S2-TA-NOCLASS session Mobile « teacher » : aucun élève attendu, reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
 ✗ E1-3 / M-4 S2-TA-NOCLASS session Mobile « accountant » : aucun élève attendu, reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
@@ -39,7 +40,10 @@ RBAC-PROFILS-01 S2 REPRO : 69 écart(s)
 ✗ E1-13 contrôle positif S2-AT-A1 : note dans sa classe A1 : attendu 200|201, reçu 409 GRADE_TEACHER_UNRESOLVED
 ✗ E2-3 S2-TP-A1 : note dans sa classe affectée A1 (Enseignant porteur) : attendu 200|201, reçu 409 GRADE_TEACHER_UNRESOLVED
 ✗ E2-3 S2-PT-A1 : note dans sa classe affectée A1 (Enseignant porteur) : attendu 200|201, reçu 409 GRADE_TEACHER_UNRESOLVED
-✗ E3 S2-TC-READ Web (Enseignant + personnalisé Élèves:READ) : classes affectées uniquement : attendu ["CD-SSA-EL-26-001","CD-SSA-EL-26-002"], reçu 403 null
+✗ E3 S2-TC-READ Web (Enseignant + personnalisé Élèves:READ) : établissement (personnalisé porteur) : attendu ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"], reçu 403 null
+✗ E3 S2-TC-READ Web : élève de A2 : attendu 200, reçu 404 
+✗ E3 S2-TC-READ Mobile teacher (Enseignant + personnalisé Élèves:READ) : établissement (personnalisé porteur) : attendu ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"], reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002"]
+✗ E3 S2-TC-READ Mobile teacher : élève de A2 : attendu 200, reçu 404 
 ✗ E3 S2-TC-NONE Web (Enseignant + personnalisé Annonces:READ) : classes affectées uniquement : attendu ["CD-SSA-EL-26-001","CD-SSA-EL-26-002"], reçu 403 null
 ✗ E7-1 Enseignant A1 (Élèves:READ seul) : dépôt d'un document : attendu 403, reçu 500 
 ✗ E7-1 S2-AT-A1 (Enseignant + Comptable) : dépôt d'un document : attendu 403, reçu 500 

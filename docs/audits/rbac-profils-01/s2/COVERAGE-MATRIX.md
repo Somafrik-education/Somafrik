@@ -46,9 +46,9 @@ colonne HEAD = branche S2. Type : **HTTP** = parcours HTTP réel, **SQL** = mesu
 | E3 | Enseignant + Admin School | oui | Web, Mobile teacher | A entier | A entier | A entier | HTTP PASS |
 | E3 | Enseignant + Surveillant | oui (matrice, SQL) | Web refusé (403), Mobile teacher | A entier | A entier | A entier | HTTP (Mobile) + SQL PASS |
 | E3 | Surveillant seul | — | Web | non admis | 403 | 403 | NE (refus d'admission constaté, non ouvert) |
-| E3 | Enseignant + personnalisé (Élèves:READ, permission commune) | non (aucune portée implicite) | Web, Mobile teacher | A1 | Web **403** (portée non vivante), Mobile A1 | A1 | HTTP PASS |
-| E3 | Enseignant + personnalisé (Annonces:READ, sans permission commune) | non | Web, Mobile teacher | A1 | Web **403**, Mobile A1 | A1 | HTTP PASS |
-| E3 | rôle personnalisé seul | — | — | non admissible | — | — | NE (non ouvert : S3 / C1) ; moteur : `businessScopeOf` → null (unitaires) |
+| E3 | Enseignant + personnalisé porteur (Élèves:READ attribué par l'API RBAC, catalogue « school ») | oui (arbitrage CTO n°4) | Web, Mobile teacher | A entier ; élève B 404 | Web **403**, Mobile **A1** | A entier | HTTP PASS |
+| E3 | Enseignant + personnalisé non porteur (Annonces:READ) | non | Web, Mobile teacher | A1 | Web **403**, Mobile A1 | A1 | HTTP PASS |
+| E3 | rôle personnalisé seul | — | — | non admissible en connexion | — | — | NE en session réelle (non ouvert : S3 / C1) ; jeton de test : contrats FIX-01, CARTE-PHOTO-02, PERF-PR2, PERF-PR3 (PG) ; règle : `operationScope.customRole.test.js` |
 
 ## E4 — surcharges, révocations, concurrence
 
@@ -104,4 +104,6 @@ liste élèves, classes, classe A2, fiche A2, notes, présences, évaluations, p
 | Résolveur (porteurs, rôle personnalisé sans portée, révoqué / indisponible → refus, historique) | unitaires `classStudentsAuthz`, `p0-03`, `mobileSyncScope`, `schoolDashboardKpis` (fakes vivants), banc HTTP |
 | Remplacements (`listCourseScheduleReplacements`, options) | unitaires planning / remplacements ; suites PG `courseScheduleReplacements`, `planningTenant` ; aucun remplacement dans le banc : **NON TESTÉ en HTTP S2** |
 | Parent / Élève Web (`P-*-7`) | suites PG `parentAttendanceIsolation`, `monoT1.*` ; banc S2 : Mobile uniquement |
-| Rôle personnalisé seul | NE : non admissible (hors S2, profils personnalisés non ouverts) |
+| Rôle personnalisé seul | NE en session réelle (non admissible, profils personnalisés non ouverts) ; couvert par jetons de test dans les suites PG existantes et en unitaire |
+| Cartes, Enseignant mono-rôle | `studentAccessCards.http.pg` : élève de sa classe 200, élève hors classe 404 (arbitrage n°2) |
+| Pièces d'élève, porte RBAC | `monoT1.rbacMatrix.http.pg` : Enseignant et Parent refusés au dépôt, à la vérification et à l'archivage (arbitrage n°1, 6 cellules) |

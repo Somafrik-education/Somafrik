@@ -99,3 +99,23 @@ test("Enseignant + rôle personnalisé non porteur : classes affectées seulemen
   assert.equal(scope.teacher, true);
   assert.deepEqual([...scope.classCodes], ["A1"]);
 });
+
+test("dépôt mémoire : établissement déduit du code vérifié ; PostgreSQL : identifiant absent ⇒ refus", async () => {
+  const base = repoFor({ keys: ["TEACHER"], permissionsByRole: { TEACHER: ["Élèves:READ"] } });
+  const withoutId = { sub: USER, schoolCode: "S2-A", role: "Enseignant" };
+  const memory = await resolveOperationScope(
+    { ...base, engine: "memory", getSchoolByCode: async (code) => (code === "S2-A" ? { id: SCHOOL } : null) },
+    withoutId,
+    ROUTE,
+  );
+  assert.equal(memory.resolved, true);
+  assert.equal(memory.teacher, true);
+  const pg = await resolveOperationScope({ ...base, getSchoolByCode: async () => ({ id: SCHOOL }) }, withoutId, ROUTE);
+  assert.equal(pg.resolved, false);
+  const unknown = await resolveOperationScope(
+    { ...base, engine: "memory", getSchoolByCode: async () => null },
+    withoutId,
+    ROUTE,
+  );
+  assert.equal(unknown.resolved, false);
+});

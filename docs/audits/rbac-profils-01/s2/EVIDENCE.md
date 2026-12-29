@@ -17,8 +17,8 @@ pièces d'élève déposées, module Cartes activé. Surcharges RBAC via `PATCH 
 
 | Exécution | SHA | Résultat |
 |---|---|---|
-| RED (mode relevé) | base develop `088f9098a4da90de2b7982d133015012871fc64a` | **69 écarts** — `evidence/red-base-088f9098a.txt` |
-| GREEN (mode bloquant) | HEAD `435320203aa70b047223e3b37ff965e8b7bc7f81` | **PASS**, 0 écart — `evidence/green-head.txt` |
+| RED (mode relevé) | base develop `088f9098a4da90de2b7982d133015012871fc64a`, banc de HEAD `cb21e6889` | **72 écarts** — `evidence/red-base-088f9098a.txt` |
+| GREEN (mode bloquant) | HEAD `cb21e68897d6a7a320362279241d2bb973b039e0` | **PASS**, 0 écart — `evidence/green-head.txt` |
 | E6 avant / après | base / HEAD | instantanés **identiques** — `evidence/snapshot-base.json`, `evidence/snapshot-head.json` |
 
 Le RED est obtenu en copiant le seul fichier du banc dans un arbre de travail détaché sur la base, sans
@@ -37,7 +37,7 @@ pour les écritures, d'une empreinte de non-écriture (notes, statut des pièces
 | E7 dépôt de pièce | 2 | 500 (erreur technique, pas une preuve) |
 | E4 surcharges, documents, révocation, refresh, affectations vivantes | 11 | retrait de Élèves:READ du Préfet sans effet ; refresh 403 |
 | E4 concurrence | 6 | aucune attente ; 201 après retrait du droit |
-| E3 Enseignant + rôle personnalisé (Web) | 2 | 403 (portée non vivante) |
+| E3 Enseignant + rôle personnalisé (Web 403 : portée non vivante ; porteur limité à A1 sur Mobile, contraire à l'arbitrage n°4) | 5 | 403 ; A1 au lieu de l'établissement |
 
 ## 2. Rejeu PR0
 

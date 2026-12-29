@@ -1,137 +1,22 @@
 {
-  "E3 S2-TADM-A1 Mobile teacher": {
-    "permissions": 97,
-    "status": 200,
-    "students": [
-      "CD-SSA-EL-26-001",
-      "CD-SSA-EL-26-002",
-      "CD-SSA-EL-26-003",
-      "CD-SSA-EL-26-004"
-    ]
-  },
-  "E3 S2-TADM-A1 Web": {
-    "permissions": 97,
-    "status": 200,
-    "students": [
-      "CD-SSA-EL-26-001",
-      "CD-SSA-EL-26-002",
-      "CD-SSA-EL-26-003",
-      "CD-SSA-EL-26-004"
-    ]
-  },
-  "E3 S2-TADM-A1 admission": {
-    "mobileTeacher": 200,
-    "web": 200
-  },
-  "E3 S2-TADM-A1 porteur Élèves:READ": true,
-  "E3 S2-TC-NONE admission": {
-    "mobileTeacher": 200,
-    "roleKey": "CONSEILLER_S2_ANNONCES",
-    "web": 200
-  },
-  "E3 S2-TC-READ admission": {
-    "mobileTeacher": 200,
-    "roleKey": "CONSEILLER_S2_LECTURE",
-    "web": 200
-  },
-  "E3 S2-TDIR-A1 Mobile teacher": {
-    "permissions": 80,
-    "status": 200,
-    "students": [
-      "CD-SSA-EL-26-001",
-      "CD-SSA-EL-26-002",
-      "CD-SSA-EL-26-003",
-      "CD-SSA-EL-26-004"
-    ]
-  },
-  "E3 S2-TDIR-A1 Web": {
-    "permissions": 80,
-    "status": 200,
-    "students": [
-      "CD-SSA-EL-26-001",
-      "CD-SSA-EL-26-002",
-      "CD-SSA-EL-26-003",
-      "CD-SSA-EL-26-004"
-    ]
-  },
-  "E3 S2-TDIR-A1 admission": {
-    "mobileTeacher": 200,
-    "web": 200
-  },
-  "E3 S2-TDIR-A1 porteur Élèves:READ": true,
-  "E3 S2-TPROV-A1 Mobile teacher": {
-    "permissions": 75,
-    "status": 200,
-    "students": [
-      "CD-SSA-EL-26-001",
-      "CD-SSA-EL-26-002",
-      "CD-SSA-EL-26-003",
-      "CD-SSA-EL-26-004"
-    ]
-  },
-  "E3 S2-TPROV-A1 Web": {
-    "permissions": 75,
-    "status": 200,
-    "students": [
-      "CD-SSA-EL-26-001",
-      "CD-SSA-EL-26-002",
-      "CD-SSA-EL-26-003",
-      "CD-SSA-EL-26-004"
-    ]
-  },
-  "E3 S2-TPROV-A1 admission": {
-    "mobileTeacher": 200,
-    "web": 200
-  },
-  "E3 S2-TPROV-A1 porteur Élèves:READ": true,
-  "E3 S2-TSEC-A1 Mobile teacher": {
-    "permissions": 49,
-    "status": 200,
-    "students": [
-      "CD-SSA-EL-26-001",
-      "CD-SSA-EL-26-002",
-      "CD-SSA-EL-26-003",
-      "CD-SSA-EL-26-004"
-    ]
-  },
-  "E3 S2-TSEC-A1 Web": {
-    "permissions": 49,
-    "status": 200,
-    "students": [
-      "CD-SSA-EL-26-001",
-      "CD-SSA-EL-26-002",
-      "CD-SSA-EL-26-003",
-      "CD-SSA-EL-26-004"
-    ]
-  },
-  "E3 S2-TSEC-A1 admission": {
-    "mobileTeacher": 200,
-    "web": 200
-  },
-  "E3 S2-TSEC-A1 porteur Élèves:READ": true,
-  "E3 S2-TSURV-A1 Mobile teacher": {
-    "permissions": 28,
-    "status": 200,
-    "students": [
-      "CD-SSA-EL-26-001",
-      "CD-SSA-EL-26-002",
-      "CD-SSA-EL-26-003",
-      "CD-SSA-EL-26-004"
-    ]
-  },
-  "E3 S2-TSURV-A1 admission": {
-    "mobileTeacher": 200,
-    "web": 403
-  },
-  "E3 S2-TSURV-A1 porteur Élèves:READ": true,
+  "admission Surveillant Web": 403,
   "E6 Admin School": {
-    "classA2Students": 200,
+    "studentsStatus": 200,
+    "students": [
+      "CD-SSA-EL-26-001",
+      "CD-SSA-EL-26-002",
+      "CD-SSA-EL-26-003",
+      "CD-SSA-EL-26-004"
+    ],
     "classes": [
       "S2A-6A",
       "S2A-6B"
     ],
-    "evaluations": "200:17",
+    "classA2Students": 200,
+    "studentA2": 200,
     "notes": "200:3",
+    "presences": "200:2",
+    "evaluations": "200:17",
     "permissions": [
       "Abonnements:READ",
       "Affectations:CREATE",
@@ -229,44 +114,25 @@
       "Élèves:DELETE",
       "Élèves:READ",
       "Élèves:UPDATE"
-    ],
-    "presences": "200:2",
-    "studentA2": 200,
+    ]
+  },
+  "E6 Directeur": {
+    "studentsStatus": 200,
     "students": [
       "CD-SSA-EL-26-001",
       "CD-SSA-EL-26-002",
       "CD-SSA-EL-26-003",
       "CD-SSA-EL-26-004"
     ],
-    "studentsStatus": 200
-  },
-  "E6 Comptable": {
-    "classA2Students": 403,
-    "classes": null,
-    "evaluations": "403:0",
-    "notes": "403:0",
-    "permissions": [
-      "Frais & tarifs:READ",
-      "Impayés:READ",
-      "Paiements:CREATE",
-      "Paiements:DELETE",
-      "Paiements:READ",
-      "Paiements:UPDATE",
-      "Rapports:READ"
-    ],
-    "presences": "403:0",
-    "studentA2": 403,
-    "students": null,
-    "studentsStatus": 403
-  },
-  "E6 Directeur": {
-    "classA2Students": 200,
     "classes": [
       "S2A-6A",
       "S2A-6B"
     ],
-    "evaluations": "200:17",
+    "classA2Students": 200,
+    "studentA2": 200,
     "notes": "200:3",
+    "presences": "200:2",
+    "evaluations": "200:17",
     "permissions": [
       "Affectations:CREATE",
       "Affectations:DELETE",
@@ -348,70 +214,25 @@
       "Élèves:DELETE",
       "Élèves:READ",
       "Élèves:UPDATE"
-    ],
-    "presences": "200:2",
-    "studentA2": 200,
+    ]
+  },
+  "E6 Proviseur": {
+    "studentsStatus": 200,
     "students": [
       "CD-SSA-EL-26-001",
       "CD-SSA-EL-26-002",
       "CD-SSA-EL-26-003",
       "CD-SSA-EL-26-004"
     ],
-    "studentsStatus": 200
-  },
-  "E6 Enseignant": {
-    "classA2Students": 403,
-    "classes": [
-      "S2A-6A"
-    ],
-    "evaluations": "200:1",
-    "notes": "200:1",
-    "permissions": [
-      "Affectations:READ",
-      "Announcements:READ",
-      "Années Académiques:READ",
-      "Bulletins:READ",
-      "Classes:READ",
-      "Documents:READ",
-      "Examens:READ",
-      "Matières:READ",
-      "Messages:CREATE",
-      "Messages:DELETE",
-      "Messages:READ",
-      "Messages:UPDATE",
-      "Notes:CREATE",
-      "Notes:DELETE",
-      "Notes:READ",
-      "Notes:UPDATE",
-      "Notifications:READ",
-      "Planning de cours:READ",
-      "Présences — Effectuer l'appel (NFC/QR):CREATE",
-      "Présences — Effectuer l'appel (NFC/QR):READ",
-      "Présences:CREATE",
-      "Présences:DELETE",
-      "Présences:READ",
-      "Présences:UPDATE",
-      "Rapports:READ",
-      "Remplacements:READ",
-      "Salles:READ",
-      "Élèves:READ"
-    ],
-    "presences": "200:1",
-    "studentA2": 404,
-    "students": [
-      "CD-SSA-EL-26-001",
-      "CD-SSA-EL-26-002"
-    ],
-    "studentsStatus": 200
-  },
-  "E6 Proviseur": {
-    "classA2Students": 200,
     "classes": [
       "S2A-6A",
       "S2A-6B"
     ],
-    "evaluations": "200:17",
+    "classA2Students": 200,
+    "studentA2": 200,
     "notes": "200:3",
+    "presences": "200:2",
+    "evaluations": "200:17",
     "permissions": [
       "Affectations:CREATE",
       "Affectations:DELETE",
@@ -488,25 +309,25 @@
       "Élèves:DELETE",
       "Élèves:READ",
       "Élèves:UPDATE"
-    ],
-    "presences": "200:2",
-    "studentA2": 200,
+    ]
+  },
+  "E6 Préfet": {
+    "studentsStatus": 200,
     "students": [
       "CD-SSA-EL-26-001",
       "CD-SSA-EL-26-002",
       "CD-SSA-EL-26-003",
       "CD-SSA-EL-26-004"
     ],
-    "studentsStatus": 200
-  },
-  "E6 Préfet": {
-    "classA2Students": 200,
     "classes": [
       "S2A-6A",
       "S2A-6B"
     ],
-    "evaluations": "200:17",
+    "classA2Students": 200,
+    "studentA2": 200,
     "notes": "200:3",
+    "presences": "200:2",
+    "evaluations": "200:17",
     "permissions": [
       "Affectations:CREATE",
       "Affectations:DELETE",
@@ -584,25 +405,25 @@
       "Élèves:DELETE",
       "Élèves:READ",
       "Élèves:UPDATE"
-    ],
-    "presences": "200:2",
-    "studentA2": 200,
+    ]
+  },
+  "E6 Secrétaire": {
+    "studentsStatus": 200,
     "students": [
       "CD-SSA-EL-26-001",
       "CD-SSA-EL-26-002",
       "CD-SSA-EL-26-003",
       "CD-SSA-EL-26-004"
     ],
-    "studentsStatus": 200
-  },
-  "E6 Secrétaire": {
-    "classA2Students": 200,
     "classes": [
       "S2A-6A",
       "S2A-6B"
     ],
-    "evaluations": "403:0",
+    "classA2Students": 200,
+    "studentA2": 200,
     "notes": "403:0",
+    "presences": "200:2",
+    "evaluations": "403:0",
     "permissions": [
       "Abonnements:READ",
       "Affectations:READ",
@@ -643,16 +464,200 @@
       "Élèves:DELETE",
       "Élèves:READ",
       "Élèves:UPDATE"
+    ]
+  },
+  "E6 Comptable": {
+    "studentsStatus": 403,
+    "students": null,
+    "classes": null,
+    "classA2Students": 403,
+    "studentA2": 403,
+    "notes": "403:0",
+    "presences": "403:0",
+    "evaluations": "403:0",
+    "permissions": [
+      "Frais & tarifs:READ",
+      "Impayés:READ",
+      "Paiements:CREATE",
+      "Paiements:DELETE",
+      "Paiements:READ",
+      "Paiements:UPDATE",
+      "Rapports:READ"
+    ]
+  },
+  "E6 Enseignant": {
+    "studentsStatus": 200,
+    "students": [
+      "CD-SSA-EL-26-001",
+      "CD-SSA-EL-26-002"
     ],
-    "presences": "200:2",
-    "studentA2": 200,
+    "classes": [
+      "S2A-6A"
+    ],
+    "classA2Students": 403,
+    "studentA2": 404,
+    "notes": "200:1",
+    "presences": "200:1",
+    "evaluations": "200:1",
+    "permissions": [
+      "Affectations:READ",
+      "Announcements:READ",
+      "Années Académiques:READ",
+      "Bulletins:READ",
+      "Classes:READ",
+      "Documents:READ",
+      "Examens:READ",
+      "Matières:READ",
+      "Messages:CREATE",
+      "Messages:DELETE",
+      "Messages:READ",
+      "Messages:UPDATE",
+      "Notes:CREATE",
+      "Notes:DELETE",
+      "Notes:READ",
+      "Notes:UPDATE",
+      "Notifications:READ",
+      "Planning de cours:READ",
+      "Présences — Effectuer l'appel (NFC/QR):CREATE",
+      "Présences — Effectuer l'appel (NFC/QR):READ",
+      "Présences:CREATE",
+      "Présences:DELETE",
+      "Présences:READ",
+      "Présences:UPDATE",
+      "Rapports:READ",
+      "Remplacements:READ",
+      "Salles:READ",
+      "Élèves:READ"
+    ]
+  },
+  "prefetNativeNotesWrite": [
+    "Notes:CREATE",
+    "Notes:UPDATE"
+  ],
+  "E3 S2-TPROV-A1 admission": {
+    "web": 200,
+    "mobileTeacher": 200
+  },
+  "E3 S2-TPROV-A1 porteur Élèves:READ": true,
+  "E3 S2-TPROV-A1 Web": {
     "students": [
       "CD-SSA-EL-26-001",
       "CD-SSA-EL-26-002",
       "CD-SSA-EL-26-003",
       "CD-SSA-EL-26-004"
     ],
-    "studentsStatus": 200
+    "status": 200,
+    "permissions": 75
+  },
+  "E3 S2-TPROV-A1 Mobile teacher": {
+    "students": [
+      "CD-SSA-EL-26-001",
+      "CD-SSA-EL-26-002",
+      "CD-SSA-EL-26-003",
+      "CD-SSA-EL-26-004"
+    ],
+    "status": 200,
+    "permissions": 75
+  },
+  "E3 S2-TDIR-A1 admission": {
+    "web": 200,
+    "mobileTeacher": 200
+  },
+  "E3 S2-TDIR-A1 porteur Élèves:READ": true,
+  "E3 S2-TDIR-A1 Web": {
+    "students": [
+      "CD-SSA-EL-26-001",
+      "CD-SSA-EL-26-002",
+      "CD-SSA-EL-26-003",
+      "CD-SSA-EL-26-004"
+    ],
+    "status": 200,
+    "permissions": 80
+  },
+  "E3 S2-TDIR-A1 Mobile teacher": {
+    "students": [
+      "CD-SSA-EL-26-001",
+      "CD-SSA-EL-26-002",
+      "CD-SSA-EL-26-003",
+      "CD-SSA-EL-26-004"
+    ],
+    "status": 200,
+    "permissions": 80
+  },
+  "E3 S2-TSEC-A1 admission": {
+    "web": 200,
+    "mobileTeacher": 200
+  },
+  "E3 S2-TSEC-A1 porteur Élèves:READ": true,
+  "E3 S2-TSEC-A1 Web": {
+    "students": [
+      "CD-SSA-EL-26-001",
+      "CD-SSA-EL-26-002",
+      "CD-SSA-EL-26-003",
+      "CD-SSA-EL-26-004"
+    ],
+    "status": 200,
+    "permissions": 49
+  },
+  "E3 S2-TSEC-A1 Mobile teacher": {
+    "students": [
+      "CD-SSA-EL-26-001",
+      "CD-SSA-EL-26-002",
+      "CD-SSA-EL-26-003",
+      "CD-SSA-EL-26-004"
+    ],
+    "status": 200,
+    "permissions": 49
+  },
+  "E3 S2-TADM-A1 admission": {
+    "web": 200,
+    "mobileTeacher": 200
+  },
+  "E3 S2-TADM-A1 porteur Élèves:READ": true,
+  "E3 S2-TADM-A1 Web": {
+    "students": [
+      "CD-SSA-EL-26-001",
+      "CD-SSA-EL-26-002",
+      "CD-SSA-EL-26-003",
+      "CD-SSA-EL-26-004"
+    ],
+    "status": 200,
+    "permissions": 97
+  },
+  "E3 S2-TADM-A1 Mobile teacher": {
+    "students": [
+      "CD-SSA-EL-26-001",
+      "CD-SSA-EL-26-002",
+      "CD-SSA-EL-26-003",
+      "CD-SSA-EL-26-004"
+    ],
+    "status": 200,
+    "permissions": 97
+  },
+  "E3 S2-TSURV-A1 admission": {
+    "web": 403,
+    "mobileTeacher": 200
+  },
+  "E3 S2-TSURV-A1 porteur Élèves:READ": true,
+  "E3 S2-TSURV-A1 Mobile teacher": {
+    "students": [
+      "CD-SSA-EL-26-001",
+      "CD-SSA-EL-26-002",
+      "CD-SSA-EL-26-003",
+      "CD-SSA-EL-26-004"
+    ],
+    "status": 200,
+    "permissions": 28
+  },
+  "E3 S2-TC-READ admission": {
+    "web": 200,
+    "mobileTeacher": 200,
+    "roleKey": "CONSEILLER_S2_LECTURE"
+  },
+  "E3 S2-TC-NONE admission": {
+    "web": 200,
+    "mobileTeacher": 200,
+    "roleKey": "CONSEILLER_S2_ANNONCES"
   },
   "E7-3 Admin School course-options": {
     "status": 200,
@@ -675,10 +680,5 @@
       "ENS-S2-TSEC-A1",
       "ENS-S2-TSURV-A1"
     ]
-  },
-  "admission Surveillant Web": 403,
-  "prefetNativeNotesWrite": [
-    "Notes:CREATE",
-    "Notes:UPDATE"
-  ]
+  }
 }

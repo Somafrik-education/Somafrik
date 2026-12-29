@@ -68,8 +68,11 @@ combinaison, **—** = pas d'élargissement.
 
 - **Vérification de carte** : restreinte aux classes affectées dès qu'un rôle TEACHER est présent, même
   si un autre rôle porte la lecture établissement (plus strict que D5, aucun élargissement).
-- **Rôles personnalisés** : non admissibles seuls en connexion (Web/Mobile). En combinaison avec Enseignant,
-  ils n'apportent aucune portée établissement implicite (banc E3).
+- **Rôles personnalisés** : non admissibles seuls en connexion (Web/Mobile). Portée selon l'arbitrage
+  CTO n°4 : porteur → établissement ; non porteur → aucune (banc E3, test `operationScope.customRole`).
+  Un rôle créé par l'API RBAC ne reçoit ses droits fonctionnels du moteur canonique que par
+  `role_module_permissions` (surcharge RBAC) : sans elle il ne porte rien (comportement existant du
+  moteur, inchangé, hors S2).
 - **Surveillant seul** : non admis sur le Web (refus d'admission constaté, non ouvert) ; combinaison
   Enseignant + Surveillant exercée par la session Mobile « teacher ».
 
@@ -80,6 +83,8 @@ combinaison, **—** = pas d'élargissement.
 | 1 | Documents élève : vérification / archivage (et dépôt, même règle) protégés par la clé de **lecture** `GET /api/students/:id` | Exiger Élèves:UPDATE en S2 | routes sous `PATCH /api/students/:id` ; portée des porteurs de l'action ; en complément, porteurs du jeton `Documents:*` |
 | 2 | Cartes élève : aucune portée enseignant (préexistant, aussi mono-rôle) | Appliquer D5 en S2 | `GET /api/students/:id/cards` et précontrôle de lot dans la portée d'opération |
 | 3 | Planning / remplacements filtrés par le libellé primaire | Corriger en S2 | `teacherRestrictedByScope` dans `pedagogyService` et `courseScheduleReplacementsService` |
+| 5 | Saisie de note `POST /api/notes` (route : `Notes:CREATE` ou `Notes:UPDATE`) : le contrat `verify-pedagogy-management` exigeait qu'un Admin School mono-rôle (natif `Notes:UPDATE` sans `Notes:CREATE`) crée une note ; S2-R5 exige l'action précise (constaté en CI) | Action précise (strict) | première saisie = `Notes:CREATE`, modification = `Notes:UPDATE`, portée par les seuls rôles détenteurs ; contrat ajusté : l'Admin School sans `Notes:CREATE` est refusé (403, aucune écriture), le contrôle tenant du même script passe par le Préfet (`Notes:CREATE`) |
+| 4 | Rôle personnalisé porteur d'`Élèves:READ` : les contrats existants FIX-01 (notes administratives), CARTE-PHOTO-02 (photo), PERF-PR2 (indicateurs live) et PERF-PR3 (lectures paginées) exigent la lecture de l'établissement ; la première implémentation S2 ne lui donnait aucune portée (constaté en CI) | Établissement | `customRoleScope` dans `operationScope` (S2-R6). Conséquence D5 assumée : Enseignant + rôle personnalisé porteur lit l'établissement (base : A1 sur Mobile, 403 sur le Web) |
 
 Précision n°1 : sur la base, vérification et archivage étaient déjà refusés à l'Enseignant par le service
 (`assertDocumentRight` exige `Documents:UPDATE`) ; le dépôt répondait 500 sur corps vide (erreur
@@ -97,6 +102,26 @@ pendant l'audit est l'élargissement de `Documents:READ` par la portée `Élève
 - **Indicateurs du tableau de bord** : un module porté seulement par l'Enseignant est limité à ses
   classes s'il n'existe aucun module de portée établissement ; sinon il est omis (refus par défaut).
   Exemple Enseignant + Comptable : `students` = `null` au lieu de 4 (base).
+- **Indicateurs, appel interne** : la portée par rôle porteur est activée par la route HTTP
+  (`carrierScopes`) ; un appel direct du service sans cette option garde le contrat existant (test
+  unitaire de base inchangé). Seule la route HTTP appelle ce service.
+- **Fixtures de tests existants** (assertions inchangées) : `studentEnrollmentC18`,
+  `studentAdministrativeNotes` et `studentAccessCards` donnent à l'Enseignant une affectation vivante
+  (`teacher_assignments`) au lieu de la seule affectation déclarée dans le JWT ; `studentAccessCards`
+  ajoute le contrôle négatif de l'arbitrage n°2 (élève hors de ses classes → 404). Référence
+  `MONO-T1-RBAC-MATRIX.json` régénérée : exactement les 6 cellules de l'arbitrage n°1 ; inventaire
+  `MONO-T1-ROUTES` régénéré (clés de route des pièces, numéros de ligne).
+- **Dépôt mémoire** (`SOMAFRIK_DB_REQUIRED=false`, scripts `verify-*` en mémoire) : les affectations
+  vivantes sont lues dans l'état mémoire, qui y fait foi (`listLiveTeacherClassAssignmentsForSync`,
+  établissement vérifié par son code contre l'identifiant, incohérence → refus). Un compte de démonstration
+  sans identifiant d'établissement canonique n'a que son code, vérifié par SECURITY-TENANT-01 (inchangé) :
+  en mémoire seulement, le résolveur prend l'identifiant de l'établissement de ce code. PostgreSQL :
+  inchangé (identifiant canonique toujours posé par `requireAuth`, absence → refus). Constaté en CI
+  (`verify-class-student-enrollment`, lecture après refresh).
+- **Synchronisation Mobile L1** : contrat existant conservé, plus restrictif que l'arbitrage n°4 : un rôle
+  personnalisé, même porteur, n'ouvre aucune donnée synchronisée (`scopeKind=none`, contrats
+  `verify:mobile-sync-l1-students` et `verify:classes-management`). L'arbitrage n°4 ne vise que les
+  lectures HTTP en conflit (FIX-01, CARTE-PHOTO-02, PERF-PR2, PERF-PR3) ; aucun élargissement de la sync.
 - **Garde statique** `scripts/verify-notes-p1-teacher-runtime.js` : l'assertion sur
   `isTeacherPrincipal(principal)` (libellé primaire, cause racine) est remplacée par
   `gradeWritePath(principal) === "assigned"`, avec deux assertions supplémentaires (revalidation en
