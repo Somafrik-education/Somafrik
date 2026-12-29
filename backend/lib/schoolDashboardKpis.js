@@ -353,8 +353,8 @@ function presenceSeries(row) {
   };
 }
 
-async function teacherClassIds(repository, schoolId, principal) {
-  if (!isTeacherRole(principal?.role)) return null;
+async function teacherClassIds(repository, schoolId, principal, { force = false } = {}) {
+  if (!force && !isTeacherRole(principal?.role)) return null;
   const userId = String(principal?.id ?? principal?.userId ?? principal?.sub ?? "").trim();
   if (!UUID_RE.test(userId)) return [];
   const rows = await repository.all(
@@ -461,16 +461,71 @@ function assertSchoolStaff(principal) {
   }
 }
 
+const KPI_MODULE_FEATURES = Object.freeze({
+  students: ["Élèves"],
+  teachers: ["Enseignants"],
+  classes: ["Classes"],
+  payments: ["Paiements"],
+  presences: ["Présences"],
+  notes: ["Notes"],
+  exams: ["Examens"],
+  bulletins: ["Bulletins"],
+  documents: ["Documents"],
+  users: ["Utilisateurs"],
+  announcements: ["Annonces", "Announcements"],
+});
+
+/**
+ * RBAC-PROFILS-01 / S2 (D5) : chaque indicateur n'est calculé qu'avec la portée des
+ * rôles qui détiennent eux-mêmes sa lecture (jamais le libellé du rôle primaire).
+ *  - module détenu par un rôle de portée établissement : établissement entier ;
+ *  - module détenu seulement par le rôle Enseignant : classes affectées (relues en
+ *    base) ; si un autre indicateur est calculé à l'échelle de l'établissement, les
+ *    requêtes partagent un seul filtre de classes : l'indicateur restreint est alors
+ *    masqué (jamais élargi) ;
+ *  - module détenu par aucun rôle porteur de portée (rôle personnalisé) : masqué.
+ * L'accès finance reste ouvert par sa primitive live stricte ; sa portée suit la même
+ * règle (rôle porteur de la lecture des paiements).
+ */
+async function scopeKpiAccess(repository, principal, schoolId, access) {
+  const { resolveLiveRoleScopes } = require("./operationScope");
+  const live = await resolveLiveRoleScopes(repository, { ...principal, schoolId });
+  if (!live.resolved) {
+    throw httpError(403, "Périmètre des rôles indisponible.");
+  }
+  const holds = (scope, features) => live.roles.some((role) =>
+    role.scope === scope && features.some((feature) => canRead({ permissions: [...role.permissions] }, feature)));
+  const scoped = { ...access };
+  const teacherOnly = [];
+  let establishmentWide = false;
+  for (const [module, features] of Object.entries(KPI_MODULE_FEATURES)) {
+    if (!scoped[module]) continue;
+    if (holds("establishment", features)) {
+      establishmentWide = true;
+    } else if (holds("assigned_classes", features)) {
+      teacherOnly.push(module);
+    } else {
+      scoped[module] = false;
+    }
+  }
+  if (!teacherOnly.length) return { access: scoped, classIds: null };
+  if (establishmentWide) {
+    for (const module of teacherOnly) scoped[module] = false;
+    return { access: scoped, classIds: null };
+  }
+  return { access: scoped, classIds: await teacherClassIds(repository, schoolId, principal, { force: true }) };
+}
+
 async function listSchoolDashboardKpis(repository, principal, query = {}, now = new Date()) {
   assertSchoolStaff(principal);
   const schoolId = schoolIdOf(principal);
-  const access = accessFor(principal);
-  assertReadable(access);
+  assertReadable(accessFor(principal));
   const period = String(query.period ?? "monthly");
   if (!PERIODS.includes(period)) throw httpError(400, "Période invalide.");
+  const { access, classIds } = await scopeKpiAccess(repository, principal, schoolId, accessFor(principal));
+  assertReadable(access);
   const timeZone = await loadSchoolTimeZone(repository, schoolId);
   const bounds = periodBounds(period, now, timeZone);
-  const classIds = await teacherClassIds(repository, schoolId, principal);
   const studentParams = [schoolId, classIds];
   const rangeParams = [schoolId, classIds, bounds.startDate, bounds.endDate];
 

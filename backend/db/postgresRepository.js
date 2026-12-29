@@ -1963,9 +1963,19 @@ class PostgresRepository {
       .replace(/[\u0300-\u036f]/g, "")
       .trim()
       .toLowerCase();
-    const isTeacher = role === "enseignant" || role === "teacher" || role.includes("prof");
-    const isParentOrStudent =
+    let isTeacher = role === "enseignant" || role === "teacher" || role.includes("prof");
+    let isParentOrStudent =
       role.includes("parent") || role.includes("eleve") || role.includes("etudiant");
+    // RBAC-PROFILS-01 / S2 (D5) : portée des seuls rôles porteurs de la permission.
+    const { operationScopeOf } = require("../lib/operationScope");
+    const operationScope = operationScopeOf(principal);
+    if (operationScope) {
+      if (!operationScope.resolved) return [];
+      isTeacher = !operationScope.establishment && operationScope.teacher;
+      isParentOrStudent =
+        !operationScope.establishment && !operationScope.teacher && (operationScope.family || operationScope.self);
+      if (!operationScope.establishment && !isTeacher && !isParentOrStudent) return [];
+    }
 
     const sql = [
       `SELECT e.*, s.school_code,
@@ -3140,6 +3150,10 @@ class PostgresRepository {
    * D3.6b — Upsert note canonique : clé (school_id, evaluation_id, student_id) + version.
    */
   async upsertGrade(payload, principal = {}, options = {}) {
+    // RBAC-PROFILS-01 / S2 : droits et portée relus sous verrou dans la transaction
+    // d'écriture (retrait de rôle, de permission ou d'affectation concurrent sérialisé).
+    const { revalidateOperationScopeInTransaction } = require("../lib/operationScope");
+    principal = await revalidateOperationScopeInTransaction(this, principal);
     const {
       toGradeStatus,
       validateGradeContract,
@@ -3175,7 +3189,7 @@ class PostgresRepository {
       throw error;
     }
 
-    const { assertEvaluationAllowsGradeEntry, assertStudentEnrolledInEvaluationClass, isTeacherPrincipal, assertTeacherGradeMutationPermission } = require("../lib/evaluationGradeEntry");
+    const { assertEvaluationAllowsGradeEntry, assertStudentEnrolledInEvaluationClass, gradeWritePath, assertGradeActionScope, assertTeacherGradeMutationPermission } = require("../lib/evaluationGradeEntry");
     if (!options.allowUnvalidatedEvaluation) {
       assertEvaluationAllowsGradeEntry(evaluation);
     }
@@ -3242,7 +3256,9 @@ class PostgresRepository {
     this._activeNotesAuthzTrace = authzTrace;
     let classAccessVia = null;
     let evaluationAccessVia = null;
-    if (isTeacherPrincipal(principal) && !options.allowMissingTeacher) {
+    // S2 (D5) : gardes d'affectation décidées par les rôles porteurs de Notes:CREATE / UPDATE.
+    const teacherGates = gradeWritePath(principal) === "assigned";
+    if (teacherGates && !options.allowMissingTeacher) {
       const principalSchool = String(principal.schoolCode ?? "")
         .trim()
         .toUpperCase();
@@ -3269,7 +3285,7 @@ class PostgresRepository {
         throw error;
       }
       pushStep(authzTrace, { gate: "school_scope", result: "pass" });
-      const classAccess = await this.teacherCanAccessStudentClass(principal, student);
+      const classAccess = await this.teacherCanAccessStudentClass(principal, student, { force: true });
       classAccessVia = this._lastTeacherClassAccessVia ?? (classAccess ? "unknown" : null);
       pushStep(authzTrace, {
         gate: "student_class",
@@ -3292,6 +3308,7 @@ class PostgresRepository {
         principal,
         evaluation,
         student,
+        { force: true },
       );
       evaluationAccessVia = this._lastTeacherEvaluationAccessVia ?? (evaluationAccess ? "unknown" : null);
       pushStep(authzTrace, {
@@ -3329,7 +3346,7 @@ class PostgresRepository {
     // Lot 2 — auteur pédagogique déterministe (jamais inventé via created_at / premier de l'école).
     // Rôle d'abord : admin/direction exige TOUJOURS une clé explicite (même si evaluation.teacher_id).
     // Enseignant : résolution par affectation ; evaluation.teacher_id reste source déterministe si déjà présent.
-    const teacherSession = isTeacherPrincipal(principal);
+    const teacherSession = teacherGates;
     let teacherId = null;
     if (!teacherSession) {
       const explicitKey = this.extractExplicitTeacherKey(payload);
@@ -3385,6 +3402,9 @@ class PostgresRepository {
     }
 
     assertTeacherGradeMutationPermission(principal, existing);
+    assertGradeActionScope(principal, existing, {
+      teacherGatesPassed: teacherGates && !options.allowMissingTeacher,
+    });
 
     if (existing) {
       assertNoteOptimisticLock(
@@ -3613,7 +3633,11 @@ class PostgresRepository {
     const { resolveEvaluationAttachments } = require("../lib/evaluationAttachment");
     const { asTrimmed, createPedagogyError, PEDAGOGY_ERROR } = require("../lib/pedagogyManagement");
 
-    const principal = options.principal;
+    // RBAC-PROFILS-01 / S2 : droits et portée relus sous verrou dans la transaction d'écriture.
+    const { revalidateOperationScopeInTransaction } = require("../lib/operationScope");
+    const principal = options.principal
+      ? await revalidateOperationScopeInTransaction(this, options.principal)
+      : options.principal;
     if (principal) {
       const tenantCode = asTrimmed(principal.schoolCode).toUpperCase();
       if (!tenantCode || tenantCode === "*") {
@@ -5265,17 +5289,18 @@ class PostgresRepository {
          AND ta.subject_id = $3
          AND ta.academic_year_id = $4
          AND lower(ta.status) = 'active'
-       LIMIT 1`,
+       LIMIT 1
+       FOR SHARE OF ta`,
       [teacherId, classId, subjectId, academicYearId],
     );
   }
 
-  async teacherCanAccessStudentClass(principal, student) {
+  async teacherCanAccessStudentClass(principal, student, options = {}) {
     const { pushStep } = require("../lib/notesAuthzTrace");
     const { isTeacherPrincipal } = require("../lib/evaluationGradeEntry");
     const trace = this._activeNotesAuthzTrace;
     this._lastTeacherClassAccessVia = null;
-    if (!isTeacherPrincipal(principal)) {
+    if (!options.force && !isTeacherPrincipal(principal)) {
       this._lastTeacherClassAccessVia = "non_teacher";
       return true;
     }
@@ -5291,7 +5316,8 @@ class PostgresRepository {
        WHERE ta.teacher_id = $1
          AND ta.class_id = $2
          AND lower(ta.status) = 'active'
-       LIMIT 1`,
+       LIMIT 1
+       FOR SHARE OF ta`,
       [teacherId, student.class_id],
     );
     if (assignment) {
@@ -5314,12 +5340,12 @@ class PostgresRepository {
    * (teacher / class / subject / academic_year).
    * Identité : principal.sub → users.id → teachers.user_id. Pas de JWT classNames, pas de BO.
    */
-  async teacherCanAccessEvaluation(principal, evaluation, student) {
+  async teacherCanAccessEvaluation(principal, evaluation, student, options = {}) {
     const { pushStep } = require("../lib/notesAuthzTrace");
     const { isTeacherPrincipal } = require("../lib/evaluationGradeEntry");
     const trace = this._activeNotesAuthzTrace;
     this._lastTeacherEvaluationAccessVia = null;
-    if (!isTeacherPrincipal(principal)) {
+    if (!options.force && !isTeacherPrincipal(principal)) {
       this._lastTeacherEvaluationAccessVia = "non_teacher";
       return true;
     }
@@ -5504,7 +5530,13 @@ class PostgresRepository {
   }
 
   async teacherHasActiveAssignmentForClassId(principal, classId, schoolId) {
-    if (principal.role !== "Enseignant") {
+    // RBAC-PROFILS-01 / S2 (D5) : garde décidée par les rôles porteurs de l'action,
+    // jamais par le rôle primaire (contrat historique seulement sans portée HTTP).
+    const { writeAuthority } = require("../lib/operationScope");
+    const authority = writeAuthority(principal);
+    if (authority === "establishment") return true;
+    if (authority === "denied") return false;
+    if (authority === "fallback" && principal.role !== "Enseignant") {
       return true;
     }
     const targetClassId = String(classId ?? "").trim();
@@ -5573,6 +5605,9 @@ class PostgresRepository {
    * Si la garde empêche l'écriture, retourne null. Sans option : comportement inchangé.
    */
   async upsertAttendance(payload, principal = {}, options = {}) {
+    // RBAC-PROFILS-01 / S2 : droits et portée relus sous verrou dans la transaction d'écriture.
+    const { revalidateOncePerTransaction } = require("../lib/operationScope");
+    principal = await revalidateOncePerTransaction(this, principal);
     const attendanceDate = this.parseDate(payload.date);
     if (!payload.studentId || !attendanceDate) {
       const error = new Error("Présence invalide");

@@ -8036,6 +8036,17 @@ function requirePermission(routeKey) {
       if (!rbacService.canAccess(req.principal, routeKey)) {
         return next(denyPermission());
       }
+      // RBAC-PROFILS-01 / S2 (D5) : portée de l'opération = union des portées des seuls
+      // rôles actifs qui détiennent la permission de la route (jamais le libellé, le rôle
+      // primaire, l'ordre des rôles, le rôle choisi au login ni le contenu du JWT).
+      const { OPERATION_SCOPED_ROUTE_KEYS, resolveOperationScope } = require("./lib/operationScope");
+      if (req.principal && OPERATION_SCOPED_ROUTE_KEYS.has(routeKey)) {
+        const { isPlatformAdminPrincipal } = require("./lib/platformPersonalDataGuard");
+        if (!isPlatformAdminPrincipal(req.principal)) {
+          const operationScope = await resolveOperationScope(repository, req.principal, routeKey);
+          req.principal = { ...req.principal, operationScope };
+        }
+      }
       next();
     } catch (error) {
       next(error);

@@ -92,10 +92,21 @@ function resolveClassesSyncScope(principal) {
   if (!liveRoles.length) {
     return emptyScope();
   }
-  if (principalHasAnyRole(principal, SCHOOL_WIDE_STUDENT_READ_ROLES)) {
+  const carriers = principal.syncCarrierScope;
+  if (carriers) {
+    // RBAC-PROFILS-01 / S2 (D5) : portée des seuls rôles porteurs de la permission.
+    if (carriers.establishment) return { scopeKind: "school-wide", classIds: [], classCodes: [] };
+    if (!carriers.teacher) {
+      // Aucun rôle porteur : jamais de données. Sans aucune lecture dans l'union, le
+      // périmètre historique est conservé pour que le gestionnaire réponde 403
+      // (permission insuffisante) comme avant, sans jamais lire de données.
+      if (liveSnapshotHasClassesRead({ permissionKeys: classesPermissionKeys(principal) })) return emptyScope();
+      return resolveClassesSyncScope({ ...principal, syncCarrierScope: undefined });
+    }
+  } else if (principalHasAnyRole(principal, SCHOOL_WIDE_STUDENT_READ_ROLES)) {
     return { scopeKind: "school-wide", classIds: [], classCodes: [] };
   }
-  if (principalHasRole(principal, "Enseignant")) {
+  if (carriers?.teacher || (!carriers && principalHasRole(principal, "Enseignant"))) {
     const { classCodes, classIds } = collectTeacherAssignmentRefs(principal);
     return {
       scopeKind: "assigned",
@@ -315,6 +326,30 @@ async function loadLiveTeacherAssignments(repository, userId, schoolId) {
 }
 
 /**
+ * RBAC-PROFILS-01 / S2 (D5) : rôles porteurs de la permission de la ressource. Mêmes
+ * primitives live que le snapshot (rôles du tenant, moteur RBAC canonique), appliquées
+ * rôle par rôle : seuls les rôles qui détiennent eux-mêmes la lecture donnent leur
+ * portée métier (businessScopeOf ; rôle personnalisé ⇒ aucune portée implicite).
+ * Erreur de lecture ⇒ erreur live (fail-closed, 503).
+ */
+async function loadSyncCarrierScope(repository, roleKeys, schoolRef, holdsRead) {
+  const { BUSINESS_SCOPE, businessScopeOf } = require("./delegationGuard");
+  const { isPlatformRoleKey } = require("./userRoleLifecycle");
+  const carriers = { establishment: false, teacher: false, family: false, self: false };
+  for (const roleKey of roleKeys) {
+    if (isPlatformRoleKey(roleKey)) continue;
+    const permissionKeys = await loadLivePermissions(repository, [roleKey], schoolRef);
+    if (!holdsRead({ permissionKeys })) continue;
+    const scope = businessScopeOf(roleKey, "actor");
+    if (scope === BUSINESS_SCOPE.ESTABLISHMENT) carriers.establishment = true;
+    if (scope === BUSINESS_SCOPE.ASSIGNED_CLASSES) carriers.teacher = true;
+    if (scope === BUSINESS_SCOPE.FAMILY) carriers.family = true;
+    if (scope === BUSINESS_SCOPE.SELF) carriers.self = true;
+  }
+  return carriers;
+}
+
+/**
  * Snapshot canonique live : userId + schoolId → rôles du tenant →
  * permissions du tenant (schoolCode) → affectations du tenant.
  * scopeHash et filtre SQL partagent ce snapshot.
@@ -344,6 +379,7 @@ async function resolveLiveClassesSyncSnapshot(repository, principal, schoolRef =
     roleKeys,
     permissions,
     assignments: [],
+    syncCarrierScope: await loadSyncCarrierScope(repository, roleKeys, schoolRef, liveSnapshotHasClassesRead),
   };
 
   const preliminary = resolveClassesSyncScope(livePrincipal);
@@ -406,6 +442,31 @@ function resolveStudentsSyncScope(principal) {
   const liveRoles = principalRoleList(principal);
   if (!liveRoles.length) {
     return emptyStudentScope();
+  }
+  const carriers = principal.syncCarrierScope;
+  if (carriers) {
+    // RBAC-PROFILS-01 / S2 (D5) : portée des seuls rôles porteurs de la permission.
+    if (carriers.establishment) {
+      return { scopeKind: "school-wide", classIds: [], classCodes: [], studentIds: [] };
+    }
+    if (carriers.teacher) {
+      const { classCodes, classIds } = collectTeacherAssignmentRefs(principal);
+      return {
+        scopeKind: "assigned",
+        classIds: sortedUnique([...classIds]),
+        classCodes: sortedUnique([...classCodes]),
+        studentIds: authorizedStudentIdsFromPrincipal(principal),
+      };
+    }
+    if (carriers.family) {
+      return { scopeKind: "linked", classIds: [], classCodes: [], studentIds: authorizedStudentIdsFromPrincipal(principal) };
+    }
+    if (carriers.self) {
+      return { scopeKind: "self", classIds: [], classCodes: [], studentIds: authorizedStudentIdsFromPrincipal(principal) };
+    }
+    // Aucun rôle porteur : jamais de données (voir resolveClassesSyncScope).
+    if (liveSnapshotHasStudentsRead({ permissionKeys: studentsPermissionKeys(principal) })) return emptyStudentScope();
+    return resolveStudentsSyncScope({ ...principal, syncCarrierScope: undefined });
   }
   if (principalHasAnyRole(principal, SCHOOL_WIDE_STUDENT_READ_ROLES)) {
     return { scopeKind: "school-wide", classIds: [], classCodes: [], studentIds: [] };
@@ -571,6 +632,7 @@ async function resolveLiveStudentsSyncSnapshot(repository, principal, schoolRef 
     permissions,
     assignments: [],
     authorizedStudentIds: [],
+    syncCarrierScope: await loadSyncCarrierScope(repository, roleKeys, schoolRef, liveSnapshotHasStudentsRead),
   };
 
   const preliminary = resolveStudentsSyncScope(livePrincipal);

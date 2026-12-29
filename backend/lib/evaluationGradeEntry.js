@@ -67,13 +67,69 @@ function findStateEvaluation(state, evaluationId) {
   );
 }
 
-function isTeacherPrincipal(principal) {
+function isTeacherLabel(principal) {
   const role = String(principal?.role ?? "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .trim()
     .toLowerCase();
   return role === "enseignant" || role === "teacher" || role.includes("enseignant") || role.includes("teacher");
+}
+
+/**
+ * Les gardes d'affectation enseignant s'appliquent-elles à l'opération ?
+ *
+ * RBAC-PROFILS-01 / S2 (D5) : avec une portée d'opération (routes HTTP), la réponse
+ * vient des seuls rôles porteurs de la permission de la route — jamais du libellé ni
+ * du rôle primaire : non si un rôle de portée établissement la détient, oui si seul
+ * le rôle Enseignant la détient, refus sinon. Sans portée (appelants internes) :
+ * contrat historique par libellé.
+ */
+function isTeacherPrincipal(principal) {
+  const { writeAuthority, operationScopeDenied } = require("./operationScope");
+  const authority = writeAuthority(principal);
+  if (authority === "assigned") return true;
+  if (authority === "establishment") return false;
+  if (authority === "denied") throw operationScopeDenied();
+  return isTeacherLabel(principal);
+}
+
+/**
+ * Parcours d'écriture d'une note (CREATE ou UPDATE, inconnu avant le verrou de la note) :
+ *  - "establishment" : un rôle de portée établissement détient les deux actions, ou
+ *    aucune action n'est détenue par le rôle Enseignant ;
+ *  - "assigned" : le rôle Enseignant détient au moins une des actions ⇒ gardes
+ *    d'affectation (plus strict) ; l'action réelle est revérifiée sous verrou.
+ * Sans portée : contrat historique (libellé).
+ * @returns {"establishment"|"assigned"}
+ */
+function gradeWritePath(principal) {
+  const { writeAuthority, operationScopeDenied } = require("./operationScope");
+  const create = writeAuthority(principal, ["Notes:CREATE"]);
+  if (create === "fallback") return isTeacherLabel(principal) ? "assigned" : "establishment";
+  const update = writeAuthority(principal, ["Notes:UPDATE"]);
+  if (create === "establishment" && update === "establishment") return "establishment";
+  if (create === "assigned" || update === "assigned") return "assigned";
+  if (create === "establishment" || update === "establishment") return "establishment";
+  throw operationScopeDenied();
+}
+
+/**
+ * Action réelle connue sous verrou : seul un rôle qui détient lui-même CREATE (première
+ * saisie) ou UPDATE (modification) l'autorise, avec sa propre portée. Une saisie hors
+ * classes affectées exige un rôle de portée établissement détenteur de l'action.
+ */
+function assertGradeActionScope(principal, existingGrade, { teacherGatesPassed }) {
+  const { writeAuthority, operationScopeDenied } = require("./operationScope");
+  const token = existingGrade ? "Notes:UPDATE" : "Notes:CREATE";
+  const authority = writeAuthority(principal, [token]);
+  if (authority === "fallback" || authority === "establishment") return;
+  if (authority === "assigned" && teacherGatesPassed) return;
+  throw operationScopeDenied(
+    existingGrade
+      ? "Permission insuffisante pour modifier cette note dans ce périmètre."
+      : "Permission insuffisante pour saisir cette note dans ce périmètre.",
+  );
 }
 
 function principalHasToken(principal, token) {
@@ -125,6 +181,8 @@ module.exports = {
   assertStudentEnrolledInEvaluationClass,
   assertTeacherCannotValidateEvaluation,
   assertTeacherGradeMutationPermission,
+  assertGradeActionScope,
   findStateEvaluation,
+  gradeWritePath,
   isTeacherPrincipal,
 };

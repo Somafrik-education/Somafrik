@@ -28,6 +28,24 @@ function principal(overrides = {}) {
   };
 }
 
+const ROLE_KEY_BY_LABEL = { "Admin School": "SCHOOL_ADMIN", Enseignant: "TEACHER", Teacher: "TEACHER", Parent: "PARENT" };
+
+/**
+ * RBAC-PROFILS-01 / S2 : les indicateurs relisent les rôles actifs de l'établissement et
+ * leurs permissions rôle par rôle. Les dépôts factices exposent ces lectures live : un
+ * seul rôle, dont les permissions sont celles du principal de test.
+ */
+function kpis(repository, who, query, now) {
+  const roleKey = ROLE_KEY_BY_LABEL[who.role] ?? who.role;
+  const live = {
+    listActiveUserRoleKeysForSchool: async () => [roleKey],
+    resolveEffectivePermissions: async () => ({ permissions: who.permissions ?? [] }),
+    listLiveTeacherClassAssignmentsForSync: async () => [],
+  };
+  const subject = who.sub ?? who.id ? who : { ...who, sub: "44444444-4444-4444-8444-444444444444" };
+  return listSchoolDashboardKpis({ ...live, ...repository }, subject, query, now);
+}
+
 test("le module KPI n'appelle pas la projection globale", () => {
   const source = fs.readFileSync(path.join(__dirname, "schoolDashboardKpis.js"), "utf8");
   assert.equal(source.includes("getAuthoritativeBackOfficeState"), false);
@@ -60,7 +78,7 @@ test("un personnel sans droit de lecture ne reçoit aucun agrégat", async () =>
       return [];
     },
   };
-  await assert.rejects(listSchoolDashboardKpis(repository, principal({ permissions: [] }), {}, NOW), {
+  await assert.rejects(kpis(repository, principal({ permissions: [] }), {}, NOW), {
     statusCode: 403,
   });
   assert.equal(called, false);
@@ -68,13 +86,13 @@ test("un personnel sans droit de lecture ne reçoit aucun agrégat", async () =>
 
 test("période invalide et école absente échouent fermé", async () => {
   const repository = { all: async () => { throw new Error("ne doit pas lire"); } };
-  await assert.rejects(listSchoolDashboardKpis(repository, principal(), { period: "forever" }, NOW), {
+  await assert.rejects(kpis(repository, principal(), { period: "forever" }, NOW), {
     statusCode: 400,
   });
-  await assert.rejects(listSchoolDashboardKpis(repository, principal({ schoolId: "" }), {}, NOW), {
+  await assert.rejects(kpis(repository, principal({ schoolId: "" }), {}, NOW), {
     statusCode: 403,
   });
-  await assert.rejects(listSchoolDashboardKpis(repository, principal({ role: "Parent" }), {}, NOW), {
+  await assert.rejects(kpis(repository, principal({ role: "Parent" }), {}, NOW), {
     statusCode: 403,
   });
 });
@@ -83,7 +101,7 @@ test("une erreur PostgreSQL n'est pas remplacée par une projection", async () =
   const failure = new Error("connexion interrompue");
   failure.code = "57P01";
   const repository = { all: async () => { throw failure; } };
-  await assert.rejects(listSchoolDashboardKpis(repository, principal(), { period: "monthly" }, NOW), failure);
+  await assert.rejects(kpis(repository, principal(), { period: "monthly" }, NOW), failure);
 });
 
 test("le school_id de la requête n'est pas l'autorité, et la finance est omise sans droit", async () => {
@@ -98,7 +116,7 @@ test("le school_id de la requête n'est pas l'autorité, et la finance est omise
     },
   };
   const teacherId = "33333333-3333-4333-8333-333333333333";
-  const payload = await listSchoolDashboardKpis(
+  const payload = await kpis(
     repository,
     principal({
       role: "Enseignant",
@@ -167,7 +185,7 @@ test("un enseignant sans affectation ne reçoit pas les agrégats de l'établiss
       return [];
     },
   };
-  const payload = await listSchoolDashboardKpis(
+  const payload = await kpis(
     repository,
     principal({
       role: "Enseignant",
@@ -209,7 +227,7 @@ test("un identifiant enseignant illisible ferme le périmètre sans lecture d'af
       return [{ students: 0, expected: 0, recorded: 0, attended: 0 }];
     },
   };
-  await listSchoolDashboardKpis(
+  await kpis(
     repository,
     principal({ role: "Teacher", id: "pas-un-uuid", permissions: ["Élèves:READ"] }),
     { period: "daily" },
@@ -263,7 +281,7 @@ const TEACHER_FINANCE_RIGHTS = ["Élèves:READ", "Paiements:READ"];
 test("un enseignant avec une classe ne voit que la finance des élèves de cette classe", async () => {
   const classId = "44444444-4444-4444-8444-444444444444";
   const repository = recordingRepository([{ class_id: classId }]);
-  await listSchoolDashboardKpis(
+  await kpis(
     repository,
     principal({ role: "Enseignant", id: "33333333-3333-4333-8333-333333333333", permissions: TEACHER_FINANCE_RIGHTS }),
     { period: "monthly" },
@@ -283,7 +301,7 @@ test("un enseignant avec une classe ne voit que la finance des élèves de cette
 
 test("l'administration garde la finance de toute l'école", async () => {
   const repository = recordingRepository([]);
-  await listSchoolDashboardKpis(
+  await kpis(
     repository,
     principal({ permissions: TEACHER_FINANCE_RIGHTS }),
     { period: "monthly" },
@@ -298,7 +316,7 @@ test("l'administration garde la finance de toute l'école", async () => {
 test("le sub du jeton suffit à retrouver les affectations de l'enseignant", async () => {
   const userId = "55555555-5555-4555-8555-555555555555";
   const repository = recordingRepository([]);
-  await listSchoolDashboardKpis(
+  await kpis(
     repository,
     principal({ role: "Enseignant", sub: userId, permissions: ["Élèves:READ"] }),
     { period: "daily" },
@@ -354,7 +372,7 @@ test("la finance suit la primitive live stricte des routes finance", async () =>
 
 test("sans champ pédagogique lisible, la requête pédagogique n'est pas envoyée", async () => {
   const repository = recordingRepository([]);
-  const payload = await listSchoolDashboardKpis(
+  const payload = await kpis(
     repository,
     principal({ permissions: ["Paiements:READ", "Présences:READ", "Enseignants:READ", "Classes:READ"] }),
     { period: "monthly" },
