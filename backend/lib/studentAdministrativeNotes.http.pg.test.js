@@ -229,6 +229,22 @@ async function seed(pool) {
      VALUES ($1, $2, 'parent_student', $3, $4, 'active')`,
     [schoolAId, cd.id, contact.rows[0].id, STUDENT_A],
   );
+  // RBAC-PROFILS-01 / S2 : la portée « classes affectées » de l'Enseignant vient des
+  // affectations vivantes (teacher_assignments), jamais de l'affectation déclarée dans le JWT.
+  const teacherRow = await pool.query(
+    `INSERT INTO teachers (school_id, user_id, teacher_code, status) VALUES ($1, $2, 'ENS-NOTES-A', 'active') RETURNING id`,
+    [schoolAId, USER_TEACHER],
+  );
+  const subjectA = await pool.query(
+    `INSERT INTO subjects (school_id, subject_code, name, coefficient, status)
+     VALUES ($1, 'MATH-NOTES-A', 'Mathématiques', 1, 'active') RETURNING id`,
+    [schoolAId],
+  );
+  await pool.query(
+    `INSERT INTO teacher_assignments (school_id, teacher_id, class_id, subject_id, academic_year_id, status)
+     VALUES ($1, $2, $3, $4, $5, 'active')`,
+    [schoolAId, teacherRow.rows[0].id, classA.rows[0].id, subjectA.rows[0].id, yearA.rows[0].id],
+  );
   return {
     codeA: insertedA.rows[0].student_code,
     codeB: insertedB.rows[0].student_code,
