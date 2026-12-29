@@ -303,6 +303,9 @@ async function seed(pool) {
   await user("S2-TSEC-A1", "A", ["SECRETARY", "TEACHER"]);
   await user("S2-TADM-A1", "A", ["SCHOOL_ADMIN", "TEACHER"]);
   await user("S2-TSURV-A1", "A", ["SUPERVISOR", "TEACHER"]);
+  // E3 : Enseignant + rôle personnalisé (attribué après création du rôle par l'API RBAC).
+  await user("S2-TC-READ", "A", ["TEACHER"]);
+  await user("S2-TC-NONE", "A", ["TEACHER"]);
   // E4 : comptes dédiés aux révocations et aux écritures concurrentes.
   await user("S2-TP-REV", "A", ["TEACHER", "PREFET_ETUDES"]);
   await user("S2-T-MOVE", "A", ["TEACHER"]);
@@ -377,6 +380,7 @@ async function seed(pool) {
     ["S2-TA-NOCLASS", "A"], ["S2-AT-NOCLASS", "A"], ["S2-TA-A1", "A"], ["S2-AT-A1", "A"],
     ["S2-TP-NOCLASS", "A"], ["S2-TP-A1", "A"], ["S2-PT-A1", "A"],
     ["S2-TPROV-A1", "A"], ["S2-TDIR-A1", "A"], ["S2-TSEC-A1", "A"], ["S2-TADM-A1", "A"], ["S2-TSURV-A1", "A"],
+    ["S2-TC-READ", "A"], ["S2-TC-NONE", "A"],
     ["S2-TP-REV", "A"], ["S2-T-MOVE", "A"], ["S2-PT-W", "A"], ["S2-PT-OV", "A"], ["S2-T-W", "A"],
   ]) {
     TEACH[code] = await one(
@@ -395,7 +399,7 @@ async function seed(pool) {
     );
   let subjectSeq = 0;
   for (const code of ["S2-T-A1", "S2-TA-A1", "S2-AT-A1", "S2-TP-A1", "S2-PT-A1", "S2-TPROV-A1", "S2-TDIR-A1",
-    "S2-TSEC-A1", "S2-TADM-A1", "S2-TSURV-A1", "S2-TP-REV", "S2-T-MOVE", "S2-PT-W", "S2-T-W"]) {
+    "S2-TSEC-A1", "S2-TADM-A1", "S2-TSURV-A1", "S2-TP-REV", "S2-T-MOVE", "S2-PT-W", "S2-T-W", "S2-TC-READ", "S2-TC-NONE"]) {
     subjectSeq += 1;
     TSUBJ[code] = await subject("A", `S2-SUBJ-${String(subjectSeq).padStart(2, "0")}`);
     await assign(code, "A1", TSUBJ[code]);
@@ -752,22 +756,48 @@ async function main() {
         expectStatus(login, 403, `E3 ${code} : refus d'admission Web (combinaison non admissible)`);
         continue;
       }
-      const carrierReads = other === "Surveillant" ? null : reads(other);
+      // Surveillant seul non admis en HTTP : sa permission est lue dans la matrice RBAC active (global).
+      const carrierReads = other === "Surveillant"
+        ? (await pool.query(
+          `SELECT bool_or(can_read) AS r FROM role_module_permissions
+            WHERE role_key = 'SUPERVISOR' AND module_key = 'students' AND scope_type = 'global' AND status = 'active'`,
+        )).rows[0].r === true
+        : reads(other);
+      snapshot[`E3 ${code} porteur Élèves:READ`] = carrierReads;
       for (const [kind, r] of sessions) {
         const tok = r.data.accessToken;
         const own = await effective(tok);
-        const expected = carrierReads === null ? null : carrierReads ? ALL_A : A1;
+        const expected = carrierReads ? ALL_A : A1;
         const list = await students(tok);
         snapshot[`E3 ${code} ${kind}`] = { students: studentCodesOf(list), status: list.status, permissions: own.size };
-        if (expected) {
-          expectStudents(list, expected,
-            `E3 ${code} ${kind} (Enseignant + ${other}${carrierReads ? ", porteur de Élèves:READ" : ", non porteur"})`);
-        } else {
-          // Surveillant non mesurable seul : la portée établissement exige que le rôle Surveillant porte Élèves:READ.
-          check(list.status === 200 && (sameSet(studentCodesOf(list), A1) || sameSet(studentCodesOf(list), ALL_A)),
-            `E3 ${code} ${kind} : lecture élèves bornée à A1 ou à l'établissement (reçu ${list.status} ${JSON.stringify(studentCodesOf(list))})`);
-        }
+        expectStudents(list, expected,
+          `E3 ${code} ${kind} (Enseignant + ${other}${carrierReads ? ", porteur de Élèves:READ" : ", non porteur"})`);
         expectStatus(await studentByCode(tok, B1), 404, `E3 ${code} ${kind} : élève de l'école B`);
+      }
+    }
+    {
+      // Rôle personnalisé : aucune portée établissement implicite, avec ou sans permission commune.
+      const sup = (await web("S2-SUPER", null)).accessToken;
+      for (const [code, roleName, permissions] of [
+        ["S2-TC-READ", "Conseiller S2 lecture", ["Élèves:READ"]],
+        ["S2-TC-NONE", "Conseiller S2 annonces", ["Annonces:READ"]],
+      ]) {
+        const created = await http("/backoffice/rbac/roles", { method: "POST", token: sup, body: { roleName, permissions } });
+        expectStatus(created, [200, 201], `E3 ${code} : création du rôle personnalisé « ${roleName} »`);
+        const roleKey = created.data?.roleKey;
+        check(Boolean(roleKey), `E3 ${code} : clé du rôle personnalisé`);
+        if (!roleKey) continue;
+        await pool.query(`INSERT INTO user_roles (user_id, school_id, role_key, status) VALUES ($1,$2,$3,'active')`, [U[code], S.A.id, roleKey]);
+        const login = await webLogin(code, "A");
+        const mobileTeacher = await mobileLogin("teacher", code, "A");
+        snapshot[`E3 ${code} admission`] = { web: login.status, mobileTeacher: mobileTeacher.status, roleKey };
+        const sessions = [["Web", login], ["Mobile teacher", mobileTeacher]].filter(([, r]) => r.status === 200);
+        check(sessions.length > 0 || login.status === 403, `E3 ${code} : session ouverte ou refus d'admission explicite (reçu ${login.status})`);
+        for (const [kind, r] of sessions) {
+          expectStudents(await students(r.data.accessToken), A1,
+            `E3 ${code} ${kind} (Enseignant + personnalisé ${permissions.join(",")}) : classes affectées uniquement`);
+          expectStatus(await studentByCode(r.data.accessToken, ST["S2-EL-A2-1"].code), 404, `E3 ${code} ${kind} : élève de A2`);
+        }
       }
     }
     ok("E3 combinaisons");
