@@ -886,6 +886,18 @@ async function main() {
       expectStatus(await override("PREFET_ETUDES", { scopeType: "school", schoolId: S.A.id }, [{ moduleKey: "students", canRead: true }]),
         200, "E4-5 surcharge établissement A : lecture rétablie (nettoyage)");
       expectStudents(await students(tp), ALL_A, "E4-5 S2-TP-A1 : lecture établissement après nettoyage");
+      // Documents : la portée d'Élèves:READ du Préfet n'élargit pas Documents:READ, porté par le seul Enseignant.
+      const docs = (code) => http(`/students/${encodeURIComponent(ST[code].code)}/documents`, { token: tp });
+      expectStatus(await docs("S2-EL-A2-1"), 200, "E4-14 contrôle positif : S2-TP-A1 lit les pièces d'un élève de A2 (Préfet porteur de Documents:READ)");
+      expectStatus(await override("PREFET_ETUDES", { scopeType: "school", schoolId: S.A.id },
+        [{ moduleKey: "students", canRead: true }, { moduleKey: "documents", canRead: false }]),
+      200, "E4-14 surcharge établissement A : Préfet sans Documents:READ");
+      expectStatus(await docs("S2-EL-A2-1"), 403, "E4-14 S2-TP-A1 : pièces d'un élève de A2 (seul l'Enseignant porte Documents:READ)", "OPERATION_SCOPE_DENY");
+      expectStatus(await docs("S2-EL-A1-1"), 200, "E4-14 S2-TP-A1 : pièces d'un élève de sa classe A1 (Enseignant porteur)");
+      expectStatus(await override("PREFET_ETUDES", { scopeType: "school", schoolId: S.A.id },
+        [{ moduleKey: "students", canRead: true }, { moduleKey: "documents", canCreate: true, canRead: true, canUpdate: true, canDelete: true }]),
+      200, "E4-14 surcharge établissement A : Documents rétablis (nettoyage)");
+      expectStatus(await docs("S2-EL-A2-1"), 200, "E4-14 S2-TP-A1 : pièces de A2 après nettoyage");
     }
     {
       // Révocation de rôle pendant une session existante (Web et Mobile), puis refresh réel.

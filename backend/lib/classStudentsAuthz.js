@@ -2,7 +2,7 @@
 
 const { BusinessError } = require("../services/authService");
 const { principalHasRole, principalHasAnyRole, principalRoleList } = require("./userRoleLifecycle");
-const { operationScopeOf, scopeCoversClass } = require("./operationScope");
+const { operationScopeOf, scopeCoversClass, scopeForTokens } = require("./operationScope");
 const {
   principalIsParentOrStudent,
   collectLinkedStudentKeys,
@@ -373,7 +373,29 @@ function authorizeStudentReadForPrincipal(student, principal, studentRef, resolv
   return resolveAuthorizedStudent([student], principal, studentRef);
 }
 
+/**
+ * RBAC-PROFILS-01 / S2 (D5) : une pièce d'élève n'est accessible que si les rôles actifs qui
+ * détiennent eux-mêmes le jeton documentaire requis (Documents:READ / CREATE / UPDATE)
+ * couvrent l'élève ; la portée d'Élèves:* d'un autre rôle ne l'élargit jamais.
+ * Sans portée d'opération : contrat existant. Aucun porteur : refus laissé au service.
+ *
+ * @param {{ operationScope?: object }} principal
+ * @param {object} studentRow fiche élève autorisée (classCode / classId)
+ * @param {string} token
+ * @returns {boolean}
+ */
+function documentTokenHoldersCoverStudent(principal, studentRow, token) {
+  const op = operationScopeOf(principal);
+  if (!op) return true;
+  if (!op.resolved) return false;
+  const holders = scopeForTokens(op, [token]);
+  if (!holders.establishment && !holders.teacher && !holders.family && !holders.self) return true;
+  const scope = { ...holders, resolved: true, classIds: op.classIds, classCodes: op.classCodes };
+  return rowInScope(scope, linkedKeysForScope(scope, principal), studentRow);
+}
+
 module.exports = {
+  documentTokenHoldersCoverStudent,
   SUPER_ADMIN_ROLES,
   SCHOOL_WIDE_STUDENT_READ_ROLES,
   SCHOOL_WIDE_CLASS_READ_ROLES,

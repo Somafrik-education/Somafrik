@@ -2151,9 +2151,23 @@ function studentDocumentsHttpService() {
   return createStudentDocumentsService(repository);
 }
 
+/**
+ * RBAC-PROFILS-01 / S2 (D5) : la portée d'une pièce d'élève est celle des rôles qui détiennent
+ * le jeton documentaire requis, jamais celle d'un autre rôle portant Élèves:*.
+ */
+function assertStudentDocumentCarriers(scope, action) {
+  const { documentTokenHoldersCoverStudent } = require("./lib/classStudentsAuthz");
+  const token = action === "read" ? "Documents:READ" : action === "create" ? "Documents:CREATE" : "Documents:UPDATE";
+  if (!documentTokenHoldersCoverStudent(scope.principal, scope.student, token)) {
+    const { operationScopeDenied } = require("./lib/operationScope");
+    throw operationScopeDenied();
+  }
+}
+
 app.get("/api/students/:studentId/documents", requireAuth, requirePermission("GET /api/students/:id"), asyncHandler(async (req, res) => {
   const scope = await authorizeEnrollmentStudentOr404(req, res, req.params.studentId);
   if (!scope) return;
+  assertStudentDocumentCarriers(scope, "read");
   const documents = await studentDocumentsHttpService().list({
     studentRef: req.params.studentId,
     schoolCode: scope.schoolCode,
@@ -2172,6 +2186,7 @@ app.post(
   asyncHandler(async (req, res) => {
     const scope = await authorizeEnrollmentStudentOr404(req, res, req.params.studentId);
     if (!scope) return;
+    assertStudentDocumentCarriers(scope, "create");
     const result = await studentDocumentsHttpService().upload({
       studentRef: req.params.studentId,
       schoolCode: scope.schoolCode,
@@ -2196,6 +2211,7 @@ app.post(
 app.post("/api/students/:studentId/documents/:documentId/verify", requireAuth, requirePermission("PATCH /api/students/:id"), asyncHandler(async (req, res) => {
   const scope = await authorizeEnrollmentStudentOr404(req, res, req.params.studentId);
   if (!scope) return;
+  assertStudentDocumentCarriers(scope, "update");
   const result = await studentDocumentsHttpService().verify({
     studentRef: req.params.studentId,
     schoolCode: scope.schoolCode,
@@ -2215,6 +2231,7 @@ app.post("/api/students/:studentId/documents/:documentId/verify", requireAuth, r
 app.post("/api/students/:studentId/documents/:documentId/archive", requireAuth, requirePermission("PATCH /api/students/:id"), asyncHandler(async (req, res) => {
   const scope = await authorizeEnrollmentStudentOr404(req, res, req.params.studentId);
   if (!scope) return;
+  assertStudentDocumentCarriers(scope, "update");
   const result = await studentDocumentsHttpService().archive({
     studentRef: req.params.studentId,
     schoolCode: scope.schoolCode,
@@ -2232,6 +2249,7 @@ app.post("/api/students/:studentId/documents/:documentId/archive", requireAuth, 
 app.get("/api/students/:studentId/documents/:documentId/file", requireAuth, requirePermission("GET /api/students/:id"), asyncHandler(async (req, res) => {
   const scope = await authorizeEnrollmentStudentOr404(req, res, req.params.studentId);
   if (!scope) return;
+  assertStudentDocumentCarriers(scope, "read");
   const file = await studentDocumentsHttpService().download({
     studentRef: req.params.studentId,
     schoolCode: scope.schoolCode,
