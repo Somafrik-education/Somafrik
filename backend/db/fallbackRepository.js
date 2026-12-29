@@ -2594,7 +2594,31 @@ class FallbackRepository {
     if (!this._teacherLifecycleRepo) {
       const { createTeacherLifecycleRepository } = require("./teacherLifecycleRepository");
       this.getTeachersRepository();
-      this._teacherLifecycleRepo = createTeacherLifecycleRepository(this._teachersMemoryDb);
+      // RBAC-PROFILS-01 / S1-BIS : même contrôle de compte qu'en PostgreSQL (store clients mémoire).
+      this._teacherLifecycleRepo = createTeacherLifecycleRepository(this._teachersMemoryDb, {
+        assertLoginIdentityControl: async (_tx, userId, principal, { schoolId }) => {
+          const { assertAccountControl, ACCOUNT_CONTROL_FORBIDDEN } = require("../lib/accountControlGuard");
+          const { createClientsError } = require("../lib/clientsManagement");
+          const store = this.getClientsStore();
+          return store.withTransaction((btx) =>
+            assertAccountControl(btx, principal, {
+              operation: "updateTeacherLoginIdentity",
+              targetUserId: userId,
+              assertTarget: (row) => {
+                if (schoolId && row.school_id && String(row.school_id) !== String(schoolId)) {
+                  throw createClientsError(403, "Compte hors de l'établissement de l'enseignant.", ACCOUNT_CONTROL_FORBIDDEN, {
+                    reason: "TARGET_ROLES_OUTSIDE_SCHOOL",
+                  });
+                }
+              },
+            }),
+          );
+        },
+        recordLoginIdentityRefusal: async (error, principal, meta) => {
+          const { recordAccountControlRefusal } = require("../lib/accountControlGuard");
+          await recordAccountControlRefusal(this.getClientsStore(), principal, error, meta);
+        },
+      });
     }
     return this._teacherLifecycleRepo;
   }

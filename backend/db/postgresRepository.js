@@ -7542,7 +7542,32 @@ class PostgresRepository {
   getTeacherLifecycleRepository() {
     if (!this._teacherLifecycleRepository) {
       const { createTeacherLifecycleRepository } = require("./teacherLifecycleRepository");
-      this._teacherLifecycleRepository = createTeacherLifecycleRepository(this);
+      // RBAC-PROFILS-01 / S1-BIS : identifiant de connexion d'un enseignant = contrôle du compte.
+      this._teacherLifecycleRepository = createTeacherLifecycleRepository(this, {
+        assertLoginIdentityControl: async (tx, userId, principal, { schoolId }) => {
+          const { resolveTransactionalClientsStore } = require("../lib/createTeacherIdentityFromUsers");
+          const { assertAccountControl, ACCOUNT_CONTROL_FORBIDDEN } = require("../lib/accountControlGuard");
+          const { createClientsError } = require("../lib/clientsManagement");
+          const store = resolveTransactionalClientsStore(this, tx);
+          return store.withTransaction((btx) =>
+            assertAccountControl(btx, principal, {
+              operation: "updateTeacherLoginIdentity",
+              targetUserId: userId,
+              assertTarget: (row) => {
+                if (String(row.school_id ?? "") !== String(schoolId)) {
+                  throw createClientsError(403, "Compte hors de l'établissement de l'enseignant.", ACCOUNT_CONTROL_FORBIDDEN, {
+                    reason: "TARGET_ROLES_OUTSIDE_SCHOOL",
+                  });
+                }
+              },
+            }),
+          );
+        },
+        recordLoginIdentityRefusal: async (error, principal, meta) => {
+          const { recordAccountControlRefusal } = require("../lib/accountControlGuard");
+          await recordAccountControlRefusal(this.getClientsStore(), principal, error, meta);
+        },
+      });
     }
     return this._teacherLifecycleRepository;
   }
