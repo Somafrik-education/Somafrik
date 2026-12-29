@@ -545,13 +545,23 @@ async function updateUser(store, userId, rawPatch, principal, auditMeta) {
 
   const requestedStatus = patch.status ? toDbStatus(patch.status) : null;
   return withDelegationAudit(store, principal, "reactivate", existing, auditMeta, () => store.withTransaction(async (tx) => {
-    if (requestedStatus === "active") {
-      await lockDelegationParties(tx, principal, userId);
+    // RBAC-PROFILS-01 / S1-BIS révision 2 (P0-02) : acteur et cible verrouillés (ordre stable)
+    // AVANT toute lecture servant à une décision ou à une écriture. Toute valeur réécrite
+    // (identifiants, statut, nom…) provient de la ligne verrouillée : aucune écriture obsolète,
+    // aucune réactivation involontaire, aucun écrasement d'un changement concurrent.
+    if (typeof tx.lockUsersForDelegation !== "function" && typeof tx.lockUserById !== "function") {
+      throw createClientsError(503, "Verrouillage du compte indisponible.", "USER_LOCK_UNAVAILABLE");
     }
-    const locked = await tx.getUserById(userId);
-    if (!locked) {
+    await lockDelegationParties(tx, principal, existing.id);
+    const locked = await tx.getUserById(existing.id);
+    if (!locked || String(locked.id) !== String(existing.id)) {
       throw createClientsError(404, "Utilisateur introuvable.", CLIENTS_ERROR.USER_NOT_FOUND);
     }
+    // Contrôles préalables rejoués sur l'état verrouillé (périmètre, rôle hérité, validation).
+    const lockedRoleKeys = await loadRoleKeys(tx, locked.id);
+    assertUsersTargetAccess(attached, { ...targetFromUserRow(locked), roleKeys: lockedRoleKeys });
+    assertSafeUserPatch(attached, locked, patch);
+    assertPendingValidationMutation(attached, locked, patch);
 
     // RBAC-PROFILS-01 / S1 (D4) : réactiver un compte lui rend ses rôles ; chacun doit
     // rester dans l'autorité de l'acteur (rôles famille : hors D4, arbitrage CTO).

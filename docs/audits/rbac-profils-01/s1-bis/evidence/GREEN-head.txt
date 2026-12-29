@@ -7,6 +7,9 @@ OK B12 / B16 réinitialisation et identifiants d'un compte couvert : succès, an
 OK B13 changement de son propre mot de passe : parcours conservé
 OK B14 Parent : réinitialisation par l'Admin School conservée
 OK B15 compétences plateforme légitimes conservées, bornées aux comptes plateforme sans autre rôle
+OK B19 compte historique : son rôle de connexion compte entièrement (SEC-AUTH-05) ; comptes couverts conservés
+OK B20 rôles réellement révoqués : aucun droit, réinitialisation par un acteur habilité conservée
+OK B21..B23 mises à jour concurrentes : identifiants et statut jamais écrasés, aucune réactivation
 OK B17 / B18 refus sans écriture (hash, identifiants, sessions, verrous) ; audit conservé, sans secret
-rbacProfilsAccountProtection.http.pg.test.js: 10 groupes OK
+rbacProfilsAccountProtection.http.pg.test.js: 13 groupes OK
 exit 0

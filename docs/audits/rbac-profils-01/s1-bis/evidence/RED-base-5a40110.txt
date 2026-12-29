@@ -45,6 +45,23 @@
 ÉCART B15 Admin Pays réinitialise un Admin School également Enseignant : attendu 403 ACCOUNT_CONTROL_FORBIDDEN, reçu 200 
 ÉCART B15 Admin Pays réinitialise un Admin School également Enseignant : hash, identifiants, statut, rôles, sessions et verrous inchangés
 ÉCART B15 Admin Pays réinitialise un Admin School également Enseignant : refus journalisé (survit au rollback)
+ÉCART B19 Directeur réinitialise un Proviseur historique (sans user_roles) : attendu 403 ACCOUNT_CONTROL_FORBIDDEN, reçu 200 
+ÉCART B19 Directeur réinitialise un Proviseur historique (sans user_roles) : hash, identifiants, statut, rôles, sessions et verrous inchangés
+ÉCART B19 Directeur réinitialise un Proviseur historique (sans user_roles) : refus journalisé (survit au rollback)
+ÉCART B19 Directeur modifie l'email d'un Proviseur historique : attendu 403 ACCOUNT_CONTROL_FORBIDDEN, reçu 200 
+ÉCART B19 Directeur modifie l'email d'un Proviseur historique : hash, identifiants, statut, rôles, sessions et verrous inchangés
+ÉCART B19 Directeur modifie l'email d'un Proviseur historique : refus journalisé (survit au rollback)
+ÉCART B19 Admin School réinitialise un Proviseur historique : attendu 403 ACCOUNT_CONTROL_FORBIDDEN, reçu 200 
+ÉCART B19 Admin School réinitialise un Proviseur historique : hash, identifiants, statut, rôles, sessions et verrous inchangés
+ÉCART B19 Admin School réinitialise un Proviseur historique : refus journalisé (survit au rollback)
+ÉCART B19c rôle de connexion historique non reconnu : refus (fail-closed) : attendu 403 ACCOUNT_CONTROL_FORBIDDEN, reçu 200 
+ÉCART B19c rôle de connexion historique non reconnu : refus (fail-closed) : hash, identifiants, statut, rôles, sessions et verrous inchangés
+ÉCART B19c rôle de connexion historique non reconnu : refus (fail-closed) : refus journalisé (survit au rollback)
+ÉCART B21 email modifié pendant une mise à jour civile : email = civil.c1.nouveau@exemple.invalid conservé (reçu sb-civil-c1-a@exemple.invalid)
+ÉCART B22 téléphone modifié pendant une mise à jour civile : phone = +243819992222 conservé (reçu +243810001028)
+ÉCART B23 compte suspendu et identifiants changés pendant une mise à jour civile : status = suspended conservé (reçu active)
+ÉCART B23 compte suspendu et identifiants changés pendant une mise à jour civile : email = civil.c3.nouveau@exemple.invalid conservé (reçu sb-civil-c3-a@exemple.invalid)
+ÉCART B23 compte suspendu et identifiants changés pendant une mise à jour civile : phone = +243819993333 conservé (reçu +243810001029)
 ÉCART B18 refus journalisés
-rbacProfilsAccountProtection.http.pg.test.js: REPRO 48 écart(s)
+rbacProfilsAccountProtection.http.pg.test.js: REPRO 65 écart(s)
 exit 1

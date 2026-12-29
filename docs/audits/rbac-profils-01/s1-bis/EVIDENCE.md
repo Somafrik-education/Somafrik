@@ -27,17 +27,32 @@ aucun déploiement Render, aucune préproduction ni production.
 | B17 | Refus : hash, email, téléphone, statut, rôles, sessions, verrous inchangés | PASS | **écarts** | PASS |
 | B18 | Refus journalisé après rollback, sans mot de passe ni jeton | PASS | **aucun journal** | PASS |
 
-- RED, base `5a40110` + banc : **48 écarts** — `evidence/RED-base-5a40110.txt`.
-- GREEN, HEAD : **10 groupes OK, 0 écart** — `evidence/GREEN-head.txt`.
+### Révision 2 (diff CTO : P0-01, P0-02)
 
-## Non-régression (LOT F), HEAD
+| ID | Scénario | Attendu | Base `5a40110` | HEAD précédent `d9ef626` | HEAD |
+|---|---|---|---|---|---|
+| B19 | Proviseur **historique** (aucune ligne `user_roles`, créé serveur démarré) : reset par le Directeur, par l'Admin School ; email par le Directeur | 403 | **200** | **200** | 403 `ACCOUNT_CONTROL_FORBIDDEN`, aucune écriture, refus journalisé |
+| B19b | Enseignant historique : reset par le Directeur (couvert) | 200 | 200 | 200 | 200 |
+| B19c | Rôle de connexion historique non reconnu | refus | **200** | **200** | 403 (fail-closed) |
+| B19d | Superadmin → Admin School historique | refus préexistant | 404 | 404 | 404 (non exposé par la route, avant tout contrôle de compte) |
+| B20 | Rôles **réellement révoqués** (historique « revoked ») : reset par le Directeur ; aucun droit retrouvé | 200 | 200 | 200 | 200 (non-régression SEC-AUTH-05) |
+| B21 | Email changé par une transaction concurrente pendant une mise à jour civile | email conservé | **écrasé** | **écrasé** | conservé ; la mise à jour attend le verrou |
+| B22 | Téléphone changé de même | téléphone conservé | **écrasé** | **écrasé** | conservé |
+| B23 | Compte suspendu + email + téléphone changés pendant une mise à jour civile | statut et identifiants conservés | **réactivé, écrasés** | **réactivé, écrasés** | `suspended` et identifiants conservés, nom civil appliqué |
+
+- RED, base `5a40110` + banc complet : **65 écarts** — `evidence/RED-base-5a40110.txt`.
+- RED révision 2, HEAD précédent `d9ef626` (`e806ffc` + `develop`) : **17 écarts** (B19, B19c, B21 – B23) — `evidence/RED-rev2-previous-head-d9ef626.txt`.
+- GREEN, HEAD : **13 groupes OK, 0 écart** — `evidence/GREEN-head.txt`.
+
+## Non-régression (LOT F), HEAD (révision 2, `develop` @ `f62807465` intégré)
 
 | Suite | Résultat |
 |---|---|
 | Banc S1 `rbacProfilsSecurity.http.pg.test.js` (22 groupes) | 22 OK — `evidence/S1-bench-on-head.txt` |
-| Baseline backend unit (392 fichiers) | 3055 PASS / 0 FAIL / 4 SKIP (SKIP antérieurs, inchangés) |
-| Baseline backend PG (186 fichiers, cluster neuf) | 648 PASS / 0 FAIL / 0 SKIP (inclut SECURITY-TENANT-01, SEC-AUTH-03/04/05, SEC-JWT-01, sessions, Parent/Élève, nouveau banc) |
-| Test unitaire du garde `accountControlGuard.test.js` | 6 / 6 |
+| Banc S1-BIS (13 groupes, B01 – B23) | 13 OK — `evidence/GREEN-head.txt` |
+| Baseline backend unit (392 fichiers) | 3058 PASS / 0 FAIL / 4 SKIP (SKIP antérieurs, inchangés) |
+| Baseline backend PG (186 fichiers, cluster neuf) | 648 PASS / 0 FAIL / 0 SKIP (inclut SECURITY-TENANT-01, SEC-AUTH-03/04/05, SEC-JWT-01, sessions, Parent/Élève, banc S1-BIS) |
+| Test unitaire du garde `accountControlGuard.test.js` | 9 / 9 (dont les branches fail-closed SEC-AUTH-05 inatteignables en HTTP) |
 | `delegationGuard.test.js` | 6 / 6 (route de l'opération Enseignants testée à part) |
 | `verify-admin-user-creation.js` (PostgreSQL, comme en CI) | OK — Superadmin → reset Admin School 200 conservé |
 | `verify-*` comptes / RBAC (mémoire) : teacher-account-creation, rbac-s1-4, rbac-admin-01, users-tenant, clients-management, user-role-lifecycle, auth-sessions, functional-rbac, establishment-roles-management, tenant-revalidation, sanitize-user-responses, login-lockout-management, parent-linking, platform-personal-data-deny | 14 / 14 OK |
@@ -56,6 +71,10 @@ Les autres `verify-*` en échec localement (accès, communications, finance, jwt
   Aucune assertion existante assouplie.
 
 ## Risques résiduels
+
+0. Révision 2 : un compte historique Admin School (sans `user_roles`) n'est pas exposé au Superadmin par la
+   route de réinitialisation (404 préexistant, B19d) ; il redevient gérable après le rétro-remplissage au
+   démarrage suivant. Comportement inchangé, documenté.
 
 1. Matérialisation héritée `ensurePgUserForBackOfficeTeacher` : peut réécrire email / téléphone à partir de
    l'état back-office historique persisté (plus d'entrée client). À retirer avec le legacy back-office.

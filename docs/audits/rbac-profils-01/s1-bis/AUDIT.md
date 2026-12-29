@@ -27,6 +27,18 @@ passe oublié ») : la seule récupération est la réinitialisation par un tier
 inventaire `mobileMutationInventory.ts`) appellent les mêmes routes : la protection serveur les couvre.
 Aucun contournement client n'existe (aucune écriture d'identifiant hors de ces routes).
 
+## Révision 2 — constats du diff CTO
+
+| Constat | Chemin | Défaut (HEAD `e806ffc`) | Correctif |
+|---|---|---|---|
+| **P0-01** | garde de contrôle de compte, toutes opérations | Une cible sans rôle actif était traitée comme « sans droit » : un compte **historique** (jamais migré dans `user_roles`, droits portés par `users.role`, SEC-AUTH-05 « legacy ») pouvait être réinitialisé par tout détenteur d'`Utilisateurs:UPDATE` — Directeur ou Admin School → Proviseur historique. Rôle de connexion non canonique : idem. | Distinction SEC-AUTH-05 sous verrou : historique présent ⇒ « révoqué », aucun droit ; absence d'historique établie ⇒ rôle de connexion évalué intégralement ; incertitude ou rôle inconnu ⇒ refus. |
+| **P0-02** | `clientsService.updateUser` (`PATCH /api/backoffice/users/:userId`) | Hors réactivation, la cible était lue **sans verrou** ; toutes les colonnes (email, téléphone, statut, nom) étaient réécrites depuis cette lecture : une mise à jour civile concurrente écrasait un changement d'email / téléphone et **réactivait** un compte suspendu entre-temps. | Acteur et cible verrouillés (ordre stable) avant toute lecture ; décision et écriture depuis la ligne verrouillée ; périmètre, rôle hérité et validation rejoués sous verrou ; primitive de verrou absente ⇒ 503. |
+
+Quand un compte historique existe-t-il en PostgreSQL ? Le démarrage rétro-remplit `user_roles` à partir de
+`users.role` (`db/userRolesSchema.js`), sauf : rôle de connexion non canonique, compte lié à un élève
+actif, rôle explicitement révoqué ; et tout compte écrit après le démarrage reste sans historique jusqu'au
+démarrage suivant. Le banc crée donc ses comptes historiques serveur démarré (B19).
+
 ## Reproduction (avant correctif)
 
 Banc `backend/lib/rbacProfilsAccountProtection.http.pg.test.js`, HTTP réel, PostgreSQL local jetable.
@@ -38,3 +50,8 @@ Sur la base `5a40110` : **48 écarts** (voir `evidence/RED-base-5a40110.txt`), d
 - B08 – B11 concurrence : opération acceptée malgré suspension, droit retiré, rôle supérieur ou surcharge (B09, B11 : aucune attente de verrou) ;
 - B15 Superadmin / Admin Pays → Admin School multirôle : 200 ;
 - B18 aucun refus journalisé.
+- Révision 2 (B19 – B23) : sur `5a40110` **65 écarts** au total ; sur le HEAD précédent `d9ef626`
+  (= `e806ffc` + `develop`) **17 écarts** — `evidence/RED-rev2-previous-head-d9ef626.txt` :
+  B19 Proviseur historique réinitialisé (Directeur, Admin School) et email modifié : 200 ;
+  B19c rôle de connexion inconnu : 200 ; B21 / B22 email / téléphone concurrents écrasés ;
+  B23 compte suspendu réactivé et identifiants écrasés par une mise à jour civile.

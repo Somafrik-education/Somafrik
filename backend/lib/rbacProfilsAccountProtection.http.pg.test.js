@@ -234,7 +234,9 @@ async function seed(pool) {
   const pinHash = hashSecret(PIN);
   const U = {};
   let phoneSeq = 0;
-  const user = async (code, schoolKey, roleKeys, { status = "active", countryCode } = {}) => {
+  // legacyRole : rôle de connexion (users.role) d'un compte jamais migré dans user_roles.
+  // revokedRoles : rôles réellement retirés (historique user_roles « revoked »).
+  const user = async (code, schoolKey, roleKeys, { status = "active", countryCode, legacyRole, revokedRoles = [] } = {}) => {
     const schoolId = schoolKey ? S[schoolKey].id : null;
     const cc = countryCode ?? (schoolKey === "C" ? "BI" : "CD");
     phoneSeq += 1;
@@ -246,7 +248,7 @@ async function seed(pool) {
         [
           schoolId,
           code,
-          roleKeys[0] ?? null,
+          legacyRole ?? revokedRoles[0] ?? roleKeys[0] ?? null,
           status,
           `${code.toLowerCase()}@exemple.invalid`,
           `+24381000${String(1000 + phoneSeq)}`,
@@ -262,6 +264,12 @@ async function seed(pool) {
         ["SUPER_ADMIN", "COUNTRY_ADMIN"].includes(key) ? null : schoolId,
         key,
       ]);
+    }
+    for (const key of revokedRoles) {
+      await pool.query(
+        `INSERT INTO user_roles (user_id, school_id, role_key, status, revoked_at) VALUES ($1,$2,$3,'revoked',NOW())`,
+        [id, ["SUPER_ADMIN", "COUNTRY_ADMIN"].includes(key) ? null : schoolId, key],
+      );
     }
     U[code] = id;
     return id;
@@ -280,9 +288,17 @@ async function seed(pool) {
   await user("SB-PARENT-A", "A", ["PARENT"]);
   await user("SB-MULTI-A", "A", ["TEACHER", "PROVISEUR"]);
   await user("SB-ADMTEACH-A", "A", ["SCHOOL_ADMIN", "TEACHER"]);
+  await user("SB-ADMIN2-A", "A", ["SCHOOL_ADMIN"]); // acteur jamais ciblé (B19, B21..B23)
   for (const tag of ["T1", "T2", "T3", "T4", "T5", "T6"]) await user(`SB-TEACHER-${tag}-A`, "A", ["TEACHER"]);
   await user("SB-TEACHER-B", "B", ["TEACHER"]);
   await user("SB-TEACHER-C", "C", ["TEACHER"]);
+  // Révision 2 — B20 : rôles réellement retirés (historique « revoked », jamais rétabli au boot).
+  // Les comptes historiques de B19 sont créés APRÈS le démarrage du serveur (voir main) :
+  // le boot rétro-remplit user_roles depuis users.role ; un compte écrit ensuite reste sans
+  // historique jusqu'au boot suivant, comme en production.
+  await user("SB-REVOKED-A", "A", [], { revokedRoles: ["PROVISEUR"] }); // rôles réellement retirés
+  // B21..B23 : mises à jour concurrentes.
+  for (const tag of ["C1", "C2", "C3"]) await user(`SB-CIVIL-${tag}-A`, "A", ["SECRETARY"]);
   // Profils enseignants (module Enseignants) liés aux comptes.
   for (const code of ["SB-MULTI-A", "SB-TEACHER-T6-A"]) {
     await pool.query(`INSERT INTO teachers (school_id, user_id, teacher_code, status) VALUES ($1,$2,$3,'active')`, [
@@ -291,7 +307,7 @@ async function seed(pool) {
       `ENS-${code}`,
     ]);
   }
-  return { S, U };
+  return { S, U, user };
 }
 
 /** Empreinte de l'accès au compte cible : hash, identifiants, statut, sessions, verrous. */
@@ -331,7 +347,7 @@ async function main() {
   let child = null;
   try {
     await repo.init();
-    const { S, U } = await seed(pool);
+    const { S, U, user: seedUser } = await seed(pool);
 
     const port = await freePort();
     BASE = `http://127.0.0.1:${port}`;
@@ -546,6 +562,104 @@ async function main() {
     await expectRefused("B15 Superadmin réinitialise un Admin School également Enseignant (cible multirôle)", () => reset(SUP, U["SB-ADMTEACH-A"]), U["SB-ADMTEACH-A"]);
     await expectRefused("B15 Admin Pays réinitialise un Admin School également Enseignant", () => reset(PAYS_CD, U["SB-ADMTEACH-A"]), U["SB-ADMTEACH-A"]);
     ok("B15 compétences plateforme légitimes conservées, bornées aux comptes plateforme sans autre rôle");
+
+    // ── B19 : compte privilégié historique (aucun historique user_roles) ──
+    // Admin School de A jamais ciblé (SB-ADMIN-A est réinitialisé en B15).
+    const ADA2 = await login("SB-ADMIN2-A", "A");
+    // Comptes historiques créés serveur démarré : aucune ligne user_roles (SEC-AUTH-05 « legacy »).
+    await seedUser("SB-LEGACY-PROV-A", "A", [], { legacyRole: "PROVISEUR" });
+    await seedUser("SB-LEGACY-TEACHER-A", "A", [], { legacyRole: "TEACHER" });
+    await seedUser("SB-LEGACY-ADMIN-B", "B", [], { legacyRole: "SCHOOL_ADMIN" });
+    await seedUser("SB-LEGACY-UNKNOWN-A", "A", [], { legacyRole: "Directeur adjoint honoraire" });
+    const legacyHistory = await pool.query(
+      "SELECT count(*)::int AS n FROM user_roles WHERE user_id = ANY($1::uuid[])",
+      [[U["SB-LEGACY-PROV-A"], U["SB-LEGACY-TEACHER-A"], U["SB-LEGACY-ADMIN-B"], U["SB-LEGACY-UNKNOWN-A"]]],
+    );
+    check(legacyHistory.rows[0].n === 0, "B19 comptes historiques sans aucune ligne user_roles");
+    await expectRefused("B19 Directeur réinitialise un Proviseur historique (sans user_roles)", () => reset(DIR2, U["SB-LEGACY-PROV-A"]), U["SB-LEGACY-PROV-A"]);
+    await expectRefused("B19 Directeur modifie l'email d'un Proviseur historique", () => patchUser(DIR2, U["SB-LEGACY-PROV-A"], { email: "pirate.b19@exemple.invalid" }), U["SB-LEGACY-PROV-A"]);
+    await expectRefused("B19 Admin School réinitialise un Proviseur historique", () => reset(ADA2, U["SB-LEGACY-PROV-A"]), U["SB-LEGACY-PROV-A"]);
+    await expectRefused("B19c rôle de connexion historique non reconnu : refus (fail-closed)", () => reset(DIR2, U["SB-LEGACY-UNKNOWN-A"]), U["SB-LEGACY-UNKNOWN-A"]);
+    expectStatus(await reset(DIR2, U["SB-LEGACY-TEACHER-A"]), 200, "B19b Directeur réinitialise un Enseignant historique (couvert)");
+    // Admin School historique : la route ne l'expose pas au Superadmin (filtre préexistant,
+    // 404 avant tout contrôle de compte) ; aucune écriture.
+    await expectRefused("B19d Superadmin → Admin School historique : non exposé par la route (contrat préexistant)", () => reset(SUP, U["SB-LEGACY-ADMIN-B"]), U["SB-LEGACY-ADMIN-B"], { status: [403, 404], code: null, audited: false });
+    ok("B19 compte historique : son rôle de connexion compte entièrement (SEC-AUTH-05) ; comptes couverts conservés");
+
+    // ── B20 : rôles réellement révoqués : aucun droit restant ──
+    const revokedSecret = newSecret();
+    expectStatus(await reset(DIR2, U["SB-REVOKED-A"], revokedSecret), 200, "B20 Directeur réinitialise un compte aux rôles révoqués");
+    const revokedLogin = await loginWith("SB-REVOKED-A", "A", revokedSecret);
+    if (revokedLogin.status === 200) {
+      const perms = await http("/auth/effective-permissions", { token: revokedLogin.data.accessToken });
+      const list = Array.isArray(perms.data?.permissions) ? perms.data.permissions : [];
+      check(!list.includes("Années Académiques:UPDATE"), "B20 le compte révoqué ne retrouve aucun droit de Proviseur");
+    }
+    ok("B20 rôles réellement révoqués : aucun droit, réinitialisation par un acteur habilité conservée");
+
+    // ── B21..B23 : écriture concurrente sur la cible — aucune écriture obsolète ──
+    const concurrentCivil = async (label, { targetCode, holderSql, holderParams, patch, expect }) => {
+      const targetId = U[targetCode];
+      const holder = await pool.connect();
+      let response;
+      try {
+        await holder.query("BEGIN");
+        await holder.query(holderSql, [targetId, ...holderParams]);
+        const pid = (await holder.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+        let settled = false;
+        const pending = patchUser(ADA2, targetId, patch).then((r) => {
+          settled = true;
+          return r;
+        });
+        let waiting = false;
+        for (let i = 0; i < 50 && !waiting && !settled; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          const w = await pool.query(
+            `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> $1`,
+            [pid],
+          );
+          waiting = w.rows[0].n > 0;
+        }
+        check(waiting && !settled, `${label} : la mise à jour attend le verrou du compte`);
+        await holder.query("COMMIT");
+        response = await pending;
+      } finally {
+        await holder.query("ROLLBACK").catch(() => {});
+        holder.release();
+      }
+      expectStatus(response, 200, `${label} : mise à jour civile acceptée`);
+      const row = (await pool.query("SELECT first_name, email, phone, status FROM users WHERE id = $1", [targetId])).rows[0];
+      for (const [field, value] of Object.entries(expect)) {
+        check(row[field] === value, `${label} : ${field} = ${value} conservé (reçu ${row[field]})`);
+      }
+    };
+    await concurrentCivil("B21 email modifié pendant une mise à jour civile", {
+      targetCode: "SB-CIVIL-C1-A",
+      holderSql: "UPDATE users SET email = $2 WHERE id = $1",
+      holderParams: ["civil.c1.nouveau@exemple.invalid"],
+      patch: { firstName: "CivilB21" },
+      expect: { first_name: "CivilB21", email: "civil.c1.nouveau@exemple.invalid" },
+    });
+    await concurrentCivil("B22 téléphone modifié pendant une mise à jour civile", {
+      targetCode: "SB-CIVIL-C2-A",
+      holderSql: "UPDATE users SET phone = $2 WHERE id = $1",
+      holderParams: ["+243819992222"],
+      patch: { lastName: "CivilB22" },
+      expect: { phone: "+243819992222" },
+    });
+    await concurrentCivil("B23 compte suspendu et identifiants changés pendant une mise à jour civile", {
+      targetCode: "SB-CIVIL-C3-A",
+      holderSql: "UPDATE users SET status = 'suspended', email = $2, phone = $3 WHERE id = $1",
+      holderParams: ["civil.c3.nouveau@exemple.invalid", "+243819993333"],
+      patch: { firstName: "CivilB23" },
+      expect: {
+        first_name: "CivilB23",
+        status: "suspended",
+        email: "civil.c3.nouveau@exemple.invalid",
+        phone: "+243819993333",
+      },
+    });
+    ok("B21..B23 mises à jour concurrentes : identifiants et statut jamais écrasés, aucune réactivation");
 
     // ── B17 / B18 : refus sans effet ; audit sans secret ──
     const rows = await pool.query("SELECT new_value::text AS v FROM audit_logs WHERE action = 'account_control_refused'");

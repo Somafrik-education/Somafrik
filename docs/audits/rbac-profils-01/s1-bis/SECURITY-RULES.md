@@ -24,7 +24,11 @@ rôles (S1).
 5. Cible dans le périmètre : contrôle tenant rejoué sur la ligne verrouillée, avec tous ses rôles (codes tenant existants conservés).
 6. Droits effectifs **complets** de la cible : tous ses rôles actifs (`listActiveUserRoleScopes`) ; rôles portés dans un autre établissement ⇒ refus (`TARGET_ROLES_OUTSIDE_SCHOOL`, inclusion non démontrable avant S2).
 7. Pour chaque rôle de la cible : permissions et portées ⊆ capacités d'**exécution** de l'acteur (`evaluateDelegation(..., { executionOnly: true })` : catalogue `FOR SHARE`, portées RBAC verrouillées, surcharges école / pays / globales, portées métier ; seule la portée établissement couvre).
-8. Cible sans rôle actif : l'acteur doit seulement détenir le droit d'opération dans l'établissement (`evaluateActorAuthority`).
+8. Cible sans rôle actif (révision 2, P0-01, SEC-AUTH-05 / `lib/liveRoleState.js`), lu sous le verrou de la cible :
+   - historique `user_roles` présent ⇒ rôles réellement révoqués, aucun droit : l'acteur doit seulement détenir le droit d'opération dans l'établissement (`evaluateActorAuthority`) ;
+   - absence d'historique établie (`userHasRoleHistory` = `false` exactement) ⇒ compte historique : son rôle de connexion (`users.role`) est évalué comme un rôle actif (règle 7, exception plateforme comprise) ;
+   - lecture absente, en échec, réponse non booléenne (`TARGET_ROLE_STATE_UNAVAILABLE`) ou rôle de connexion inconnu (`TARGET_LEGACY_ROLE_UNRESOLVED`) ⇒ refus.
+   Son propre compte ne dépend pas de cette lecture.
 
 **Admin School** : l'autorité de délégation S1 (`SCHOOL_ADMIN_DELEGATION_AUTHORITY`) n'est **pas** un
 droit d'exécution et n'ouvre aucun contrôle de compte (`executionOnly`).
@@ -45,6 +49,8 @@ droit d'exécution et n'ouvre aucun contrôle de compte (`executionOnly`).
 - Contrat `verify-teacher-account-creation.js` ajusté (arbitrage CTO) : Admin School → email Enseignant = 403 sans effet ; mise à jour civile 200 ; changement d'email légitime et unicité (409) vérifiés avec le Préfet.
 
 ## Transaction (LOT C)
+
+- `PATCH /api/backoffice/users/:userId` (révision 2, P0-02) : acteur et cible verrouillés dans un ordre stable **avant** toute lecture ; email, téléphone, statut et champs civils écrits depuis la ligne verrouillée ; périmètre, rôle hérité et validation en attente rejoués sous verrou. Aucune écriture obsolète, aucune réactivation involontaire.
 
 - Contrôle et écriture dans la même transaction ; acteur et cible verrouillés ; rôles, statuts, permissions et portées relus sous verrou ; catalogue `FOR SHARE` ; verrous consultatifs des portées RBAC (mêmes clés que l'administration RBAC).
 - Refus ⇒ exception ⇒ rollback complet (hash, identifiants, sessions, verrous de connexion inchangés).

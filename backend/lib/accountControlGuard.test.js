@@ -111,3 +111,60 @@ test("journal du refus : écrit hors transaction, sans secret", async () => {
   await recordAccountControlRefusal(store, { sub: ACTOR }, new Error("autre"), {});
   assert.equal(written.length, 1);
 });
+
+test("révision 2 (P0-01) : cible sans rôle actif — état SEC-AUTH-05 incertain ⇒ refus", async () => {
+  const run = (overrides) =>
+    evaluateAccountControl(fakeTx(overrides), { sub: ACTOR }, { operation: "resetPassword", targetUserId: TARGET });
+  // Lecture d'historique absente, en échec ou non booléenne : jamais « aucun droit ».
+  const absent = fakeTx();
+  delete absent.userHasRoleHistory;
+  assert.equal(
+    (await evaluateAccountControl(absent, { sub: ACTOR }, { operation: "resetPassword", targetUserId: TARGET })).reason,
+    "TARGET_ROLE_STATE_UNAVAILABLE",
+  );
+  assert.equal((await run({ userHasRoleHistory: async () => { throw new Error("sql"); } })).reason, "TARGET_ROLE_STATE_UNAVAILABLE");
+  assert.equal((await run({ userHasRoleHistory: async () => null })).reason, "TARGET_ROLE_STATE_UNAVAILABLE");
+  assert.equal((await run({ userHasRoleHistory: async () => "false" })).reason, "TARGET_ROLE_STATE_UNAVAILABLE");
+  // Compte historique (aucun historique) : rôle de connexion inconnu ou absent ⇒ refus.
+  for (const role of ["Directeur adjoint honoraire", "", null]) {
+    const decision = await run({
+      userHasRoleHistory: async () => false,
+      getUserById: async (id) => ({ id, school_id: "school-a", role }),
+    });
+    assert.deepEqual([decision.allowed, decision.reason], [false, "TARGET_LEGACY_ROLE_UNRESOLVED"]);
+  }
+});
+
+test("révision 2 (P0-01) : compte historique ⇒ son rôle de connexion est évalué comme un rôle actif", async () => {
+  const seen = [];
+  let decision;
+  try {
+    decision = await evaluateAccountControl(
+      fakeTx({
+        userHasRoleHistory: async () => false,
+        getUserById: async (id) => ({ id, school_id: "school-a", role: "Proviseur" }),
+      }),
+      { sub: ACTOR },
+      {
+        operation: "resetPassword",
+        targetUserId: TARGET,
+        assertTarget: (_row, keys) => seen.push(keys),
+      },
+    );
+  } catch (error) {
+    // Moteur canonique S1 sans ses primitives (fake) : il lève un 403 (fail-closed).
+    assert.equal(error.statusCode, 403);
+    decision = { allowed: false };
+  }
+  assert.deepEqual(seen, [["PROVISEUR"]]);
+  assert.equal(decision.allowed, false);
+});
+
+test("révision 2 : son propre compte ne dépend pas de l'historique des rôles", async () => {
+  const self = await evaluateAccountControl(
+    fakeTx({ userHasRoleHistory: async () => { throw new Error("sql"); } }),
+    { sub: ACTOR },
+    { operation: "updateLoginIdentity", targetUserId: ACTOR },
+  );
+  assert.equal(self.allowed, true);
+});

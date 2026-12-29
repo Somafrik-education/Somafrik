@@ -24,7 +24,7 @@
 
 const { createClientsError } = require("./clientsManagement");
 const { evaluateDelegation, evaluateActorAuthority } = require("./delegationGuard");
-const { toRoleKey } = require("./userRoleLifecycle");
+const { toRoleKey, isKnownRoleKey } = require("./userRoleLifecycle");
 
 const ACCOUNT_CONTROL_FORBIDDEN = "ACCOUNT_CONTROL_FORBIDDEN";
 const ACCOUNT_CONTROL_OPERATIONS = Object.freeze(["resetPassword", "updateLoginIdentity", "updateTeacherLoginIdentity"]);
@@ -33,6 +33,8 @@ const ACCOUNT_CONTROL_REASON = Object.freeze({
   TARGET_UNRESOLVED: "TARGET_UNRESOLVED",
   TARGET_ROLES_OUTSIDE_SCHOOL: "TARGET_ROLES_OUTSIDE_SCHOOL",
   TARGET_MULTIROLE_PLATFORM_EXCEPTION: "TARGET_MULTIROLE_PLATFORM_EXCEPTION",
+  TARGET_ROLE_STATE_UNAVAILABLE: "TARGET_ROLE_STATE_UNAVAILABLE",
+  TARGET_LEGACY_ROLE_UNRESOLVED: "TARGET_LEGACY_ROLE_UNRESOLVED",
   RESOLUTION_UNAVAILABLE: "RESOLUTION_UNAVAILABLE",
 });
 
@@ -69,6 +71,34 @@ function requirePrimitive(tx, name) {
 }
 
 /**
+ * Droits effectifs de la cible quand elle n'a aucun rôle actif (SEC-AUTH-05, lib/liveRoleState.js),
+ * lus sous le verrou de son compte :
+ *  - historique user_roles présent  → « revoked » : aucun droit (rôles réellement retirés) ;
+ *  - absence d'historique établie   → « legacy » : compte jamais migré, son rôle de connexion
+ *    (users.role) s'applique intégralement et doit être couvert ;
+ *  - toute incertitude (primitive absente, erreur, réponse non booléenne, rôle de connexion
+ *    inconnu) → refus (fail-closed).
+ */
+async function resolveRolelessTarget(tx, target) {
+  if (typeof tx?.userHasRoleHistory !== "function") {
+    return { reason: ACCOUNT_CONTROL_REASON.TARGET_ROLE_STATE_UNAVAILABLE };
+  }
+  let history;
+  try {
+    history = await tx.userHasRoleHistory(target.id);
+  } catch {
+    return { reason: ACCOUNT_CONTROL_REASON.TARGET_ROLE_STATE_UNAVAILABLE };
+  }
+  if (history === true) return { status: "revoked", roleKeys: [] };
+  if (history !== false) return { reason: ACCOUNT_CONTROL_REASON.TARGET_ROLE_STATE_UNAVAILABLE };
+  const legacyKey = toRoleKey(target.role);
+  if (!legacyKey || !isKnownRoleKey(legacyKey)) {
+    return { reason: ACCOUNT_CONTROL_REASON.TARGET_LEGACY_ROLE_UNRESOLVED };
+  }
+  return { status: "legacy", roleKeys: [legacyKey] };
+}
+
+/**
  * Évalue (sans lever) le contrôle d'un compte tiers. `tx` : store clients lié à la transaction.
  * `assertTarget(lockedRow, roleKeys)` : contrôle tenant de l'appelant, rejoué sous verrou (lève).
  */
@@ -86,7 +116,15 @@ async function evaluateAccountControl(tx, principal, { operation, targetUserId, 
   const target = await requirePrimitive(tx, "getUserById")(targetId);
   if (!target) return { allowed: false, reason: ACCOUNT_CONTROL_REASON.TARGET_UNRESOLVED };
   const scopes = (await requirePrimitive(tx, "listActiveUserRoleScopes")(target.id)) ?? [];
-  const roleKeys = [...new Set(scopes.map((row) => toRoleKey(row.role_key)).filter(Boolean))].sort();
+  let roleKeys = [...new Set(scopes.map((row) => toRoleKey(row.role_key)).filter(Boolean))].sort();
+  let roleState = "active";
+  if (!roleKeys.length && String(target.id) !== actorId) {
+    // P0-01 (révision 2) : « aucun rôle actif » n'est pas « aucun droit ».
+    const roleless = await resolveRolelessTarget(tx, target);
+    if (roleless.reason) return { allowed: false, reason: roleless.reason, roleKeys: [] };
+    roleState = roleless.status;
+    roleKeys = roleless.roleKeys;
+  }
   if (typeof assertTarget === "function") await assertTarget(target, roleKeys);
 
   if (String(target.id) === actorId) {
@@ -94,7 +132,7 @@ async function evaluateAccountControl(tx, principal, { operation, targetUserId, 
     const state = await requirePrimitive(tx, "getDelegationActorState")(actorId);
     const status = asTrimmed(state?.status).toLowerCase();
     if (!state || !["active", "actif"].includes(status)) return { allowed: false, reason: "ACTOR_INACTIVE" };
-    return { allowed: true, self: true, roleKeys };
+    return { allowed: true, self: true, roleKeys, roleState };
   }
 
   const targetSchoolId = asTrimmed(target.school_id);
@@ -104,9 +142,10 @@ async function evaluateAccountControl(tx, principal, { operation, targetUserId, 
   }
   const school = targetSchoolId ? await requirePrimitive(tx, "getSchoolById")(targetSchoolId) : null;
 
-  if (!roleKeys.length) {
+  if (roleState === "revoked") {
+    // Rôles réellement retirés : la cible n'a aucun droit ; seul le droit de l'acteur compte.
     const decision = await evaluateActorAuthority(tx, principal, { operation, school });
-    return decision.allowed ? { allowed: true, roleKeys } : { ...decision, roleKeys };
+    return decision.allowed ? { allowed: true, roleKeys, roleState } : { ...decision, roleKeys, roleState };
   }
 
   const exceptions = [];
@@ -118,14 +157,14 @@ async function evaluateAccountControl(tx, principal, { operation, targetUserId, 
       lock: true,
       executionOnly: true,
     });
-    if (!decision.allowed) return { ...decision, roleKey, roleKeys };
+    if (!decision.allowed) return { ...decision, roleKey, roleKeys, roleState };
     if (decision.exception) exceptions.push(decision.exception);
   }
   // Exception plateforme : seulement pour un compte qui ne détient que ce rôle.
   if (exceptions.length && roleKeys.length !== 1) {
     return { allowed: false, reason: ACCOUNT_CONTROL_REASON.TARGET_MULTIROLE_PLATFORM_EXCEPTION, roleKeys };
   }
-  return { allowed: true, roleKeys, ...(exceptions.length ? { exception: exceptions[0] } : {}) };
+  return { allowed: true, roleKeys, roleState, ...(exceptions.length ? { exception: exceptions[0] } : {}) };
 }
 
 /** Lève 403 ACCOUNT_CONTROL_FORBIDDEN si le contrôle du compte n'est pas couvert. */
