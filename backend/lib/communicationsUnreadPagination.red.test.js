@@ -17,25 +17,18 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { Pool } = require("pg");
 const { list, unreadCount } = require("./communicationsNotificationsService");
 const { ensureClientsCanonicalBootstrap } = require("../db/clientsCanonicalBootstrap");
 const { guardPgPool } = require("./pgPoolGuard");
 
-const ROOT = path.resolve(__dirname, "../..");
 const DATABASE_URL = String(process.env.DATABASE_URL ?? "").trim();
 const SCHOOL = "b2000000-0000-4000-8000-000000000001";
 const USER = "b2000000-0000-4000-8000-000000000002";
 const SCHOOL_CODE = "SCH-PAG-A";
 const TOTAL = 51;
 const OLDEST_TITLE = "Notification la plus ancienne";
-
-function read(rel) {
-  return fs.readFileSync(path.join(ROOT, rel), "utf8");
-}
 
 function withDatabaseName(databaseUrl, databaseName) {
   const parsed = new URL(databaseUrl);
@@ -54,7 +47,10 @@ async function withIsolatedPg(run) {
   try {
     await pool.query("DROP SCHEMA public CASCADE");
     await pool.query("CREATE SCHEMA public");
-    await pool.query(read("backend/db/schema.sql"));
+    const { initializeVirginTenantSchema } = require("../db/tenantIntegrityFinal");
+    const integrity = await initializeVirginTenantSchema(pool);
+    assert.equal(integrity.installed, true, "fixture vierge requise");
+    assert.equal(integrity.ready, true);
     await ensureClientsCanonicalBootstrap(pool, { info() {}, error() {} });
     return { skipped: false, ...(await run(pool)) };
   } finally {
@@ -76,8 +72,8 @@ async function withStore(pool, fn) {
   const { createPostgresRepository } = require("../db/repositoryFactory");
   const repo = createPostgresRepository(pool.options.connectionString);
   guardPgPool(repo.pool);
-  await repo.init();
   try {
+    await repo.init();
     return await fn(repo.getClientsStore());
   } finally {
     await repo.close();

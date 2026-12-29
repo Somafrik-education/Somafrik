@@ -27,6 +27,8 @@ const URL_LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "0:0:0:0:0:
 const REMOTE_URL_MARKERS =
   /supabase|render\.com|neon\.tech|amazonaws|azure|cloudsql|preprod|production|somafrik_demo|demo\.somafrik|somafrik\.app/i;
 
+const { installCanonicalRbac, createLiveActor } = require("./delegationPgTestFixture");
+
 const SUPER_ADMIN = {
   role: "Super Administrateur Somafrik",
   schoolCode: "*",
@@ -175,6 +177,18 @@ async function main() {
               ($2, 'BI-2026-0001', 'Ecole Kanyosha', 'active', 'BI-EK-26-001')`,
       [cd.rows[0].id, bi.rows[0].id],
     );
+
+    // RBAC-PROFILS-01 / S1 : D4 relit les rôles vivants de l'acteur ; une session
+    // porte toujours l'identifiant d'un compte réel.
+    await installCanonicalRbac(pool);
+    SUPER_ADMIN.sub = await createLiveActor(pool, {
+      userCode: "USR-SUPER-U04", email: "super.u04.pg@test.local",
+      roleLabel: "Super Administrateur Somafrik", roleKey: "SUPER_ADMIN",
+    });
+    COUNTRY_ADMIN.sub = await createLiveActor(pool, {
+      userCode: "USR-PAYS-U04", email: "pays.u04.pg@test.local",
+      roleLabel: "Admin Pays", roleKey: "COUNTRY_ADMIN", profilePayload: { countryCode: "CD" },
+    });
 
     const repo = createRepo(pool);
     const store = createClientsPgStore(repo);

@@ -2,6 +2,20 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
+
+// RBAC-PROFILS-01 / S1 : D4 relit les rôles actifs des acteurs en base.
+const { getDelegationRootRepository: __d4Root, seedDelegationActors: __d4Seed } = require("./delegationTestRepository");
+let __d4RootRepo = null;
+require("node:test").before(async () => {
+  __d4RootRepo = await __d4Root();
+});
+const __D4_ACTORS = [
+  { userId: "super", roleKey: "SUPER_ADMIN", schoolId: null },
+  { userId: "admin-pays", roleKey: "COUNTRY_ADMIN", schoolId: null },
+  { userId: "admin-school", roleKey: "SCHOOL_ADMIN", schoolId: "school-cd" },
+  { userId: "admin-cd", roleKey: "SCHOOL_ADMIN", schoolId: "school-cd" },
+  { userId: "admin-bi", roleKey: "SCHOOL_ADMIN", schoolId: "school-bi" },
+];
 const fs = require("node:fs");
 const path = require("node:path");
 const { createClientsMemoryStore } = require("../db/clientsMemoryStore");
@@ -18,6 +32,10 @@ const CODE_LOGIN = "6654 1324";
 const CODE_MATRICULE = "CD-IN-61-26-00017";
 
 function buildStore() {
+  return __d4Seed(buildBareStore(), __d4RootRepo, __D4_ACTORS);
+}
+
+function buildBareStore() {
   return createClientsMemoryStore({
     platformSchools: [
       { id: "school-cd", code: "CD-2026-0001", name: "CD", countryId: "country-cd", countryCode: "CD" },

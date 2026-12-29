@@ -107,29 +107,31 @@ async function withIsolatedPg(run) {
   const url = withDatabaseName(DATABASE_URL, dbName);
   const pool = new Pool({ connectionString: url });
   try {
-    await pool.query("DROP SCHEMA public CASCADE");
-    await pool.query("CREATE SCHEMA public");
-    await pool.query(read("backend/db/schema.sql"));
+    const { initializeVirginTenantSchema } = require("../db/tenantIntegrityFinal");
+    const integrity = await initializeVirginTenantSchema(pool);
+    assert.equal(integrity.installed, true, "fixture vierge requise");
+    assert.equal(integrity.ready, true);
     await pool.query(PEDAGOGY_SCHEMA_SQL);
     await ensureClientsCanonicalBootstrap(pool, { info() {}, error() {} });
     return { skipped: false, ...(await run(pool)) };
   } finally {
     await pool.end();
     const drop = new Pool({ connectionString: withDatabaseName(DATABASE_URL, "postgres") });
-    await drop.query(
-      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`,
-      [dbName],
-    );
-    await drop.query(`DROP DATABASE IF EXISTS ${dbName}`);
-    await drop.end();
+    try {
+      const { waitForNoDatabaseSessions } = require("./pgTestLifecycle");
+      assert.equal(await waitForNoDatabaseSessions(drop, dbName), 0, "fixture encore connectée");
+      await drop.query(`DROP DATABASE IF EXISTS ${dbName}`);
+    } finally {
+      await drop.end();
+    }
   }
 }
 
 async function withRepo(pool, fn) {
   const { createPostgresRepository } = require("../db/repositoryFactory");
   const repo = createPostgresRepository(pool.options.connectionString);
-  await repo.init();
   try {
+    await repo.init();
     return await fn(repo);
   } finally {
     await repo.close();
@@ -687,7 +689,7 @@ test("RED-TT-21 — SCHOOL_ADMIN dont le rôle actif est dans une autre école n
   });
 });
 
-test("RED-TT-16 — AUDIT-COM-FINAL matrice 9/9", () => {
+test("RED-TT-16 — AUDIT-COM-FINAL matrice 15/15", () => {
   const schema = read("backend/db/communicationsNotificationsSchema.js");
   const teacherOutbox = read("backend/db/teacherReplacementOutbox.sql");
   const block = schema.slice(schema.indexOf("somafrik_enqueue_communication_event"), schema.indexOf("$$ LANGUAGE plpgsql"));
@@ -695,7 +697,10 @@ test("RED-TT-16 — AUDIT-COM-FINAL matrice 9/9", () => {
   wired.push(...[...teacherOutbox.matchAll(/v_event_type(?:\s+TEXT)?\s*:=\s*'([^']+)'/g)].map((m) => m[1]));
   const sweep = read("backend/lib/communicationsPaymentDueSweep.js");
   wired.push(...[...sweep.matchAll(/PD_EVENT = "([^"]+)"/g)].map((m) => m[1]));
+  // PEDAGO-PROGRESSION-01 / PR 3 : producteur applicatif (même transaction que la mutation).
+  wired.push(...[...read("backend/lib/pedagogicalProgressNotifications.js")
+    .matchAll(/: "(pedagogy\.(?:chapter|progress)\.[a-z_]+)"/g)].map((m) => m[1]));
   const mapped = [...new Set(wired)].map((t) => mapDispatcherEventToLotI(t)).filter(Boolean).sort();
-  assert.equal(mapped.length, 9);
+  assert.equal(mapped.length, 15);
   assert.deepEqual(LOT_I_EVENTS.filter((key) => !mapped.includes(key)).sort(), []);
 });

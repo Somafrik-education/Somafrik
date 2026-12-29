@@ -8,6 +8,13 @@ import { DataProvider } from "./context/DataContext";
 import { marketplaceEnabled } from "./lib/featureFlags";
 import {
   AdministrationLayout,
+  ClassJournalPage,
+  CourseProgramPage,
+  PedagogicalProgressSettingsPage,
+  StaffJournalPage,
+  SupervisionDashboardPage,
+  TeacherCoursesPage,
+  ValidationQueuePage,
   ReportCardCatalogAdminPage,
   ReportCardCatalogSchoolPage,
   CancellationRequestPage,
@@ -388,6 +395,55 @@ export default function App() {
             </PermissionRoute>
           }
         />
+        {/* PEDAGO-PROGRESSION-01 — progression pédagogique (personnel) et journal de classe (familles). */}
+        <Route
+          path="/progression-pedagogique"
+          element={
+            <PermissionRoute view="pedagogicalProgress">
+              <TeacherCoursesPage />
+            </PermissionRoute>
+          }
+        />
+        <Route
+          path="/progression-pedagogique/cours/:schoolCourseId"
+          element={
+            <PermissionRoute view="pedagogicalProgress">
+              <CourseProgramPage />
+            </PermissionRoute>
+          }
+        />
+        <Route
+          path="/progression-pedagogique/validation"
+          element={
+            <PermissionRoute view="pedagogicalValidation">
+              <ValidationQueuePage />
+            </PermissionRoute>
+          }
+        />
+        <Route
+          path="/progression-pedagogique/tableau-de-bord"
+          element={
+            <PermissionRoute view="pedagogicalProgress">
+              <SupervisionDashboardPage />
+            </PermissionRoute>
+          }
+        />
+        <Route
+          path="/progression-pedagogique/journal"
+          element={
+            <PermissionRoute view="pedagogicalProgress">
+              <StaffJournalPage />
+            </PermissionRoute>
+          }
+        />
+        <Route
+          path="/journal-de-classe"
+          element={
+            <PermissionRoute view="classJournal">
+              <ClassJournalPage />
+            </PermissionRoute>
+          }
+        />
         <Route path="/documents" element={<Navigate to="/administration/documents" replace />} />
         <Route
           path="/pays"
@@ -571,6 +627,14 @@ export default function App() {
             element={
               <PermissionRoute view="configuration">
                 <SettingsNotificationsPage />
+              </PermissionRoute>
+            }
+          />
+          <Route
+            path="progression-pedagogique"
+            element={
+              <PermissionRoute view="pedagogicalProgressSettings">
+                <PedagogicalProgressSettingsPage />
               </PermissionRoute>
             }
           />

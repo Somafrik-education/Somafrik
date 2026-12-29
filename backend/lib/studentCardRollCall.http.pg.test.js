@@ -2,6 +2,7 @@
 
 /**
  * CARTE-PR1 — appel collectif par carte, de bout en bout (HTTP + PostgreSQL isolé).
+ * CARTE-TEST-FLAKE-01 — identityLeaks ignore receipt/dedupKey opaques (faux positif « Bao »).
  */
 
 const assert = require("node:assert/strict");
@@ -398,13 +399,79 @@ async function main() {
         body,
         headers: operationKey === null ? headers : { "Idempotency-Key": operationKey, ...headers },
       });
-    const identityLeaks = (payload) => {
-      const rendered = JSON.stringify(payload);
-      return [
-        ...Object.values(S), STUDENT_B, ...Object.values(cards).flatMap((c) => [c.id, c.cardToken, c.cardToken.split(".")[1]]),
-        "RC-S1", "RC-S2", "Amina", "Kabila", "Bao", "Lutete", "RC-A1", "2e A",
-      ].filter((secret) => rendered.includes(secret));
+    const IDENTITY_SECRETS = [
+      ...Object.values(S), STUDENT_B, ...Object.values(cards).flatMap((c) => [c.id, c.cardToken, c.cardToken.split(".")[1]]),
+      "RC-S1", "RC-S2", "Amina", "Kabila", "Bao", "Lutete", "RC-A1", "2e A",
+    ];
+    const HUMAN_IDENTITY_MARKERS = ["Amina", "Kabila", "Bao", "Lutete", "RC-S1", "RC-S2", "RC-A1", "2e A"];
+    /**
+     * CARTE-TEST-FLAKE-01 — receipt (AES-GCM) et dedupKey (HMAC) sont opaques sur le fil :
+     * on vérifie la forme crypto, puis on les exclut du scan probabiliste par sous-chaîne
+     * (un ciphertext base64url peut contenir « Bao » sans fuite métier).
+     */
+    const assertOpaqueRollCallToken = (value, label) => {
+      assert.equal(typeof value, "string", `${label} doit être une chaîne`);
+      if (label === "receipt") {
+        assert.match(value, /^rc1\.[A-Za-z0-9_-]+$/, `${label} : format rc1.<base64url>`);
+        const claims = openReceipt(keys, value);
+        assert.ok(claims && typeof claims === "object", `${label} : AES-GCM ouvrable`);
+        const claimJson = JSON.stringify(claims);
+        for (const marker of HUMAN_IDENTITY_MARKERS) {
+          assert.equal(claimJson.includes(marker), false, `${label} claims sans marqueur humain ${marker}`);
+        }
+        assert.equal(Object.hasOwn(claims, "firstName") || Object.hasOwn(claims, "lastName"), false);
+      } else {
+        // dedupKey : HMAC tronqué — opacité = forme uniquement (pas de scan sous-chaîne).
+        assert.match(value, /^[A-Za-z0-9_-]{16,64}$/, `${label} : HMAC base64url`);
+      }
     };
+    const identityLeaks = (payload, { includeOpaqueFields = false } = {}) => {
+      const probe = { ...(payload && typeof payload === "object" ? payload : {}) };
+      if (!includeOpaqueFields) {
+        if (Object.hasOwn(probe, "receipt")) {
+          assertOpaqueRollCallToken(probe.receipt, "receipt");
+          delete probe.receipt;
+        }
+        if (Object.hasOwn(probe, "dedupKey")) {
+          assertOpaqueRollCallToken(probe.dedupKey, "dedupKey");
+          delete probe.dedupKey;
+        }
+      }
+      const rendered = JSON.stringify(probe);
+      return IDENTITY_SECRETS.filter((secret) => rendered.includes(secret));
+    };
+
+    // CARTE-TEST-FLAKE-01 — faux positif déterministe + contre-épreuve de fuite réelle.
+    {
+      const forcedBaoReceipt = `rc1.aaaBaobbb${"c".repeat(40)}`;
+      assert.ok(forcedBaoReceipt.includes("Bao"));
+      assert.ok(
+        IDENTITY_SECRETS.filter((s) => JSON.stringify({ receipt: forcedBaoReceipt, dedupKey: "d".repeat(32) }).includes(s))
+          .includes("Bao"),
+        "ancien contrôle JSON entier : faux positif Bao dans receipt opaque",
+      );
+      const sealed = sealReceipt(keys, {
+        sch: String(schoolA.id),
+        cls: classA1.id,
+        dt: "2026-10-06",
+        usr: USER_TEACHER,
+        ses: session(),
+        crd: cards.S2.id,
+        stu: S.S2,
+        mod: "teacher",
+        exp: Date.now() + 60_000,
+      });
+      assert.deepEqual(
+        identityLeaks({ status: "accepted", expiresAt: "2099-01-01T00:00:00.000Z", receipt: sealed, dedupKey: "e".repeat(32) }),
+        [],
+        "receipt/dedupKey opaques exclus après vérif crypto",
+      );
+      assert.ok(identityLeaks({ status: "accepted", firstName: "Bao" }).includes("Bao"), "fuite réelle firstName");
+      assert.ok(
+        identityLeaks({ status: "accepted", receipt: sealed, dedupKey: "f".repeat(32), firstName: "Bao" }).includes("Bao"),
+        "fuite réelle détectée même avec jetons opaques présents",
+      );
+    }
 
     // ---------- Autorisations et isolation ----------
     const X = session();

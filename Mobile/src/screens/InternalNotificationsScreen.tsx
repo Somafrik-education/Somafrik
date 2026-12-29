@@ -1,6 +1,6 @@
 import { formatDateTimeForDisplay } from "../lib/dates";
 import FormField from "../components/FormField";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -22,7 +22,7 @@ import { useInternalNotificationsUnreadCount } from "../lib/internalNotification
 import { resolveNotificationRecord, type AllowedPushDestination } from "../lib/pushNotificationDestinations";
 import {
   decideNotificationOpen,
-  openResolvedNotification,
+  openNotificationWithServerCheck,
   registeredRouteNamesOf,
 } from "../lib/notificationNavigationOpen";
 import { navigationRef } from "../navigation/rootNavigation";
@@ -32,6 +32,7 @@ import {
   archiveInternalNotification,
   createInternalNotification,
   downloadInternalNotificationAttachment,
+  getInternalNotification,
   listInternalNotifications,
   markInternalNotificationRead,
   uploadInternalNotificationAttachment,
@@ -54,6 +55,13 @@ function hasPermission(session: any, permission: string) {
 export default function InternalNotificationsScreen() {
   const { session, setSelectedStudentId } = useAuth();
   const { activeSchoolCode, requiresSchoolSelection } = useAdminData();
+  const notificationScope = useRef({ session, activeSchoolCode });
+  notificationScope.current = { session, activeSchoolCode };
+  const notificationMounted = useRef(false);
+  useLayoutEffect(() => {
+    notificationMounted.current = true;
+    return () => { notificationMounted.current = false; };
+  }, []);
   const [rows, setRows] = useState<InternalNotificationRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -156,21 +164,36 @@ export default function InternalNotificationsScreen() {
   }
 
   /** Même résolveur et mêmes contrôles que le Push (NOTIF-MOBILE-NAV). */
-  function openNavigationTarget(row: InternalNotificationRecord) {
-    const decision = openResolvedNotification(
+  async function openNavigationTarget(row: InternalNotificationRecord) {
+    const current = () => notificationMounted.current && notificationScope.current.session === session && notificationScope.current.activeSchoolCode === activeSchoolCode;
+    const decision = await openNotificationWithServerCheck(
       resolveNotificationRecord(row),
       session,
       {
         navigation: navigationRef,
         schoolCode: activeSchoolCode,
+        getCurrentSession: () => current() ? session : null,
         // Le centre marque lu avec mise à jour locale de la ligne et du compteur.
         markRead: row.readAt ? undefined : () => markRead(row),
         selectStudent: setSelectedStudentId,
+        // Pédagogie : relecture serveur réautorisée ; la ligne locale est remplacée (masquée si
+        // l'accès est perdu).
+        verifyNotification: async (notificationId, schoolCode) => {
+          const fresh = await getInternalNotification(notificationId, schoolCode);
+          if (current()) setRows((rows) => rows.map((item) => (item.id === row.id ? { ...item, ...fresh } : item)));
+          return fresh;
+        },
       },
       { onRefused: "stay" },
     );
+    if (!current()) return;
     if (!decision.ok) {
-      Alert.alert("Ouverture impossible", "Cette notification ne renvoie vers aucune ressource consultable.");
+      Alert.alert(
+        "Ouverture impossible",
+        decision.reason === "access_revoked"
+          ? "Cette ressource n'est plus accessible avec vos droits actuels."
+          : "Cette notification ne renvoie vers aucune ressource consultable.",
+      );
     }
   }
 

@@ -60,6 +60,16 @@ const TARGET_RESOURCES = Object.freeze({
     { key: "weeklySlotId", table: "course_schedule_weekly_slots" },
     { key: "classId", table: "classes" },
   ],
+  // PEDAGO-PROGRESSION-01 / PR 3 — un pointeur, jamais un droit : l'API de progression
+  // pédagogique réautorise à l'ouverture (rôle, cours affecté, lien parent canonique).
+  pedagogical_progress: [
+    { key: "chapterId", table: "pedago_chapters" },
+    { key: "programId", table: "pedago_programs" },
+    { key: "schoolCourseId", table: "school_courses" },
+    { key: "classId", table: "classes" },
+    // Enfant du destinataire (vue famille / élève) : même contrôle d'établissement.
+    { key: "studentId", table: "students" },
+  ],
 });
 
 const ALLOWED_TABLES = new Set(
@@ -103,6 +113,7 @@ async function collectForeignIds(tx, schoolId, idsByTable) {
  */
 async function sanitizeNavigationTargets(tx, schoolId, items) {
   if (!Array.isArray(items) || !items.length) return items;
+  await sanitizeConcernedStudents(tx, schoolId, items);
 
   const idsByTable = new Map();
   const inspected = [];
@@ -134,7 +145,53 @@ async function sanitizeNavigationTargets(tx, schoolId, items) {
   return items;
 }
 
+/**
+ * Élèves concernés exposés au destinataire (`concernedStudentIds`) : contrôle strict, un
+ * identifiant n'est servi que s'il désigne un élève existant de CET établissement (une requête
+ * pour toute la page). Invérifiable ⇒ retiré. Liste vide ⇒ champ supprimé.
+ */
+async function sanitizeConcernedStudents(tx, schoolId, items) {
+  const candidates = new Set();
+  for (const item of items) {
+    if (!item || !("concernedStudentIds" in item)) continue;
+    for (const value of Array.isArray(item.concernedStudentIds) ? item.concernedStudentIds : []) {
+      const id = verifiableId(value);
+      if (id) candidates.add(id.toLowerCase());
+    }
+  }
+  let local = new Set();
+  if (candidates.size) {
+    try {
+      const rows = await tx.all(
+        "SELECT id::text AS id FROM students WHERE id = ANY($1::uuid[]) AND school_id = $2::uuid",
+        [[...candidates], schoolId],
+      );
+      local = new Set(rows.map((row) => String(row.id).toLowerCase()));
+    } catch {
+      local = new Set();
+    }
+  }
+  for (const item of items) {
+    if (!item || !("concernedStudentIds" in item)) continue;
+    const kept = (Array.isArray(item.concernedStudentIds) ? item.concernedStudentIds : [])
+      .map((value) => verifiableId(value))
+      .filter((id) => id && local.has(id.toLowerCase()));
+    if (kept.length) item.concernedStudentIds = kept;
+    else delete item.concernedStudentIds;
+  }
+}
+
+/**
+ * Contrôle d'une cible avant envoi Push : même règle que la lecture interne. Renvoie la cible
+ * telle quelle, ou `{}` si un identifiant désigne une ressource d'un autre établissement.
+ */
+async function sanitizeNavigationTarget(tx, schoolId, navigationTarget) {
+  const [item] = await sanitizeNavigationTargets(tx, schoolId, [{ navigationTarget: navigationTarget ?? {} }]);
+  return item.navigationTarget ?? {};
+}
+
 module.exports = {
   TARGET_RESOURCES,
   sanitizeNavigationTargets,
+  sanitizeNavigationTarget,
 };

@@ -19,6 +19,9 @@ export function studentCardEnrollmentAccess(session: SessionLike) {
   // Exact token checks hid NFC from authorized school staff when the live rights
   // were expressed as Élèves:CRUD or other equivalent grants.
   // This does not grant rights: the server remains authoritative for NFC writes.
+  // No implicit role-default grants for card enrollment if live rights are missing.
+  const permissions = session.permissions ?? session.user?.permissions;
+  if (!Array.isArray(permissions)) return { canRead: false, canUpdate: false };
   const canRead = hasSecurityPermission(session, "Élèves", "READ");
   return {
     canRead,

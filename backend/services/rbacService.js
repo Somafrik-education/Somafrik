@@ -1,5 +1,6 @@
 const seedData = require("../data");
 const { COURSE_ROUTE_PERMISSIONS } = require("../lib/coursesRbacPolicy");
+const { PEDAGOGICAL_PROGRESS_ROUTE_PERMISSIONS } = require("../lib/pedagogicalProgressRbacPolicy");
 const { isPlatformPersonalDataForbidden } = require("../lib/platformPersonalDataGuard");
 const { isSchoolFinanceForbiddenForSuperadmin } = require("../lib/financeSchoolScope");
 const { omitAllPrivilegesForUnboundSchoolDomain } = require("../lib/allPrivilegesSchoolDomainDeny");
@@ -24,6 +25,8 @@ const MESSAGE_WRITE_ALIASES = ["Messages parents"];
 
 const routePermissions = {
   ...COURSE_ROUTE_PERMISSIONS,
+  // PEDAGO-PROGRESSION-01 : un jeton par route, aucun privilège plateforme.
+  ...PEDAGOGICAL_PROGRESS_ROUTE_PERMISSIONS,
   "POST /api/mobile/push-devices/test": ["Push:TEST", "ALL_PRIVILEGES"],
   "POST /api/users/:id/reset-password": [
     "Utilisateurs:UPDATE",

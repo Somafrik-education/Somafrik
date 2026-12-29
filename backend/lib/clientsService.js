@@ -63,7 +63,46 @@ const {
   sqlOneFromStore,
 } = require("./usersSchoolScope");
 
+const {
+  assertDelegationWithinAuthority,
+  recordDelegationRefusal,
+} = require("./delegationGuard");
+const { assertAccountControl, recordAccountControlRefusal } = require("./accountControlGuard");
+
 const SCHOOL_ADMIN_ROLE = "Admin School";
+
+/** RBAC-PROFILS-01 / S1 : rôles famille liés à un objet métier, hors D4 (arbitrage CTO). */
+const DELEGATION_FAMILY_ROLE_KEYS = Object.freeze(["PARENT", "STUDENT"]);
+
+async function withDelegationAudit(store, principal, operation, target, auditMeta, run) {
+  try {
+    return await run();
+  } catch (error) {
+    const refusal = {
+      operation,
+      targetUserId: target?.id ?? null,
+      schoolCode: asTrimmed(target?.school_login_code || target?.school_code || target?.schoolCode),
+      auditMeta,
+    };
+    await recordDelegationRefusal(store, principal, error, refusal);
+    // RBAC-PROFILS-01 / S1-BIS : refus de contrôle de compte, journalisé après le rollback.
+    await recordAccountControlRefusal(store, principal, error, { ...refusal, operation: error?.details?.operation ?? operation });
+    throw error;
+  }
+}
+
+/** Identifiant de connexion normalisé (un changement réel seulement déclenche le contrôle). */
+function loginIdentityValue(value) {
+  return asTrimmed(value).toLowerCase();
+}
+
+async function lockDelegationParties(tx, principal, targetUserId) {
+  if (typeof tx.lockUsersForDelegation === "function") {
+    await tx.lockUsersForDelegation([actorUserId(principal), targetUserId].filter(Boolean));
+  } else if (typeof tx.lockUserById === "function") {
+    await tx.lockUserById(targetUserId);
+  }
+}
 const PENDING_VALIDATION_STATUS = "En attente de validation";
 const PROVISIONABLE_ROLE_KEYS = Object.freeze(["COUNTRY_ADMIN", "SCHOOL_ADMIN"]);
 const COUNTRY_ADMIN_KEY = "COUNTRY_ADMIN";
@@ -356,7 +395,7 @@ async function provisionUser(store, rawPayload, principal, auditMeta) {
     throw createClientsError(400, "Prénom et nom obligatoires.");
   }
 
-  return store.withTransaction(async (tx) => {
+  return withDelegationAudit(store, principal, "provision", { schoolCode }, auditMeta, () => store.withTransaction(async (tx) => {
     if (typeof tx.getCountryByCode !== "function") {
       throw createClientsError(500, "Validation pays indisponible dans la transaction.");
     }
@@ -374,6 +413,11 @@ async function provisionUser(store, rawPayload, principal, auditMeta) {
       await assertSchoolInPrincipalCountry(tx, principal, schoolCode);
       assertRequestedCountryMatchesSchool(school, requestedCountry);
     }
+
+    // RBAC-PROFILS-01 / S1 (D4, révision 4) : AVANT toute écriture, l'acteur est
+    // verrouillé puis relu (statut, rôle plateforme, pays, droit de provisionner) ;
+    // une suspension ou un retrait concurrent est sérialisé avant la décision.
+    await assertDelegationWithinAuthority(tx, principal, { operation: "provision", targetRoleKey: roleKey, school });
 
     const temporaryPassword = asTrimmed(payload.temporaryPassword) || generateTemporaryPassword();
     const userCode = await allocateUserCode(tx);
@@ -481,7 +525,7 @@ async function provisionUser(store, rawPayload, principal, auditMeta) {
       temporaryPassword,
       hasTemporaryPassword: true,
     };
-  });
+  }));
 }
 
 async function updateUser(store, userId, rawPatch, principal, auditMeta) {
@@ -499,15 +543,58 @@ async function updateUser(store, userId, rawPatch, principal, auditMeta) {
   assertSafeUserPatch(attached, existing, patch);
   assertPendingValidationMutation(attached, existing, patch);
 
-  return store.withTransaction(async (tx) => {
-    const locked = await tx.getUserById(userId);
-    if (!locked) {
+  const requestedStatus = patch.status ? toDbStatus(patch.status) : null;
+  return withDelegationAudit(store, principal, "reactivate", existing, auditMeta, () => store.withTransaction(async (tx) => {
+    // RBAC-PROFILS-01 / S1-BIS révision 2 (P0-02) : acteur et cible verrouillés (ordre stable)
+    // AVANT toute lecture servant à une décision ou à une écriture. Toute valeur réécrite
+    // (identifiants, statut, nom…) provient de la ligne verrouillée : aucune écriture obsolète,
+    // aucune réactivation involontaire, aucun écrasement d'un changement concurrent.
+    if (typeof tx.lockUsersForDelegation !== "function" && typeof tx.lockUserById !== "function") {
+      throw createClientsError(503, "Verrouillage du compte indisponible.", "USER_LOCK_UNAVAILABLE");
+    }
+    await lockDelegationParties(tx, principal, existing.id);
+    const locked = await tx.getUserById(existing.id);
+    if (!locked || String(locked.id) !== String(existing.id)) {
       throw createClientsError(404, "Utilisateur introuvable.", CLIENTS_ERROR.USER_NOT_FOUND);
+    }
+    // Contrôles préalables rejoués sur l'état verrouillé (périmètre, rôle hérité, validation).
+    const lockedRoleKeys = await loadRoleKeys(tx, locked.id);
+    assertUsersTargetAccess(attached, { ...targetFromUserRow(locked), roleKeys: lockedRoleKeys });
+    assertSafeUserPatch(attached, locked, patch);
+    assertPendingValidationMutation(attached, locked, patch);
+
+    // RBAC-PROFILS-01 / S1 (D4) : réactiver un compte lui rend ses rôles ; chacun doit
+    // rester dans l'autorité de l'acteur (rôles famille : hors D4, arbitrage CTO).
+    if (requestedStatus === "active" && asTrimmed(locked.status).toLowerCase() !== "active") {
+      const lockedKeys =
+        typeof tx.listActiveUserRoleKeys === "function" ? await tx.listActiveUserRoleKeys(locked.id) : [];
+      // Révision 4 : périmètre de la cible revalidé sur la ligne verrouillée.
+      assertUsersTargetAccess(attached, { ...targetFromUserRow(locked), roleKeys: lockedKeys });
+      const school =
+        locked.school_id && typeof tx.getSchoolById === "function" ? await tx.getSchoolById(locked.school_id) : null;
+      for (const key of lockedKeys.map((value) => toRoleKey(value))) {
+        if (DELEGATION_FAMILY_ROLE_KEYS.includes(key)) continue;
+        await assertDelegationWithinAuthority(tx, principal, { operation: "reactivate", targetRoleKey: key, school });
+      }
     }
 
     const profile = mergeUserProfileForUpdate(parsePayload(locked.profile_payload), patch);
     const nextEmail = patch.email !== undefined ? asTrimmed(patch.email) : locked.email;
     const nextPhone = patch.phone !== undefined ? asTrimmed(patch.phone) : locked.phone;
+
+    // RBAC-PROFILS-01 / S1-BIS : email et téléphone sont des identifiants de connexion ; les
+    // modifier sur le compte d'un tiers exige d'en couvrir tous les droits (contrôle du compte).
+    // Les données civiles (nom, genre, naissance, photo) gardent leur contrat.
+    if (
+      loginIdentityValue(nextEmail) !== loginIdentityValue(locked.email) ||
+      loginIdentityValue(nextPhone) !== loginIdentityValue(locked.phone)
+    ) {
+      await assertAccountControl(tx, principal, {
+        operation: "updateLoginIdentity",
+        targetUserId: locked.id,
+        assertTarget: (row, keys) => assertUsersTargetAccess(attached, { ...targetFromUserRow(row), roleKeys: keys }),
+      });
+    }
 
     await assertUniqueUserLoginIdentity(tx, {
       schoolId: locked.school_id,
@@ -544,7 +631,7 @@ async function updateUser(store, userId, rawPatch, principal, auditMeta) {
       newValue: hydrateUser(saved, roleKeys),
     });
     return hydrateUser(saved, roleKeys);
-  });
+  }));
 }
 
 async function reassignUserSchool(store, userId, rawPayload, principal, auditMeta) {
@@ -564,10 +651,8 @@ async function reassignUserSchool(store, userId, rawPayload, principal, auditMet
   assertSchoolScope(principal, schoolCode);
   await assertSchoolInPrincipalCountry(store, principal, schoolCode);
 
-  return store.withTransaction(async (tx) => {
-    if (typeof tx.lockUserById === "function") {
-      await tx.lockUserById(userId);
-    }
+  return withDelegationAudit(store, principal, "reassign", { id: userId, schoolCode }, auditMeta, () => store.withTransaction(async (tx) => {
+    await lockDelegationParties(tx, principal, userId);
     const locked = await tx.getUserById(userId);
     if (!locked) {
       throw createClientsError(404, "Utilisateur introuvable.", CLIENTS_ERROR.USER_NOT_FOUND);
@@ -613,6 +698,12 @@ async function reassignUserSchool(store, userId, rawPayload, principal, auditMet
       );
     }
 
+    // RBAC-PROFILS-01 / S1 (D4) : chaque rôle transféré doit relever de l'autorité de l'acteur
+    // dans l'établissement d'arrivée (exception plateforme bornée, vérifiée en base).
+    for (const key of roleKeys.map((value) => toRoleKey(value))) {
+      await assertDelegationWithinAuthority(tx, principal, { operation: "reassign", targetRoleKey: key, school });
+    }
+
     const { assertCanonicalStudentRolesLocked } = require("./studentRoleLock");
     await assertCanonicalStudentRolesLocked(tx, locked.id, { operation: "reassign" });
 
@@ -642,7 +733,7 @@ async function reassignUserSchool(store, userId, rawPayload, principal, auditMet
     });
 
     return hydrateUser(saved, afterKeys);
-  });
+  }));
 }
 
 async function createContact(store, rawPayload, principal, auditMeta) {

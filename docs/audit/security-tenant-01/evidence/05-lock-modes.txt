@@ -1,0 +1,48 @@
+# Verrous — chaque instruction mesurée seule, dans sa propre transaction (ROLLBACK) ; scénarios concurrents synchronisés sur pg_locks
+# PostgreSQL : 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
+# Backend : inchangé depuis develop@1d3429d93b5fd3245e33c3e02628b14d50e37c26 ; scripts d'audit : docs/audit/security-tenant-01 (arbre de travail)
+# Bases jetables locales, suffixe 65899a65 (supprimées en fin d'exécution)
+
+Rappel : un verrou de table est conservé jusqu'à la fin de la transaction (COMMIT ou ROLLBACK).
+
+## L1 CREATE UNIQUE INDEX (non CONCURRENTLY) sur le parent
+classes | ShareLock
+## L2 ADD FOREIGN KEY … NOT VALID seul
+subjects | AccessShareLock
+subjects | ShareRowExclusiveLock
+teacher_assignments | AccessShareLock
+teacher_assignments | ShareRowExclusiveLock
+## L3 ADD FOREIGN KEY validée immédiatement
+subjects | AccessShareLock
+subjects | RowShareLock
+subjects | ShareRowExclusiveLock
+teacher_assignments | AccessShareLock
+teacher_assignments | ShareRowExclusiveLock
+## L4 VALIDATE CONSTRAINT seul (contrainte NOT VALID déjà commitée)
+subjects | AccessShareLock
+subjects | RowShareLock
+teacher_assignments | AccessShareLock
+teacher_assignments | ShareUpdateExclusiveLock
+## L5 ADD … NOT VALID puis VALIDATE dans la MÊME transaction
+subjects | AccessShareLock
+subjects | RowShareLock
+subjects | ShareRowExclusiveLock
+teacher_assignments | AccessShareLock
+teacher_assignments | ShareRowExclusiveLock
+teacher_assignments | ShareUpdateExclusiveLock
+
+## L6 Rétention jusqu'au COMMIT : S1 = ADD … NOT VALID non commité ; S2 (lock_timeout 1s)
+S1 : ShareRowExclusiveLock sur teacher_assignments acquis et détenu (synchronisé sur pg_locks, sans sleep)
+S2 INSERT teacher_assignments : ERROR:  canceling statement due to lock timeout
+S2 SELECT teacher_assignments : OK
+S2 UPDATE subjects (parent) : ERROR:  canceling statement due to lock timeout
+S2 SELECT subjects (parent) : OK
+
+## L7 VALIDATE n'empêche pas les écritures : S1 = VALIDATE non commité ; S2 INSERT
+S1 : ShareUpdateExclusiveLock sur teacher_assignments acquis et détenu (synchronisé sur pg_locks, sans sleep)
+S2 INSERT teacher_assignments : OK
+
+## L8 lock_timeout côté migration : S1 = écriture non commitée sur teacher_assignments ; S2 = ADD … NOT VALID
+S1 : RowExclusiveLock sur teacher_assignments acquis et détenu (synchronisé sur pg_locks, sans sleep)
+S2 ADD FK NOT VALID : ERROR:  canceling statement due to lock timeout
+contrainte t01l_fk présente après échec : 0

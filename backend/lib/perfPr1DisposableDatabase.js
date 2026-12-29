@@ -60,7 +60,7 @@ function loadPool(connectionString) {
   return new Pool({ connectionString });
 }
 
-async function createOwnedDisposableDatabase(databaseUrl, name = newDisposableName()) {
+async function createOwnedDisposableDatabase(databaseUrl, name = newDisposableName(), { tenantSchema = false } = {}) {
   const databaseName = assertDisposableDatabaseName(name, databaseUrl);
   const token = `${process.pid}:${randomBytes(8).toString("hex")}`;
   const admin = loadPool(maintenanceUrl(databaseUrl));
@@ -75,6 +75,12 @@ async function createOwnedDisposableDatabase(databaseUrl, name = newDisposableNa
   }
   const pool = loadPool(withDatabaseName(databaseUrl, databaseName));
   try {
+    // Option du banc uniquement, après CREATE DATABASE réussi, avant le marqueur.
+    if (tenantSchema) {
+      const { initializeVirginTenantSchema } = require("../db/tenantIntegrityFinal");
+      const status = await initializeVirginTenantSchema(pool);
+      if (!status.installed || !status.ready) throw refusal("PERF_PR1_DATABASE_REFUSED", "Schéma neuf non conforme.");
+    }
     await pool.query(
       `CREATE TABLE perf_pr1_disposable_marker (
          created_by text PRIMARY KEY,

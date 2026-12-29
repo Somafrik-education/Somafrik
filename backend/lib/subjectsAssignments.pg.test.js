@@ -148,6 +148,9 @@ async function setupFixture(pool) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_school_courses_class_subject_active
+      ON school_courses (school_id, class_id, subject_id)
+      WHERE status = 'active';
   `);
   await pool.query(`
     ALTER TABLE schools ADD COLUMN IF NOT EXISTS login_code TEXT;
