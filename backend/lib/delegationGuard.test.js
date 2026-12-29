@@ -33,6 +33,7 @@ test("droit d'opération : chaque écriture est rattachée à la clé de sa rout
   const { RbacService } = require("../services/rbacService");
   const service = new RbacService();
   for (const [operation, routeKey] of Object.entries(OPERATION_ROUTE_KEYS)) {
+    if (operation === "updateTeacherLoginIdentity") continue; // module Enseignants : test dédié ci-dessous
     assert.ok(service.canAccess({ role: "Admin School", permissions: ["Utilisateurs:UPDATE", "Utilisateurs:CREATE"] }, routeKey), operation);
     assert.equal(service.canAccess({ role: "Admin School", permissions: ["Utilisateurs:READ"] }, routeKey), false, operation);
   }
@@ -45,4 +46,12 @@ test("création d'enseignant : exige Utilisateurs:CREATE, l'attribution exige Ut
   const updateOnly = { role: "Admin School", permissions: ["Utilisateurs:READ", "Utilisateurs:UPDATE"] };
   assert.equal(service.canAccess(updateOnly, OPERATION_ROUTE_KEYS.grant), true);
   assert.equal(service.canAccess(updateOnly, OPERATION_ROUTE_KEYS.createTeacher), false);
+});
+
+test("S1-BIS : identifiant de connexion d'un enseignant rattaché à la route du module Enseignants", () => {
+  const { RbacService } = require("../services/rbacService");
+  const service = new RbacService();
+  const routeKey = OPERATION_ROUTE_KEYS.updateTeacherLoginIdentity;
+  assert.equal(service.canAccess({ role: "Préfet des études", permissions: ["Enseignants:UPDATE"] }, routeKey), true);
+  assert.equal(service.canAccess({ role: "Préfet des études", permissions: ["Enseignants:READ", "Utilisateurs:UPDATE"] }, routeKey), false);
 });

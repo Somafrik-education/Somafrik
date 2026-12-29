@@ -90,6 +90,7 @@ async function createTeacherIdentityFromUsers(repository, payload, principal, au
 }
 
 module.exports = {
+  resolveTransactionalClientsStore,
   TEACHER_ROLE_LABEL,
   createTeacherIdentityFromUsers,
   createTeacherIdentityOnStore,

@@ -242,6 +242,21 @@ function createClientsPgStore(repo) {
         );
         return rows.map((row) => row.role_key);
       },
+      /**
+       * RBAC-PROFILS-01 / S1-BIS : rôles actifs d'un compte AVEC leur établissement
+       * (null = rôle plateforme), relus dans la transaction après verrouillage.
+       */
+      async listActiveUserRoleScopes(userId) {
+        const id = uuidOrNull(userId);
+        if (!id) return [];
+        return all(
+          `SELECT role_key, school_id::text AS school_id
+           FROM user_roles
+           WHERE user_id = $1::uuid AND status = 'active' AND revoked_at IS NULL
+           ORDER BY role_key, school_id`,
+          [id],
+        );
+      },
       /** SEC-AUTH-05 — le compte a-t-il au moins un enregistrement user_roles (actif ou retiré) ? */
       async userHasRoleHistory(userId) {
         const id = String(userId ?? "").trim();

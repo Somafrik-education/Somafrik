@@ -93,7 +93,19 @@ const SCHOOL_ADMIN_DELEGATION_AUTHORITY = Object.freeze({
   TEACHER: Object.freeze(["Notes:CREATE"]),
 });
 
-const DELEGATION_OPERATIONS = Object.freeze(["grant", "revoke", "provision", "reassign", "reactivate", "catalogue"]);
+const DELEGATION_OPERATIONS = Object.freeze([
+  "grant",
+  "revoke",
+  "provision",
+  "reassign",
+  "reactivate",
+  "catalogue",
+  // RBAC-PROFILS-01 / S1-BIS : contrôle d'un compte tiers (accountControlGuard), droits
+  // d'EXÉCUTION seuls (aucune autorité de délégation).
+  "resetPassword",
+  "updateLoginIdentity",
+  "updateTeacherLoginIdentity",
+]);
 
 /**
  * Révision 4 : droit d'effectuer l'opération elle-même, revalidé dans la transaction
@@ -110,6 +122,10 @@ const OPERATION_ROUTE_KEYS = Object.freeze({
   // Révision 5 : la création d'un enseignant (identité + attribution TEACHER) exige
   // AUSSI le droit de création, revalidé sous verrou avec celui d'attribution.
   createTeacher: "POST /api/backoffice/users/create-teacher",
+  // S1-BIS : chaque opération de contrôle de compte est rattachée à la clé de sa route.
+  resetPassword: "POST /api/users/:id/reset-password",
+  updateLoginIdentity: "PATCH /api/backoffice/users/:userId",
+  updateTeacherLoginIdentity: "PATCH /api/teachers/:teacherCode",
 });
 
 /** Opérations dont le droit est exigé : l'opération elle-même + celles imposées par le serveur. */
@@ -341,7 +357,11 @@ async function revalidatePlatformActor(tx, principal, { operations, platformKey,
  * Évalue (sans lever) la délégation d'un rôle. `lock` : verrouillage transactionnel.
  * @returns {Promise<{allowed: boolean, reason?: string, excess?: object[], exception?: string}>}
  */
-async function evaluateDelegation(tx, principal, { operation, targetRoleKey, requestedRole, school, lock = true, alsoRequire = [] }) {
+async function evaluateDelegation(
+  tx,
+  principal,
+  { operation, targetRoleKey, requestedRole, school, lock = true, alsoRequire = [], executionOnly = false },
+) {
   if (!DELEGATION_OPERATIONS.includes(operation)) {
     throw new Error(`opération de délégation inconnue : ${operation}`);
   }
@@ -450,7 +470,10 @@ async function evaluateDelegation(tx, principal, { operation, targetRoleKey, req
   }
 
   const targetRow = catalog.resolve(targetKey);
+  // S1-BIS : un contrôle de compte se mesure aux droits d'EXÉCUTION de l'acteur ;
+  // l'autorité de délégation de l'Admin School n'en est pas un.
   const authority =
+    !executionOnly &&
     carriers.some((carrier) => carrier.roleKey === "SCHOOL_ADMIN") &&
     toRoleKey(targetRow?.role_code ?? targetRow?.roleCode) === targetKey &&
     Object.prototype.hasOwnProperty.call(SCHOOL_ADMIN_DELEGATION_AUTHORITY, targetKey)
@@ -478,6 +501,44 @@ async function evaluateDelegation(tx, principal, { operation, targetRoleKey, req
     targetScope,
     ...(delegatedByAuthority.length ? { exception: "SCHOOL_ADMIN_DELEGATION_AUTHORITY", delegatedByAuthority } : {}),
   };
+}
+
+/**
+ * RBAC-PROFILS-01 / S1-BIS — autorité de l'acteur seule (cible sans aucun rôle actif) :
+ * compte verrouillé et relu (statut), rôles relus dans l'établissement, portées RBAC
+ * verrouillées, droit d'effectuer l'opération. Aucune comparaison de droits (la cible n'en a pas).
+ */
+async function evaluateActorAuthority(tx, principal, { operation, school }) {
+  if (!DELEGATION_OPERATIONS.includes(operation)) {
+    throw new Error(`opération de délégation inconnue : ${operation}`);
+  }
+  const actorId = actorIdOf(principal);
+  if (!actorId) return { allowed: false, reason: DELEGATION_REASON.ACTOR_UNRESOLVED };
+  const actor = await lockAndReadActor(tx, actorId);
+  if (actor.reason) return { allowed: false, reason: actor.reason };
+  const schoolId = asTrimmed(school?.id);
+  const schoolCode = asTrimmed(school?.school_code ?? school?.schoolCode ?? school?.code);
+  if (!schoolId || !schoolCode || schoolCode === "*") {
+    return { allowed: false, reason: DELEGATION_REASON.TARGET_SCHOOL_UNRESOLVED };
+  }
+  const listForSchool = requirePrimitive(tx, "listActiveUserRoleKeysForSchool");
+  const actorKeys = [...new Set(((await listForSchool(actorId, schoolId)) ?? []).map((key) => toRoleKey(key)).filter(Boolean))];
+  if (!actorKeys.length) return { allowed: false, reason: DELEGATION_REASON.ACTOR_NOT_IN_TARGET_SCHOOL };
+  const lockScopes = requirePrimitive(tx, "lockDelegationRbacScopes");
+  const countryId = asTrimmed(school?.country_id ?? school?.countryId) || null;
+  const keys = [];
+  for (const roleKey of actorKeys) {
+    keys.push(functionalRbacScopeLockKey({ roleKey, scopeType: "global", countryId: null, schoolId: null }));
+    if (countryId) keys.push(functionalRbacScopeLockKey({ roleKey, scopeType: "country", countryId, schoolId: null }));
+    keys.push(functionalRbacScopeLockKey({ roleKey, scopeType: "school", countryId, schoolId }));
+  }
+  await lockScopes([...new Set(keys)].sort());
+  const repo = requirePrimitive(tx, "delegationRepository")();
+  if (!repo) return { allowed: false, reason: DELEGATION_REASON.RESOLUTION_UNAVAILABLE };
+  if (!(await actorHoldsOperationRight(repo, principal, [operation], actorKeys, { schoolId, schoolCode }))) {
+    return { allowed: false, reason: DELEGATION_REASON.ACTOR_NOT_AUTHORIZED };
+  }
+  return { allowed: true, actorRoleKeys: actorKeys };
 }
 
 /** Lève 403 PRIVILEGE_ESCALATION si la délégation n'est pas couverte. */
@@ -539,6 +600,7 @@ module.exports = {
   indexCatalog,
   grantKeyOfCatalogRole,
   evaluateDelegation,
+  evaluateActorAuthority,
   assertDelegationWithinAuthority,
   recordDelegationRefusal,
   isPrivilegeEscalationError,

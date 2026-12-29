@@ -1,0 +1,68 @@
+acteur \ cible : jetons de la cible non détenus par l'acteur
+SCHOOL_ADMIN -> SUPER_ADMIN : 16 manquants (Pays:CREATE, Pays:READ, Pays:UPDATE, Pays:DELETE, Établissements:CREATE, Établissements:READ, …)
+SCHOOL_ADMIN -> COUNTRY_ADMIN : 9 manquants (Pays:READ, Pays:UPDATE, Établissements:CREATE, Établissements:READ, Établissements:UPDATE, Établissements:DELETE, …)
+SCHOOL_ADMIN -> PRINCIPAL : 3 manquants (Affectations:DELETE, Notes:CREATE, Bulletins:DELETE)
+SCHOOL_ADMIN -> PROVISEUR : 3 manquants (Affectations:DELETE, Notes:CREATE, Bulletins:DELETE)
+SCHOOL_ADMIN -> PREFET_ETUDES : 4 manquants (Enseignants:DELETE, Affectations:DELETE, Notes:CREATE, Bulletins:DELETE)
+SCHOOL_ADMIN -> SECRETARY : COUVERT
+SCHOOL_ADMIN -> ACCOUNTANT : COUVERT
+SCHOOL_ADMIN -> SUPERVISOR : COUVERT
+SCHOOL_ADMIN -> TEACHER : 1 manquants (Notes:CREATE)
+SCHOOL_ADMIN -> PARENT : COUVERT
+SCHOOL_ADMIN -> STUDENT : COUVERT
+PRINCIPAL -> SUPER_ADMIN : 26 manquants (Pays:CREATE, Pays:READ, Pays:UPDATE, Pays:DELETE, Établissements:CREATE, Établissements:READ, …)
+PRINCIPAL -> COUNTRY_ADMIN : 10 manquants (Pays:READ, Pays:UPDATE, Établissements:CREATE, Établissements:READ, Établissements:UPDATE, Établissements:DELETE, …)
+PRINCIPAL -> SCHOOL_ADMIN : 19 manquants (Abonnements:READ, Contacts:CREATE, Contacts:UPDATE, Contacts:DELETE, Relations:CREATE, Relations:UPDATE, …)
+PRINCIPAL -> PROVISEUR : 1 manquants (Années Académiques:UPDATE)
+PRINCIPAL -> PREFET_ETUDES : 2 manquants (Enseignants:UPDATE, Enseignants:DELETE)
+PRINCIPAL -> SECRETARY : 1 manquants (Abonnements:READ)
+PRINCIPAL -> ACCOUNTANT : 1 manquants (Impayés:READ)
+PRINCIPAL -> SUPERVISOR : COUVERT
+PRINCIPAL -> TEACHER : COUVERT
+PRINCIPAL -> PARENT : COUVERT
+PRINCIPAL -> STUDENT : COUVERT
+PROVISEUR -> SUPER_ADMIN : 28 manquants (Pays:CREATE, Pays:READ, Pays:UPDATE, Pays:DELETE, Établissements:CREATE, Établissements:READ, …)
+PROVISEUR -> COUNTRY_ADMIN : 13 manquants (Pays:READ, Pays:UPDATE, Établissements:CREATE, Établissements:READ, Établissements:UPDATE, Établissements:DELETE, …)
+PROVISEUR -> SCHOOL_ADMIN : 24 manquants (Abonnements:READ, Contacts:CREATE, Contacts:UPDATE, Contacts:DELETE, Relations:CREATE, Relations:UPDATE, …)
+PROVISEUR -> PRINCIPAL : 6 manquants (Utilisateurs:CREATE, Utilisateurs:UPDATE, Utilisateurs:DELETE, Paiements:CREATE, Paiements:UPDATE, Paiements:DELETE)
+PROVISEUR -> PREFET_ETUDES : 2 manquants (Enseignants:UPDATE, Enseignants:DELETE)
+PROVISEUR -> SECRETARY : 4 manquants (Abonnements:READ, Paiements:CREATE, Paiements:UPDATE, Paiements:DELETE)
+PROVISEUR -> ACCOUNTANT : 4 manquants (Paiements:CREATE, Paiements:UPDATE, Paiements:DELETE, Impayés:READ)
+PROVISEUR -> SUPERVISOR : COUVERT
+PROVISEUR -> TEACHER : COUVERT
+PROVISEUR -> PARENT : COUVERT
+PROVISEUR -> STUDENT : COUVERT
+PREFET_ETUDES -> SUPER_ADMIN : 29 manquants (Pays:CREATE, Pays:READ, Pays:UPDATE, Pays:DELETE, Établissements:CREATE, Établissements:READ, …)
+PREFET_ETUDES -> COUNTRY_ADMIN : 13 manquants (Pays:READ, Pays:UPDATE, Établissements:CREATE, Établissements:READ, Établissements:UPDATE, Établissements:DELETE, …)
+PREFET_ETUDES -> SCHOOL_ADMIN : 24 manquants (Abonnements:READ, Contacts:CREATE, Contacts:UPDATE, Contacts:DELETE, Relations:CREATE, Relations:UPDATE, …)
+PREFET_ETUDES -> PRINCIPAL : 6 manquants (Utilisateurs:CREATE, Utilisateurs:UPDATE, Utilisateurs:DELETE, Paiements:CREATE, Paiements:UPDATE, Paiements:DELETE)
+PREFET_ETUDES -> PROVISEUR : 1 manquants (Années Académiques:UPDATE)
+PREFET_ETUDES -> SECRETARY : 4 manquants (Abonnements:READ, Paiements:CREATE, Paiements:UPDATE, Paiements:DELETE)
+PREFET_ETUDES -> ACCOUNTANT : 4 manquants (Paiements:CREATE, Paiements:UPDATE, Paiements:DELETE, Impayés:READ)
+PREFET_ETUDES -> SUPERVISOR : COUVERT
+PREFET_ETUDES -> TEACHER : COUVERT
+PREFET_ETUDES -> PARENT : COUVERT
+PREFET_ETUDES -> STUDENT : COUVERT
+SECRETARY -> SUPER_ADMIN : 53 manquants (Pays:CREATE, Pays:READ, Pays:UPDATE, Pays:DELETE, Établissements:CREATE, Établissements:READ, …)
+SECRETARY -> COUNTRY_ADMIN : 13 manquants (Pays:READ, Pays:UPDATE, Établissements:CREATE, Établissements:READ, Établissements:UPDATE, Établissements:DELETE, …)
+SECRETARY -> SCHOOL_ADMIN : 57 manquants (Contacts:CREATE, Contacts:UPDATE, Contacts:DELETE, Relations:CREATE, Relations:UPDATE, Relations:DELETE, …)
+SECRETARY -> PRINCIPAL : 42 manquants (Utilisateurs:CREATE, Utilisateurs:READ, Utilisateurs:UPDATE, Utilisateurs:DELETE, Classes:CREATE, Classes:UPDATE, …)
+SECRETARY -> PROVISEUR : 40 manquants (Utilisateurs:READ, Classes:CREATE, Classes:UPDATE, Classes:DELETE, Affectations:CREATE, Affectations:UPDATE, …)
+SECRETARY -> PREFET_ETUDES : 41 manquants (Utilisateurs:READ, Classes:CREATE, Classes:UPDATE, Classes:DELETE, Enseignants:UPDATE, Enseignants:DELETE, …)
+SECRETARY -> ACCOUNTANT : 1 manquants (Impayés:READ)
+SECRETARY -> SUPERVISOR : COUVERT
+SECRETARY -> TEACHER : 10 manquants (Notes:CREATE, Notes:READ, Notes:UPDATE, Notes:DELETE, Années Académiques:READ, Matières:READ, …)
+SECRETARY -> PARENT : 1 manquants (Notes:READ)
+SECRETARY -> STUDENT : 1 manquants (Notes:READ)
+SUPER_ADMIN Utilisateurs: Utilisateurs:CREATE,Utilisateurs:READ,Utilisateurs:UPDATE,Utilisateurs:DELETE
+COUNTRY_ADMIN Utilisateurs: Utilisateurs:CREATE,Utilisateurs:READ,Utilisateurs:UPDATE,Utilisateurs:DELETE
+SCHOOL_ADMIN Utilisateurs: Utilisateurs:CREATE,Utilisateurs:READ,Utilisateurs:UPDATE,Utilisateurs:DELETE
+PRINCIPAL Utilisateurs: Utilisateurs:CREATE,Utilisateurs:READ,Utilisateurs:UPDATE,Utilisateurs:DELETE
+PROVISEUR Utilisateurs: Utilisateurs:READ
+PREFET_ETUDES Utilisateurs: Utilisateurs:READ
+SECRETARY Utilisateurs: 
+ACCOUNTANT Utilisateurs: 
+SUPERVISOR Utilisateurs: 
+TEACHER Utilisateurs: 
+PARENT Utilisateurs: 
+STUDENT Utilisateurs: 
