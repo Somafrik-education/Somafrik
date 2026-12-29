@@ -1,0 +1,103 @@
+# RBAC-PROFILS-01 — S2 — Audit (LOT A) : portée multirôle par permission et par rôle porteur
+
+## 1. Références
+
+| Élément | Valeur |
+|---|---|
+| Base du lot (develop au démarrage, après S1-BIS #1240) | `088f9098a4da90de2b7982d133015012871fc64a` |
+| develop intégré par merge en cours de lot (#1179 / #1181, planning et affectations) | `e9511e5c02e497f25f17f8e6e3fafa1c6ee83701` |
+| Branche | `fix/rbac-profils-01-s2-multirole-scope` |
+| Défaut de référence | P0 S-03 (PR0) : Enseignant seul sans classe → 403 ; Comptable seul → 403 ; Enseignant + Comptable → 200 avec tous les élèves |
+
+Décision appliquée (D5, CTO) : l'union des permissions des rôles actifs est conservée, mais la portée de
+chaque opération est déterminée exclusivement par les rôles actifs qui détiennent effectivement la
+permission nécessaire à cette opération, dans l'établissement courant.
+
+## 2. Cause racine
+
+Les décisions de portée ne dépendaient pas du rôle porteur de la permission, mais :
+
+1. du **libellé du rôle primaire** (`principal.role === "Enseignant"`, `isTeacherRole(principal.role)`,
+   `isTeacherPrincipal`) : un Enseignant + Comptable de primaire « Comptable » n'était plus traité comme
+   enseignant, et un compte de primaire « Enseignant » perdait toute portée établissement légitime ;
+2. de **listes de libellés « école entière »** (`SCHOOL_WIDE_STUDENT_READ_ROLES`, `SCHOOL_WIDE_CLASS_READ_ROLES`,
+   `SCHOOL_WIDE` de la synchronisation Mobile) appliquées sans vérifier que le rôle listé détient la
+   permission de l'opération ;
+3. de **données figées du JWT** (`roleKeys`, affectations, classes) ou de l'état back-office en cache,
+   au lieu des rôles et affectations vivants ;
+4. de la **permission de lecture** pour des écritures (fiche élève PATCH/DELETE, documents élève),
+   et d'une **portée de lecture** utilisée pour décider une écriture (notes).
+
+Conséquence : la permission `Élèves:READ` du rôle Enseignant (portée « classes affectées ») était
+exercée avec la portée « établissement » dès qu'un autre rôle, même sans `Élèves:READ` (Comptable), ou
+le rôle primaire, faisait basculer le profil hors de la branche « enseignant ».
+
+## 3. Cartographie des décisions de portée multirôle
+
+Légende du risque (base) : **R** = élargissement reproduit en HTTP (RED), **P** = possible par surcharge ou
+combinaison, **—** = pas d'élargissement.
+
+| # | Chemin | Permission | Rôles porteurs natifs | Portée métier par rôle | Source des affectations | Isolement établissement | Risque base | Correction S2 |
+|---|---|---|---|---|---|---|---|---|
+| 1 | `GET /api/students` (liste), `GET /api/students/:id` (accès direct) | Élèves:READ | Admin School, Directeur, Proviseur, Préfet, Secrétaire, Surveillant (établissement) ; Enseignant (classes affectées) ; Parent / Élève (famille / soi) | ci-contre | JWT / état BO → **teacher_assignments vivantes** | `requireAuth` SEC-AUTH-04 + `tenantScopeService` | **R** (E1-3, E1-4, E1-6) | `operationScope` + `classStudentsAuthz` / `tenantScopeService.filterByOperationScope` |
+| 2 | `PATCH` / `DELETE /api/students/:id` | Élèves:UPDATE / DELETE | rôles établissement | établissement | — | idem | **P** (portée de lecture utilisée pour l'écriture) | porteurs de l'action d'écriture (`authorizeStudentReadForPrincipal` sur la portée de la route) |
+| 3 | `GET /api/classes`, `GET /api/classes/:classCode/students` | Classes:READ / Élèves:READ | établissement ; Enseignant (affectées) | ci-contre | idem | idem | **R** (E1-5) | `scopeSchoolClassesForPrincipal`, `scopeClassStudentsForPrincipal` |
+| 4 | Inscriptions (`/students/:id/enrollments`, validate, assign-class, transfer, close) | Élèves:READ / UPDATE | établissement ; Enseignant (lecture) | ci-contre | idem | `enrollmentSchoolScope` | **R** (E1-6) | portée d'opération via `authorizeEnrollmentStudentOr404` |
+| 5 | `GET /api/parents/relations` | Élèves:READ | établissement ; famille | ci-contre | liens contact ↔ élève | idem | **P** | `operationScope` |
+| 6 | Notes : `GET /api/notes`, `/students/:id/notes`, `/v2/notes` | Notes:READ | établissement ; Enseignant (affectées) ; famille / soi | ci-contre | teacher_assignments | idem | **R** (E1-7) | `tenantScopeService`, `paginatedSchoolReads.resolveReadContext` |
+| 7 | Notes : `POST /api/notes` (création, modification) | Notes:CREATE / UPDATE | Admin School, Directeur, Proviseur, Préfet (établissement) ; Enseignant (affectées) | ci-contre | teacher_assignments (FOR SHARE) | `upsertGrade` | **R** (E1-11 : écriture hors classe ; E4-11, E4-13 : pas de sérialisation) | `gradeWritePath`, `assertGradeActionScope`, revalidation en transaction |
+| 8 | Évaluations : `GET /api/evaluations`, `POST`, `PATCH /api/evaluations/:id` | Notes:* (évaluations) | idem | idem | idem | idem | **R** (E1-7) | `listSchoolEvaluations` sur la portée ; `upsertEvaluationFromLegacy` revalidée |
+| 9 | Présences : `GET /api/presences`, `/students/:id/presences`, `POST /api/presences` | Présences:* | établissement ; Enseignant (affectées) ; Surveillant | ci-contre | teacher_assignments | `presenceSchoolScope` | **R** (E1-7) | `presenceListStaysStudentScoped`, `teacherHasActiveAssignmentForClassId` (`writeAuthority`), revalidation |
+| 10 | Bulletin : `/students/:id/report`, `report.pdf` | Élèves:READ / Notes:READ | idem | idem | idem | idem | **P** | `operationScope` (fiche élève autorisée) |
+| 11 | Synchronisation Mobile L1 : `/mobile-sync/l1/students`, `/classes` | Élèves:READ / Classes:READ | idem | idem | teacher_assignments | `mobileSyncScope` | **R** (E1-8) | `loadSyncCarrierScope` par rôle porteur |
+| 12 | Tableau de bord : `/dashboard/school-kpis` | Élèves / Classes / Enseignants / Paiements / Présences / Documents :READ | par module | par module | teacher_assignments | `schoolDashboardKpis` | **R** (E1-9) | `scopeKpiAccess` (porteurs par module) |
+| 13 | Documents élève : liste, fichier, dépôt, vérification, archivage | Élèves:* + Documents:* | Documents:* : rôles établissement ; Enseignant : Documents:READ | ci-contre | — | service + `enrollmentSchoolScope` | **P** (E4-14 : portée Élèves d'un rôle sans Documents) ; écriture sous clé de lecture | arbitrage CTO n°1 + porteurs du jeton Documents |
+| 14 | Cartes élève : `GET /students/:id/cards`, précontrôle de lot par classe | Élèves:READ | établissement ; Enseignant | ci-contre | teacher_assignments | `studentCardsHttpScope` (école) | **R** (E7-2, aussi mono-rôle Enseignant) | arbitrage CTO n°2 |
+| 15 | Planning : `GET /course-schedules` (dont `course-options`), remplacements et options | Planning de cours:READ / Remplacements:* | Admin School, Préfet (établissement) ; Enseignant (ses cours) | ci-contre | teacher_assignments / school_courses | `planningSchoolScope` | **R** (E7-3, y compris primaire Enseignant) | arbitrage CTO n°3 (`teacherRestrictedByScope`) |
+| 16 | Appel par carte (`studentCardRollCall.resolveRollCallScope`) | Présences:CREATE / UPDATE | idem | par rôle (déjà) | teacher_assignments | oui | — | inchangé (déjà par rôle porteur) |
+| 17 | Vérification de carte (`studentCardVerification`) | Élèves:READ / Présences | idem | restreint dès qu'un rôle TEACHER est présent | teacher_assignments | oui | — (plus strict que D5) | inchangé ; risque résiduel « plus strict » documenté |
+| 18 | Progression pédagogique (`pedagogicalProgressAccess`) | Progression | par rôle | par rôle (déjà) | teacher_assignments | oui | — (rôle personnalisé traité « staff » : non exécutable, rôles personnalisés non admissibles seuls) | inchangé, documenté |
+| 19 | Export de données (`data-export`) | libellé Admin School + permission | Admin School | établissement | — | oui | — | inchangé |
+| 20 | Messagerie (`communicationsMessagesService.classifyActor`) | Communication | classification restrictive | — | — | oui | — | inchangé |
+| 21 | Menus back-office (`backOfficeAccessService` l. 439) | affichage | — | — | — | — | — (UI seulement) | inchangé |
+| 22 | `teacherNotesWriteAccess.assertBackOfficeWriter` | — | — | — | — | — | — (code mort, aucun appelant) | inchangé |
+| 23 | `fallbackRepository` (moteur mémoire) | — | — | — | état BO | — | — (hors production PostgreSQL) | `filterRows` suit la même portée d'opération quand elle est présente |
+| 24 | Paiements / finance | Paiements:* (relues en direct) | Comptable, Admin School… | établissement | — | `financeLiveRbac` | — | inchangé |
+
+### Constats hors portée multirôle (consignés)
+
+- **Vérification de carte** : restreinte aux classes affectées dès qu'un rôle TEACHER est présent, même
+  si un autre rôle porte la lecture établissement (plus strict que D5, aucun élargissement).
+- **Rôles personnalisés** : non admissibles seuls en connexion (Web/Mobile). En combinaison avec Enseignant,
+  ils n'apportent aucune portée établissement implicite (banc E3).
+- **Surveillant seul** : non admis sur le Web (refus d'admission constaté, non ouvert) ; combinaison
+  Enseignant + Surveillant exercée par la session Mobile « teacher ».
+
+## 4. Conflits contrat / D5 soumis à arbitrage CTO
+
+| n° | Conflit | Décision CTO | Mise en œuvre |
+|---|---|---|---|
+| 1 | Documents élève : vérification / archivage (et dépôt, même règle) protégés par la clé de **lecture** `GET /api/students/:id` | Exiger Élèves:UPDATE en S2 | routes sous `PATCH /api/students/:id` ; portée des porteurs de l'action ; en complément, porteurs du jeton `Documents:*` |
+| 2 | Cartes élève : aucune portée enseignant (préexistant, aussi mono-rôle) | Appliquer D5 en S2 | `GET /api/students/:id/cards` et précontrôle de lot dans la portée d'opération |
+| 3 | Planning / remplacements filtrés par le libellé primaire | Corriger en S2 | `teacherRestrictedByScope` dans `pedagogyService` et `courseScheduleReplacementsService` |
+
+Précision n°1 : sur la base, vérification et archivage étaient déjà refusés à l'Enseignant par le service
+(`assertDocumentRight` exige `Documents:UPDATE`) ; le dépôt répondait 500 sur corps vide (erreur
+technique, jamais une preuve). L'arbitrage aligne la garde de route sur l'écriture. Le défaut réel trouvé
+pendant l'audit est l'élargissement de `Documents:READ` par la portée `Élèves:READ` d'un autre rôle
+(E4-14, RED sur la base).
+
+## 5. Autres écarts de comportement assumés
+
+- **Auteur d'une note sur le chemin établissement** : sans clé enseignant explicite, l'acteur devient
+  l'auteur si son propre rôle Enseignant porte l'écriture et l'affecte au cours ; sinon 409
+  `GRADE_TEACHER_UNRESOLVED` (contrat admin/direction inchangé). Sur la base, Enseignant + Préfet ou
+  Enseignant + Comptable de primaire non enseignant recevait 409 dans sa propre classe ; le résultat
+  dépendait de l'ordre des rôles.
+- **Indicateurs du tableau de bord** : un module porté seulement par l'Enseignant est limité à ses
+  classes s'il n'existe aucun module de portée établissement ; sinon il est omis (refus par défaut).
+  Exemple Enseignant + Comptable : `students` = `null` au lieu de 4 (base).
+- **Garde statique** `scripts/verify-notes-p1-teacher-runtime.js` : l'assertion sur
+  `isTeacherPrincipal(principal)` (libellé primaire, cause racine) est remplacée par
+  `gradeWritePath(principal) === "assigned"`, avec deux assertions supplémentaires (revalidation en
+  transaction, action revérifiée sous verrou).

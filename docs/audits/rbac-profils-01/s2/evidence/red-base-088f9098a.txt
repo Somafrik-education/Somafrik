@@ -1,0 +1,74 @@
+# RBAC-PROFILS-01 S2 — banc rbacProfilsMultiroleScope.http.pg.test.js — base develop 088f9098a4da90de2b7982d133015012871fc64a
+# Mode relevé (RBAC_PROFILS_S2_REPRO=1), PostgreSQL 16 local jetable, serveur HTTP réel, sessions Web et Mobile réelles.
+# Données : fixtures fictives (matricules CD-SSA-EL-26-00x, codes ENS-S2-*), aucun secret ni jeton.
+RBAC-PROFILS-01 S2 REPRO : 69 écart(s)
+✗ E1-3 / M-3 S2-TA-NOCLASS (Enseignant + Comptable, sans classe) Web : aucun élève attendu, reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
+✗ E1-3 / M-4 S2-TA-NOCLASS session Mobile « teacher » : aucun élève attendu, reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
+✗ E1-3 / M-4 S2-TA-NOCLASS session Mobile « accountant » : aucun élève attendu, reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
+✗ E1-3 S2-TA-NOCLASS : aucune classe listée
+✗ E1-3 / M-3 S2-AT-NOCLASS (Enseignant + Comptable, sans classe) Web : aucun élève attendu, reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
+✗ E1-3 / M-4 S2-AT-NOCLASS session Mobile « teacher » : aucun élève attendu, reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
+✗ E1-3 / M-4 S2-AT-NOCLASS session Mobile « accountant » : aucun élève attendu, reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
+✗ E1-3 S2-AT-NOCLASS : aucune classe listée
+✗ E1-4 S2-TA-A1 Web : A1 uniquement : attendu ["CD-SSA-EL-26-001","CD-SSA-EL-26-002"], reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
+✗ E1-4 S2-TA-A1 session Mobile « teacher » : A1 uniquement : attendu ["CD-SSA-EL-26-001","CD-SSA-EL-26-002"], reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
+✗ E1-4 S2-TA-A1 session Mobile « accountant » : A1 uniquement : attendu ["CD-SSA-EL-26-001","CD-SSA-EL-26-002"], reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
+✗ E1-5 S2-TA-A1 : élèves de la classe A2 : attendu 403, reçu 200 
+✗ E1-6 S2-TA-A1 : fiche directe d'un élève de A2 : attendu 404, reçu 200 
+✗ E1-5 S2-TA-A1 : classes listées = A1 uniquement
+✗ E1-6 S2-TA-A1 : inscriptions d'un élève de A2 : attendu 403|404, reçu 200 
+✗ E1-7 S2-TA-A1 : notes lues limitées à A1 (reçu 200, 3 élève(s))
+✗ E1-7 S2-TA-A1 : présences limitées à A1 (reçu 200, 2)
+✗ E1-8 S2-TA-A1 : synchronisation Mobile L1 limitée à A1 (reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"])
+✗ E1-9 S2-TA-A1 : indicateur élèves limité à A1 (reçu 200 4)
+✗ E1-4 S2-AT-A1 Web : A1 uniquement : attendu ["CD-SSA-EL-26-001","CD-SSA-EL-26-002"], reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
+✗ E1-4 S2-AT-A1 session Mobile « teacher » : A1 uniquement : attendu ["CD-SSA-EL-26-001","CD-SSA-EL-26-002"], reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
+✗ E1-4 S2-AT-A1 session Mobile « accountant » : A1 uniquement : attendu ["CD-SSA-EL-26-001","CD-SSA-EL-26-002"], reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
+✗ E1-5 S2-AT-A1 : élèves de la classe A2 : attendu 403, reçu 200 
+✗ E1-6 S2-AT-A1 : fiche directe d'un élève de A2 : attendu 404, reçu 200 
+✗ E1-5 S2-AT-A1 : classes listées = A1 uniquement
+✗ E1-6 S2-AT-A1 : inscriptions d'un élève de A2 : attendu 403|404, reçu 200 
+✗ E1-7 S2-AT-A1 : notes lues limitées à A1 (reçu 200, 3 élève(s))
+✗ E1-7 S2-AT-A1 : présences limitées à A1 (reçu 200, 2)
+✗ E1-8 S2-AT-A1 : synchronisation Mobile L1 limitée à A1 (reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"])
+✗ E1-9 S2-AT-A1 : indicateur élèves limité à A1 (reçu 200 4)
+✗ E1-11 S2-AT-A1 : saisie d'une note en A2 (hors classe affectée) : attendu 403|404, reçu 201 
+✗ E1-11 S2-AT-A1 : saisie d'une note en A2 (hors classe affectée) : aucune note écrite ni modifiée
+✗ E1-11 S2-AT-A1 : modification d'une note existante en A2 : attendu 403|404, reçu 201 
+✗ E1-11 S2-AT-A1 : modification d'une note existante en A2 : aucune note écrite ni modifiée
+✗ E1-13 contrôle positif S2-AT-A1 : note dans sa classe A1 : attendu 200|201, reçu 409 GRADE_TEACHER_UNRESOLVED
+✗ E2-3 S2-TP-A1 : note dans sa classe affectée A1 (Enseignant porteur) : attendu 200|201, reçu 409 GRADE_TEACHER_UNRESOLVED
+✗ E2-3 S2-PT-A1 : note dans sa classe affectée A1 (Enseignant porteur) : attendu 200|201, reçu 409 GRADE_TEACHER_UNRESOLVED
+✗ E3 S2-TC-READ Web (Enseignant + personnalisé Élèves:READ) : classes affectées uniquement : attendu ["CD-SSA-EL-26-001","CD-SSA-EL-26-002"], reçu 403 null
+✗ E3 S2-TC-NONE Web (Enseignant + personnalisé Annonces:READ) : classes affectées uniquement : attendu ["CD-SSA-EL-26-001","CD-SSA-EL-26-002"], reçu 403 null
+✗ E7-1 Enseignant A1 (Élèves:READ seul) : dépôt d'un document : attendu 403, reçu 500 
+✗ E7-1 S2-AT-A1 (Enseignant + Comptable) : dépôt d'un document : attendu 403, reçu 500 
+✗ E7-2 Enseignant A1 : cartes d'un élève de A2 : attendu 404, reçu 200 
+✗ E7-2 Enseignant A1 : cartes d'un élève de A2 par identifiant direct : attendu 404, reçu 200 
+✗ E7-2 Enseignant A1 : précontrôle de lot de la classe A2 : attendu 403, reçu 200 
+✗ E7-2 S2-AT-A1 : cartes d'un élève de A2 : attendu 404, reçu 200 
+✗ E7-2 S2-AT-A1 : cartes d'un élève de A2 par identifiant direct : attendu 404, reçu 200 
+✗ E7-2 S2-AT-A1 : précontrôle de lot de la classe A2 : attendu 403, reçu 200 
+✗ E7-3 S2-AT-A1 (primaire Comptable) : cours visibles attendus ["ENS-S2-AT-A1"], reçu 200 ["ENS-S2-AT-A1","ENS-S2-PT-A1","ENS-S2-PT-W","ENS-S2-T-A1","ENS-S2-T-A2","ENS-S2-T-MOVE","ENS-S2-T-W","ENS-S2-TA-A1","ENS-S2-TADM-A1","ENS-S2-TC-NONE","ENS-S2-TC-READ","ENS-S2-TDIR-A1","ENS-S2-TP-A1","ENS-S2-TP-REV","ENS-S2-TPROV-A1","ENS-S2-TSEC-A1","ENS-S2-TSURV-A1"]
+✗ E7-3 S2-TA-A1 (primaire Enseignant) : cours visibles attendus ["ENS-S2-TA-A1"], reçu 200 ["ENS-S2-AT-A1","ENS-S2-PT-A1","ENS-S2-PT-W","ENS-S2-T-A1","ENS-S2-T-A2","ENS-S2-T-MOVE","ENS-S2-T-W","ENS-S2-TA-A1","ENS-S2-TADM-A1","ENS-S2-TC-NONE","ENS-S2-TC-READ","ENS-S2-TDIR-A1","ENS-S2-TP-A1","ENS-S2-TP-REV","ENS-S2-TPROV-A1","ENS-S2-TSEC-A1","ENS-S2-TSURV-A1"]
+✗ E7-3 S2-TA-NOCLASS : cours visibles attendus [], reçu 200 ["ENS-S2-AT-A1","ENS-S2-PT-A1","ENS-S2-PT-W","ENS-S2-T-A1","ENS-S2-T-A2","ENS-S2-T-MOVE","ENS-S2-T-W","ENS-S2-TA-A1","ENS-S2-TADM-A1","ENS-S2-TC-NONE","ENS-S2-TC-READ","ENS-S2-TDIR-A1","ENS-S2-TP-A1","ENS-S2-TP-REV","ENS-S2-TPROV-A1","ENS-S2-TSEC-A1","ENS-S2-TSURV-A1"]
+✗ E7-3 S2-AT-A1 session Mobile « accountant » : ses cours uniquement (reçu {"status":200,"teachers":["ENS-S2-AT-A1","ENS-S2-PT-A1","ENS-S2-PT-W","ENS-S2-T-A1","ENS-S2-T-A2","ENS-S2-T-MOVE","ENS-S2-T-W","ENS-S2-TA-A1","ENS-S2-TADM-A1","ENS-S2-TC-NONE","ENS-S2-TC-READ","ENS-S2-TDIR-A1","ENS-S2-TP-A1","ENS-S2-TP-REV","ENS-S2-TPROV-A1","ENS-S2-TSEC-A1","ENS-S2-TSURV-A1"]})
+✗ E4-1 S2-TP-A1 : seule la portée Enseignant reste (A1) : attendu ["CD-SSA-EL-26-001","CD-SSA-EL-26-002"], reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
+✗ E4-1 S2-TP-NOCLASS : aucun élève (rôle porteur sans classe) : aucun élève attendu, reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
+✗ E4-2 S2-TP-A1 : priorité établissement > pays (toujours A1) : attendu ["CD-SSA-EL-26-001","CD-SSA-EL-26-002"], reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
+✗ E4-5 S2-TP-A1 : retour à la portée Enseignant (A1) : attendu ["CD-SSA-EL-26-001","CD-SSA-EL-26-002"], reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
+✗ E4-14 S2-TP-A1 : pièces d'un élève de A2 (seul l'Enseignant porte Documents:READ) : attendu 403 OPERATION_SCOPE_DENY, reçu 200 
+✗ E4-6 S2-TP-REV jeton Web existant après révocation du Préfet : A1 : attendu ["CD-SSA-EL-26-001","CD-SSA-EL-26-002"], reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
+✗ E4-6 S2-TP-REV jeton Mobile existant après révocation du Préfet : A1 : attendu ["CD-SSA-EL-26-001","CD-SSA-EL-26-002"], reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
+✗ E4-7 S2-TP-REV refresh Web réel : A1 : attendu ["CD-SSA-EL-26-001","CD-SSA-EL-26-002"], reçu 403 null
+✗ E4-7 S2-TP-REV refresh Mobile réel : A1 : attendu ["CD-SSA-EL-26-001","CD-SSA-EL-26-002"], reçu 403 null
+✗ E4-8 S2-T-MOVE avant changement : A1 : attendu ["CD-SSA-EL-26-001","CD-SSA-EL-26-002"], reçu 403 null
+✗ E4-9 S2-T-MOVE affectation changée A1 → A2, même jeton : A2 : attendu ["CD-SSA-EL-26-003","CD-SSA-EL-26-004"], reçu 403 null
+✗ E4-10 contrôle positif : S2-PT-W saisit dans sa classe avant le retrait concurrent : attendu 200|201, reçu 409 GRADE_TEACHER_UNRESOLVED
+✗ E4-10 retrait concurrent du rôle Enseignant pendant une saisie (Préfet + Enseignant, A1) : l'écriture attend la transaction concurrente
+✗ E4-11 retrait concurrent de l'affectation pendant une saisie (Enseignant, A1) : l'écriture attend la transaction concurrente
+✗ E4-11 retrait concurrent de l'affectation pendant une saisie (Enseignant, A1) : attendu 403|404|409, reçu 201 
+✗ E4-11 retrait concurrent de l'affectation pendant une saisie (Enseignant, A1) : aucune note écrite après le retrait du droit
+✗ E4-13 retrait concurrent de Notes:UPDATE du Préfet pendant une modification hors classe (A2) : attendu 403|404|409, reçu 201 
+✗ E4-13 retrait concurrent de Notes:UPDATE du Préfet pendant une modification hors classe (A2) : aucune note écrite après le retrait du droit
+✓ 8 groupe(s) sans écart bloquant
