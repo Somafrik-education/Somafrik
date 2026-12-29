@@ -146,7 +146,19 @@ function teacherSnapshot(row) {
   };
 }
 
-function createTeacherLifecycleRepository(db) {
+/** Identifiant de connexion normalisé (comparaison d'un changement réel). */
+function loginIdentityValue(value) {
+  return String(value ?? "").trim().toLowerCase();
+}
+
+/**
+ * @param {object} [options]
+ *   assertLoginIdentityControl(tx, userId, principal, { schoolId }) — RBAC-PROFILS-01 / S1-BIS :
+ *     contrôle de compte (accountControlGuard) quand l'email ou le téléphone de connexion change ;
+ *   recordLoginIdentityRefusal(error, principal, meta) — journal du refus APRÈS rollback.
+ *   Sans ces options, tout changement d'identifiant de connexion est refusé (fail-closed).
+ */
+function createTeacherLifecycleRepository(db, options = {}) {
   async function requireSchool(schoolCode) {
     const code = String(schoolCode ?? "").trim().toUpperCase();
     if (!code || code === "*") {
@@ -238,10 +250,38 @@ function createTeacherLifecycleRepository(db) {
       const school = await requireSchool(schoolCode);
       const patch = validateTeacherUpdateInput(body);
 
-      return db.withTransaction(async (tx) => {
+      const performUpdate = () => db.withTransaction(async (tx) => {
         const scope = teacherAuditScope(db, tx);
         await acquireTeacherSchoolCreationLock(scope, school.id);
+        // RBAC-PROFILS-01 / S1-BIS : changement d'identifiant de connexion ⇒ contrôle du compte
+        // AVANT le verrou du module (acteur et cible verrouillés dans un ordre stable), puis
+        // vérification sous verrou que le compte lié est inchangé.
+        const preview = await scope.one(
+          `SELECT t.user_id, u.email, u.phone
+           FROM teachers t JOIN users u ON u.id = t.user_id
+           WHERE t.school_id = $1 AND ${sqlTeacherPublicCodeEquals("t", "$2")}`,
+          [school.id, teacherCode],
+        );
+        const loginChange = (row) =>
+          (patch.email !== undefined && loginIdentityValue(patch.email) !== loginIdentityValue(row?.email)) ||
+          (patch.phone !== undefined && loginIdentityValue(patch.phone) !== loginIdentityValue(row?.phone));
+        let controlledUserId = null;
+        const controlLoginIdentity = async (userId) => {
+          if (typeof options.assertLoginIdentityControl !== "function") {
+            throw createTeacherHttpError(
+              403,
+              "Contrôle du compte indisponible : identifiant de connexion non modifiable.",
+              "ACCOUNT_CONTROL_FORBIDDEN",
+            );
+          }
+          await options.assertLoginIdentityControl(tx, userId, principal, { schoolId: school.id });
+          controlledUserId = String(userId);
+        };
+        if (preview?.user_id && loginChange(preview)) await controlLoginIdentity(preview.user_id);
         const current = await lockedTeacher(scope, school.id, teacherCode);
+        if (loginChange(current) && controlledUserId !== String(current.user_id)) {
+          await controlLoginIdentity(current.user_id);
+        }
         const next = {
           firstName: patch.firstName ?? current.first_name,
           lastName: patch.lastName ?? current.last_name,
@@ -301,6 +341,18 @@ function createTeacherLifecycleRepository(db) {
         });
         return teacherSnapshot(updated);
       });
+      try {
+        return await performUpdate();
+      } catch (error) {
+        if (error?.code === "ACCOUNT_CONTROL_FORBIDDEN" && typeof options.recordLoginIdentityRefusal === "function") {
+          await options.recordLoginIdentityRefusal(error, principal, {
+            operation: "updateTeacherLoginIdentity",
+            schoolCode: school.school_code ?? schoolCode,
+            auditMeta,
+          });
+        }
+        throw error;
+      }
     },
 
     async archive(teacherCodeParam, schoolCode, principal = {}, auditMeta = {}) {

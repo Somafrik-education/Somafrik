@@ -67,6 +67,7 @@ const {
   assertDelegationWithinAuthority,
   recordDelegationRefusal,
 } = require("./delegationGuard");
+const { assertAccountControl, recordAccountControlRefusal } = require("./accountControlGuard");
 
 const SCHOOL_ADMIN_ROLE = "Admin School";
 
@@ -77,14 +78,22 @@ async function withDelegationAudit(store, principal, operation, target, auditMet
   try {
     return await run();
   } catch (error) {
-    await recordDelegationRefusal(store, principal, error, {
+    const refusal = {
       operation,
       targetUserId: target?.id ?? null,
       schoolCode: asTrimmed(target?.school_login_code || target?.school_code || target?.schoolCode),
       auditMeta,
-    });
+    };
+    await recordDelegationRefusal(store, principal, error, refusal);
+    // RBAC-PROFILS-01 / S1-BIS : refus de contrôle de compte, journalisé après le rollback.
+    await recordAccountControlRefusal(store, principal, error, { ...refusal, operation: error?.details?.operation ?? operation });
     throw error;
   }
+}
+
+/** Identifiant de connexion normalisé (un changement réel seulement déclenche le contrôle). */
+function loginIdentityValue(value) {
+  return asTrimmed(value).toLowerCase();
 }
 
 async function lockDelegationParties(tx, principal, targetUserId) {
@@ -536,13 +545,23 @@ async function updateUser(store, userId, rawPatch, principal, auditMeta) {
 
   const requestedStatus = patch.status ? toDbStatus(patch.status) : null;
   return withDelegationAudit(store, principal, "reactivate", existing, auditMeta, () => store.withTransaction(async (tx) => {
-    if (requestedStatus === "active") {
-      await lockDelegationParties(tx, principal, userId);
+    // RBAC-PROFILS-01 / S1-BIS révision 2 (P0-02) : acteur et cible verrouillés (ordre stable)
+    // AVANT toute lecture servant à une décision ou à une écriture. Toute valeur réécrite
+    // (identifiants, statut, nom…) provient de la ligne verrouillée : aucune écriture obsolète,
+    // aucune réactivation involontaire, aucun écrasement d'un changement concurrent.
+    if (typeof tx.lockUsersForDelegation !== "function" && typeof tx.lockUserById !== "function") {
+      throw createClientsError(503, "Verrouillage du compte indisponible.", "USER_LOCK_UNAVAILABLE");
     }
-    const locked = await tx.getUserById(userId);
-    if (!locked) {
+    await lockDelegationParties(tx, principal, existing.id);
+    const locked = await tx.getUserById(existing.id);
+    if (!locked || String(locked.id) !== String(existing.id)) {
       throw createClientsError(404, "Utilisateur introuvable.", CLIENTS_ERROR.USER_NOT_FOUND);
     }
+    // Contrôles préalables rejoués sur l'état verrouillé (périmètre, rôle hérité, validation).
+    const lockedRoleKeys = await loadRoleKeys(tx, locked.id);
+    assertUsersTargetAccess(attached, { ...targetFromUserRow(locked), roleKeys: lockedRoleKeys });
+    assertSafeUserPatch(attached, locked, patch);
+    assertPendingValidationMutation(attached, locked, patch);
 
     // RBAC-PROFILS-01 / S1 (D4) : réactiver un compte lui rend ses rôles ; chacun doit
     // rester dans l'autorité de l'acteur (rôles famille : hors D4, arbitrage CTO).
@@ -562,6 +581,20 @@ async function updateUser(store, userId, rawPatch, principal, auditMeta) {
     const profile = mergeUserProfileForUpdate(parsePayload(locked.profile_payload), patch);
     const nextEmail = patch.email !== undefined ? asTrimmed(patch.email) : locked.email;
     const nextPhone = patch.phone !== undefined ? asTrimmed(patch.phone) : locked.phone;
+
+    // RBAC-PROFILS-01 / S1-BIS : email et téléphone sont des identifiants de connexion ; les
+    // modifier sur le compte d'un tiers exige d'en couvrir tous les droits (contrôle du compte).
+    // Les données civiles (nom, genre, naissance, photo) gardent leur contrat.
+    if (
+      loginIdentityValue(nextEmail) !== loginIdentityValue(locked.email) ||
+      loginIdentityValue(nextPhone) !== loginIdentityValue(locked.phone)
+    ) {
+      await assertAccountControl(tx, principal, {
+        operation: "updateLoginIdentity",
+        targetUserId: locked.id,
+        assertTarget: (row, keys) => assertUsersTargetAccess(attached, { ...targetFromUserRow(row), roleKeys: keys }),
+      });
+    }
 
     await assertUniqueUserLoginIdentity(tx, {
       schoolId: locked.school_id,

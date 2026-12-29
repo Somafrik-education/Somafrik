@@ -326,6 +326,14 @@ function createClientsMemoryStore(seed = {}) {
           .filter((row) => row.user_id === userId && row.status === "active" && !row.revoked_at)
           .map((row) => row.role_key);
       },
+      /** RBAC-PROFILS-01 / S1-BIS : rôles actifs avec leur établissement (null = plateforme). */
+      async listActiveUserRoleScopes(userId) {
+        const uid = String(userId ?? "").trim();
+        if (!uid) return [];
+        return tables.userRoles
+          .filter((row) => String(row.user_id ?? "") === uid && row.status === "active" && !row.revoked_at)
+          .map((row) => ({ role_key: row.role_key, school_id: row.school_id ? String(row.school_id) : null }));
+      },
       /** SEC-AUTH-05 — le compte a-t-il au moins un enregistrement user_roles (actif ou retiré) ? */
       async userHasRoleHistory(userId) {
         const id = String(userId ?? "").trim();

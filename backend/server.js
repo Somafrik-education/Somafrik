@@ -3552,7 +3552,24 @@ app.post("/api/users/:id/reset-password", requireAuth, asyncHandler(async (req, 
     .filter(Boolean))];
 
   // Reset + révocation sessions (+ déverrouillage PG si transaction SQL).
-  const updatedUser = await repository.withTransaction(async (tx) => {
+  // RBAC-PROFILS-01 / S1-BIS : contrôle du compte dans la transaction, AVANT toute écriture
+  // (acteur et cible verrouillés, rôles et droits relus) ; refus journalisé après rollback.
+  const {
+    assertAccountControl,
+    recordAccountControlRefusal,
+    isAccountControlError,
+  } = require("./lib/accountControlGuard");
+  const { resolveTransactionalClientsStore } = require("./lib/createTeacherIdentityFromUsers");
+  const { targetFromUserRow } = require("./lib/usersSchoolScope");
+  const performReset = () => repository.withTransaction(async (tx) => {
+    const clientsTx = resolveTransactionalClientsStore(repository, tx);
+    await clientsTx.withTransaction((btx) =>
+      assertAccountControl(btx, principal, {
+        operation: "resetPassword",
+        targetUserId: target.id,
+        assertTarget: (row, keys) => assertUsersTargetAccess(principal, { ...targetFromUserRow(row), roleKeys: keys }),
+      }),
+    );
     const txRepo = repository.createTxScope(tx);
     const updated = await txRepo.resetUserPassword(lookupAliases, temporaryPassword);
     if (!updated) {
@@ -3591,6 +3608,20 @@ app.post("/api/users/:id/reset-password", requireAuth, asyncHandler(async (req, 
     });
     return updated;
   });
+  let updatedUser;
+  try {
+    updatedUser = await performReset();
+  } catch (error) {
+    if (isAccountControlError(error) && typeof repository.getClientsStore === "function") {
+      await recordAccountControlRefusal(repository.getClientsStore(), principal, error, {
+        operation: "resetPassword",
+        targetUserId: target.id,
+        schoolCode: target.schoolCode,
+        auditMeta: clientsAuditMetaFromRequest(req),
+      });
+    }
+    throw error;
+  }
 
   await auditService.record(req, "reset_user_password", "user", target.id, {
     user: target.identifier ?? target.publicId,
