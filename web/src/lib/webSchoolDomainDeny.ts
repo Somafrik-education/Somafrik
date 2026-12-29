@@ -25,6 +25,8 @@ const WEB_SCHOOL_DOMAIN_FEATURES = new Set([
   "Documents",
   "Relations",
   "Mon abonnement",
+  "Progression pédagogique",
+  "Progression pédagogique — Valider",
 ]);
 
 type WebScopeUser = {
@@ -38,7 +40,7 @@ export function isWebPlatformAdminUser(user?: { role?: string } | null): boolean
   return isSuperAdminRole(user.role) || user.role === COUNTRY_ADMIN_ROLE;
 }
 
-function isStudentRole(role?: string): boolean {
+export function isStudentRole(role?: string): boolean {
   const key = normalize(role);
   return key === "eleve / etudiant" || key === "eleve" || key === "etudiant" || key === "student";
 }

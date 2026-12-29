@@ -308,16 +308,21 @@ async function main() {
          ($1,$9,$3,$4,'APPROVED'),
          ($1,$10,$3,$4,'TRANSFERRED'),
          ($1,$11,$3,$4,'CLOSED'),
-         ($1,$12,$13,$14,'ENROLLED'),
-         ($1,$15,$16,$4,'ENROLLED')`,
+         ($1,$12,$13,$14,'ENROLLED')`,
       [
         schoolA.id, STUDENT_A, classA.id, yearA.id,
         schoolB.id, STUDENT_B, classForeign.id, yearB.id,
         STUDENT_APPROVED, STUDENT_TRANSFERRED, STUDENT_CLOSED,
         STUDENT_OLD_YEAR, classOld.id, yearOld.id,
-        STUDENT_INCOHERENT, classForeign.id,
       ],
     );
+    await assert.rejects(pool.query(
+      `INSERT INTO enrollments (school_id,student_id,class_id,academic_year_id,status)
+       VALUES ($1,$2,$3,$4,'ENROLLED')`,
+      [schoolA.id,STUDENT_INCOHERENT,classForeign.id,yearA.id]),
+      e=>e.code==="23503" && e.constraint==="enrollments_class_tenant_fk");
+    // L'élève sans inscription doit toujours être refusé par le scan HTTP.
+
     await pool.query(`UPDATE enrollments SET class_id = NULL WHERE student_id = $1`, [STUDENT_APPROVED]);
     const subject = (await pool.query(
       `INSERT INTO subjects (school_id, subject_code, name, status) VALUES ($1,'MATH','Maths','active') RETURNING id`,
@@ -719,7 +724,7 @@ async function main() {
       [STUDENT_TRANSFERRED, "transferred"],
       [STUDENT_CLOSED, "closed"],
       [STUDENT_OLD_YEAR, "annee-non-courante"],
-      [STUDENT_INCOHERENT, "classe-incoherente"],
+      [STUDENT_INCOHERENT, "inscription-inter-tenant-refusee"],
     ];
     for (const [studentId, label] of enrollmentCases) {
       const issuedCase = await request("/student-cards", {

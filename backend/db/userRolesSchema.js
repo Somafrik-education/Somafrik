@@ -249,8 +249,10 @@ ON CONFLICT DO NOTHING
  * Un libellé non canonique (ex. rôle démo sans correspondance catalogue) est ignoré,
  * jamais deviné. school_id = users.school_id (NULL pour un rôle plateforme).
  */
-function seedDeterministicUserRolesSql(catalogAvailable) {
+function seedDeterministicUserRolesSql(catalogAvailable, { scopeSql = null } = {}) {
   const mappedRole = mapLegacyRoleKeySql("u.role", catalogAvailable);
+  // #1219 : le seed démo borne l'écriture aux comptes dont il est la source (provenance).
+  const scope = scopeSql ? `\n  AND ${scopeSql}` : "";
   return `
 INSERT INTO user_roles (user_id, school_id, role_key, granted_at, status)
 SELECT
@@ -262,13 +264,14 @@ SELECT
 FROM users u
 WHERE u.role IS NOT NULL AND btrim(u.role) <> ''
   AND ${deterministicUserRolePredicateSql(mappedRole)}
-  AND ${notExplicitlyRevokedSql("u.id", "u.school_id", `(${mappedRole})`)}
+  AND ${notExplicitlyRevokedSql("u.id", "u.school_id", `(${mappedRole})`)}${scope}
 ON CONFLICT DO NOTHING
 `;
 }
 
-function missingMappedUserRolesSql(catalogAvailable) {
+function missingMappedUserRolesSql(catalogAvailable, { scopeSql = null } = {}) {
   const mappedRole = mapLegacyRoleKeySql("u.role", catalogAvailable);
+  const scope = scopeSql ? `\n  AND ${scopeSql}` : "";
   return `
 SELECT u.id::text AS user_id, u.user_code, u.role, (${mappedRole}) AS role_key
 FROM users u
@@ -285,7 +288,7 @@ WHERE u.role IS NOT NULL AND btrim(u.role) <> ''
   )
   -- Un rôle explicitement révoqué n'est pas « manquant » : le boot ne doit ni
   -- le recréer ni échouer à cause de lui.
-  AND ${notExplicitlyRevokedSql("u.id", "u.school_id", `(${mappedRole})`)}
+  AND ${notExplicitlyRevokedSql("u.id", "u.school_id", `(${mappedRole})`)}${scope}
 ORDER BY u.user_code
 LIMIT 50
 `;

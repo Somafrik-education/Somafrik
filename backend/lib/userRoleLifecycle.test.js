@@ -54,7 +54,12 @@ async function main() {
     (error) => error.code === USER_ROLE_ERROR.CLIENT_IDENTITY_FIELD_FORBIDDEN,
   );
 
-  const store = buildStore();
+  // RBAC-PROFILS-01 / S1 : D4 relit les rôles actifs des acteurs en base.
+  const { attachDelegationActors } = require("./delegationTestRepository");
+  const store = await attachDelegationActors(buildStore(), [
+    { userId: "admin-cd", roleKey: "SCHOOL_ADMIN", schoolId: "school-cd" },
+    { userId: "admin-bi", roleKey: "SCHOOL_ADMIN", schoolId: "school-bi" },
+  ]);
   const schoolAdmin = { sub: "admin-cd", role: "Admin School", schoolCode: "CD-2026-0001", identifier: "admin" };
   const biAdmin = { sub: "admin-bi", role: "Admin School", schoolCode: "BI-2026-0001", identifier: "admin-bi" };
   const auditMeta = { ipAddress: "127.0.0.1", userAgent: "lifecycle-test" };

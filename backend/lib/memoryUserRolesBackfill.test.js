@@ -124,3 +124,20 @@ test("GET historique mémoire : snapshot live Admin School = school-wide + affec
     assert.ok(rows[0]?.id);
   });
 });
+
+test("RBAC-PROFILS-01 / S1 : comptes plateforme → rôles plateforme, school_id NULL (miroir PostgreSQL)", () => {
+  const tables = { schools: [seedData.school], userRoles: [] };
+  backfillMemoryUserRolesFromSeedAccounts(tables, seedData.userAccounts);
+  const superAdmin = tables.userRoles.filter((row) => row.user_id === "USER-SUPERADMIN");
+  assert.deepEqual(
+    superAdmin.map((row) => [row.role_key, row.school_id]),
+    [["SUPER_ADMIN", null]],
+  );
+  // Aucun rôle d'établissement n'est déduit d'un compte plateforme.
+  assert.ok(
+    tables.userRoles
+      .filter((row) => row.school_id === null)
+      .every((row) => ["SUPER_ADMIN", "COUNTRY_ADMIN"].includes(row.role_key)),
+  );
+  assert.equal(backfillMemoryUserRolesFromSeedAccounts(tables, seedData.userAccounts), 0, "idempotent");
+});

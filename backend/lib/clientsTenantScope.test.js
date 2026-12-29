@@ -24,7 +24,12 @@ async function expectRejection(promise, { status, code }) {
 }
 
 async function main() {
-  const store = buildStore();
+  // RBAC-PROFILS-01 / S1 : D4 relit les rôles actifs des acteurs en base.
+  const { attachDelegationActors } = require("./delegationTestRepository");
+  const store = await attachDelegationActors(buildStore(), [
+    { userId: "super", roleKey: "SUPER_ADMIN", schoolId: null },
+    { userId: "admin-pays", roleKey: "COUNTRY_ADMIN", schoolId: null },
+  ]);
   const superAdmin = {
     sub: "super",
     role: "Super Administrateur Somafrik",

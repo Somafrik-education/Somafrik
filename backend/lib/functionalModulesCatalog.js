@@ -39,6 +39,11 @@ const FUNCTIONAL_MODULES = Object.freeze([
   { moduleKey: "school_settings", moduleName: "Paramètres Établissement", appliesWeb: true, appliesMobile: true, displayOrder: 230 },
   { moduleKey: "academic_years", moduleName: "Années Académiques", appliesWeb: true, appliesMobile: true, displayOrder: 240 },
   { moduleKey: "subjects", moduleName: "Matières", appliesWeb: true, appliesMobile: true, displayOrder: 250 },
+  // PEDAGO-PROGRESSION-01 : table des matières, progression et journal de classe. Aucun droit par
+  // défaut (aucun rôle seed ne porte ces jetons) : l'administration les attribue rôle par rôle.
+  { moduleKey: "pedagogical_progress", moduleName: "Progression pédagogique", appliesWeb: true, appliesMobile: true, displayOrder: 252 },
+  // Validation paramétrable : CREATE = valider / demander une correction, READ = file et décisions.
+  { moduleKey: "pedagogical_progress_validation", moduleName: "Progression pédagogique — Valider", appliesWeb: true, appliesMobile: true, displayOrder: 253 },
   { moduleKey: "exams", moduleName: "Examens", appliesWeb: true, appliesMobile: true, displayOrder: 260 },
   { moduleKey: "planning", moduleName: "Planning de cours", appliesWeb: true, appliesMobile: false, displayOrder: 270 },
   { moduleKey: "rooms", moduleName: "Salles", appliesWeb: true, appliesMobile: false, displayOrder: 280 },
