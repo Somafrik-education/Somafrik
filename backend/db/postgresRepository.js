@@ -3350,16 +3350,26 @@ class PostgresRepository {
     let teacherId = null;
     if (!teacherSession) {
       const explicitKey = this.extractExplicitTeacherKey(payload);
-      if (!explicitKey) {
+      // RBAC-PROFILS-01 / S2 : autorisation déjà acquise par un rôle de portée établissement.
+      // Auteur seulement : sans clé explicite, l'acteur est l'auteur si son propre rôle
+      // Enseignant porte l'écriture des notes et l'affecte à ce cours (indépendant de l'ordre
+      // des rôles ; n'élargit aucune autorisation).
+      const { teacherRoleCarriesGradeWrite } = require("../lib/evaluationGradeEntry");
+      const selfTeacherId =
+        !explicitKey &&
+        teacherRoleCarriesGradeWrite(principal) &&
+        (await this.teacherCanAccessEvaluation(principal, evaluation, student, { force: true }))
+          ? await this.resolveTeacherPgIdForPrincipal(principal, evaluation.school_id)
+          : null;
+      if (!explicitKey && !selfTeacherId) {
         throw this.teacherUnresolvedError(
           "GRADE_TEACHER_UNRESOLVED",
           "Clé enseignant explicite requise pour attribuer une note (admin/direction).",
         );
       }
-      const explicitTeacher = await this.resolveUniqueTeacherInSchool(
-        evaluation.school_id,
-        explicitKey,
-      );
+      const explicitTeacher = selfTeacherId
+        ? { id: selfTeacherId }
+        : await this.resolveUniqueTeacherInSchool(evaluation.school_id, explicitKey);
       if (!explicitTeacher) {
         throw this.teacherUnresolvedError(
           "GRADE_TEACHER_UNRESOLVED",

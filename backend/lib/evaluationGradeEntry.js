@@ -115,6 +115,17 @@ function gradeWritePath(principal) {
 }
 
 /**
+ * Le rôle Enseignant actif de l'acteur porte-t-il lui-même l'écriture des notes ?
+ * (Attribution de l'auteur uniquement ; jamais une autorisation.) Sans portée : false.
+ */
+function teacherRoleCarriesGradeWrite(principal) {
+  const { operationScopeOf, scopeForTokens } = require("./operationScope");
+  const scope = operationScopeOf(principal);
+  if (!scope?.resolved) return false;
+  return Boolean(scopeForTokens(scope, ["Notes:CREATE", "Notes:UPDATE"]).teacher);
+}
+
+/**
  * Action réelle connue sous verrou : seul un rôle qui détient lui-même CREATE (première
  * saisie) ou UPDATE (modification) l'autorise, avec sa propre portée. Une saisie hors
  * classes affectées exige un rôle de portée établissement détenteur de l'action.
@@ -184,5 +195,6 @@ module.exports = {
   assertGradeActionScope,
   findStateEvaluation,
   gradeWritePath,
+  teacherRoleCarriesGradeWrite,
   isTeacherPrincipal,
 };
