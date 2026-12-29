@@ -207,6 +207,9 @@ const ok = (label) => passed.push(label);
 
 // ───────────────────────────── fixtures ─────────────────────────────
 
+/** Source des documents déposés (studentAdministrativeDocuments : SOURCE). */
+const STUDENT_DOC_SOURCE = "administrative_upload";
+
 async function seed(pool) {
   const country = async (name, iso, phone, currency) =>
     (
@@ -429,7 +432,22 @@ async function seed(pool) {
       [S[k].id, ST[code].id, C[klassKey].id],
     );
   }
-  return { S, U, C, ST, EV, EVT, TEACH, SUBJ, TSUBJ, Y, user };
+  // Arbitrages CTO D5 n°1 / n°2 : documents déposés (à vérifier / archiver) et module Cartes activé.
+  const DOC = {};
+  for (const tag of ["verify", "archive", "verify2"]) {
+    DOC[tag] = (await one(
+      `INSERT INTO student_documents (school_id, student_id, document_code, document_type, title, status, metadata)
+       VALUES ($1,$2,$3,'certificat','Certificat fictif','submitted', jsonb_build_object('source', $4::text)) RETURNING id`,
+      [S.A.id, ST["S2-EL-A1-1"].id, `S2-DOC-${tag}`, STUDENT_DOC_SOURCE],
+    )).id;
+  }
+  await pool.query(
+    `INSERT INTO school_settings (school_id, student_card_enabled) VALUES ($1, TRUE)
+     ON CONFLICT (school_id) DO UPDATE SET student_card_enabled = TRUE`,
+    [S.A.id],
+  );
+  await pool.query("UPDATE school_settings SET student_card_holder_kind = 'eleve' WHERE school_id = $1", [S.A.id]);
+  return { S, U, C, ST, EV, EVT, TEACH, SUBJ, TSUBJ, Y, DOC, user };
 }
 
 const listOf = (data) => (Array.isArray(data) ? data : data?.items ?? data?.data ?? data?.rows ?? []);
@@ -470,7 +488,7 @@ async function main() {
   try {
     await repo.init();
     const F = await seed(pool);
-    const { S, U, C, ST, EV, EVT, TEACH } = F;
+    const { S, U, C, ST, EV, EVT, TEACH, DOC } = F;
     const codes = (...keys) => keys.map((key) => ST[key].code).sort();
     const A1 = codes("S2-EL-A1-1", "S2-EL-A1-2");
     const A2 = codes("S2-EL-A2-1", "S2-EL-A2-2");
@@ -754,6 +772,73 @@ async function main() {
     }
     ok("E3 combinaisons");
 
+
+    // ═════════════ E7 — arbitrages CTO D5 n°1 (documents), n°2 (cartes), n°3 (planning) ═════════════
+    {
+      const docStatus = async (id) => (await pool.query("SELECT status FROM student_documents WHERE id = $1", [id])).rows[0].status;
+      const docCall = (tok, studentCode, docId, action) =>
+        http(`/students/${encodeURIComponent(studentCode)}/documents/${docId}/${action}`, { method: "POST", token: tok, body: {} });
+      const a1 = ST["S2-EL-A1-1"].code;
+      const tA1 = SINGLE.Enseignant.token;
+      const at = (await web("S2-AT-A1")).accessToken;
+      const tp = (await web("S2-TP-A1")).accessToken;
+      // n°1 : une permission de lecture n'ouvre plus d'écriture documentaire.
+      for (const [label, tok] of [["Enseignant A1 (Élèves:READ seul)", tA1], ["S2-AT-A1 (Enseignant + Comptable)", at]]) {
+        for (const [action, doc] of [["verify", DOC.verify], ["archive", DOC.archive]]) {
+          const before = await docStatus(doc);
+          expectStatus(await docCall(tok, a1, doc, action), 403, `E7-1 ${label} : ${action} d'un document de sa classe`);
+          check((await docStatus(doc)) === before, `E7-1 ${label} : ${action} sans écriture (statut ${before})`);
+        }
+        expectStatus(await http(`/students/${encodeURIComponent(a1)}/documents`, { method: "POST", token: tok, body: {} }), 403,
+          `E7-1 ${label} : dépôt d'un document`);
+      }
+      const secVerify = await docCall(SINGLE["Secrétaire"].token, a1, DOC.verify, "verify");
+      expectStatus(secVerify, 200, "E7-1 contrôle positif : Secrétaire (Élèves:UPDATE) vérifie le document");
+      check((await docStatus(DOC.verify)) === "verified", "E7-1 contrôle positif : document vérifié");
+      expectStatus(await docCall(tp, a1, DOC.archive, "archive"), 200, "E7-1 S2-TP-A1 : archive accordée par le Préfet porteur d'Élèves:UPDATE");
+      check((await docStatus(DOC.archive)) === "archived", "E7-1 S2-TP-A1 : document archivé");
+      // n°2 : cartes d'un élève et précontrôle de lot bornés aux rôles porteurs d'Élèves:READ.
+      const cards = (tok, code) => http(`/students/${encodeURIComponent(code)}/cards`, { token: tok });
+      const preflight = (tok, klass) => http(`/classes/${encodeURIComponent(C[klass].class_code)}/student-cards/preflight`, { token: tok });
+      for (const [label, tok] of [["Enseignant A1", tA1], ["S2-AT-A1", at]]) {
+        expectStatus(await cards(tok, a1), 200, `E7-2 ${label} : cartes d'un élève de sa classe (contrôle positif)`);
+        expectStatus(await cards(tok, ST["S2-EL-A2-1"].code), 404, `E7-2 ${label} : cartes d'un élève de A2`);
+        expectStatus(await cards(tok, ST["S2-EL-A2-1"].id), 404, `E7-2 ${label} : cartes d'un élève de A2 par identifiant direct`);
+        expectStatus(await preflight(tok, "A1"), 200, `E7-2 ${label} : précontrôle de lot de sa classe (contrôle positif)`);
+        expectStatus(await preflight(tok, "A2"), 403, `E7-2 ${label} : précontrôle de lot de la classe A2`);
+      }
+      expectStatus(await cards(SINGLE["Préfet"].token, ST["S2-EL-A2-1"].code), 200, "E7-2 Préfet : cartes d'un élève de A2 (établissement)");
+      expectStatus(await preflight(tp, "A2"), 200, "E7-2 S2-TP-A1 : précontrôle A2 accordé par le Préfet porteur");
+      expectStatus(await cards(tA1, B1), 404, "E7-2 Enseignant A1 : cartes d'un élève de l'école B");
+      // n°3 : planning — restriction enseignant décidée par le rôle porteur de Planning de cours:READ.
+      const courseOptions = async (tok) => {
+        const r = await http("/course-schedules?projection=course-options", { token: tok });
+        return { status: r.status, teachers: r.status === 200 ? [...new Set(listOf(r.data).map((row) => row.teacherId))].sort() : null };
+      };
+      const all = await courseOptions(SINGLE["Admin School"].token);
+      check(all.status === 200 && all.teachers.length > 3, `E7-3 contrôle positif : Admin School voit les cours de l'établissement (${JSON.stringify(all)})`);
+      snapshot["E7-3 Admin School course-options"] = all;
+      const own = (code) => [TEACH[code].teacher_code];
+      for (const [label, tok, expected] of [
+        ["Enseignant A1", tA1, own("S2-T-A1")],
+        ["S2-AT-A1 (primaire Comptable)", at, own("S2-AT-A1")],
+        ["S2-TA-A1 (primaire Enseignant)", (await web("S2-TA-A1")).accessToken, own("S2-TA-A1")],
+        ["S2-TA-NOCLASS", (await web("S2-TA-NOCLASS")).accessToken, []],
+        ["S2-TP-A1 (Préfet porteur)", tp, all.teachers],
+        ["S2-PT-A1 (Préfet porteur, autre ordre)", (await web("S2-PT-A1")).accessToken, all.teachers],
+      ]) {
+        const got = await courseOptions(tok);
+        check(got.status === 200 && sameSet(got.teachers, expected),
+          `E7-3 ${label} : cours visibles attendus ${JSON.stringify(expected)}, reçu ${got.status} ${JSON.stringify(got.teachers)}`);
+      }
+      const mobileAt = await mobile("accountant", "S2-AT-A1");
+      const mobileGot = await courseOptions(mobileAt.accessToken);
+      check(mobileGot.status === 200 && sameSet(mobileGot.teachers, own("S2-AT-A1")),
+        `E7-3 S2-AT-A1 session Mobile « accountant » : ses cours uniquement (reçu ${JSON.stringify(mobileGot)})`);
+      expectStatus(await http("/course-schedules?projection=course-options", { token: SINGLE.Comptable.token }), 403,
+        "E7-3 Comptable seul : planning refusé (aucun porteur)");
+    }
+    ok("E7 arbitrages CTO documents, cartes, planning");
 
     // ═════════════ E4 — surcharges, révocations, concurrence ═════════════
     const SUP = (await web("S2-SUPER", null)).accessToken;

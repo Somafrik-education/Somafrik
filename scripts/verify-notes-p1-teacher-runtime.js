@@ -39,7 +39,12 @@ function assertHelpWriteArticlesAbsent() {
 function assertTeacherRuntimeSource() {
   const pg = readRepo("backend/db/postgresRepository.js");
   const upsertGrade = pg.slice(pg.indexOf("async upsertGrade"), pg.indexOf("async resolveEvaluationRow"));
-  assert.match(upsertGrade, /isTeacherPrincipal\(principal\)/);
+  // RBAC-PROFILS-01 / S2 : gardes enseignant décidées par le rôle porteur de l'action
+  // (gradeWritePath, ex-isTeacherPrincipal sur le libellé primaire), droits relus dans la
+  // transaction et action réelle revérifiée sous le verrou de la note.
+  assert.match(upsertGrade, /gradeWritePath\(principal\) === "assigned"/);
+  assert.match(upsertGrade, /revalidateOperationScopeInTransaction\(this, principal\)/);
+  assert.match(upsertGrade, /assertGradeActionScope\(/);
   assert.match(upsertGrade, /assertTeacherGradeMutationPermission/);
   assert.match(upsertGrade, /resolveTeacherPgIdForPrincipal/);
   assert.doesNotMatch(upsertGrade, /jwt_classNames/);

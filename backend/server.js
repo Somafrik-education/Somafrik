@@ -2163,10 +2163,11 @@ app.get("/api/students/:studentId/documents", requireAuth, requirePermission("GE
   res.json({ documents });
 }));
 
+// RBAC-PROFILS-01 / S2 (arbitrage CTO D5 n°1, même règle) : dépôt = écriture ⇒ Élèves:UPDATE.
 app.post(
   "/api/students/:studentId/documents",
   requireAuth,
-  requirePermission("GET /api/students/:id"),
+  requirePermission("PATCH /api/students/:id"),
   express.raw({ type: () => true, limit: "11mb" }),
   asyncHandler(async (req, res) => {
     const scope = await authorizeEnrollmentStudentOr404(req, res, req.params.studentId);
@@ -2190,7 +2191,9 @@ app.post(
   }),
 );
 
-app.post("/api/students/:studentId/documents/:documentId/verify", requireAuth, requirePermission("GET /api/students/:id"), asyncHandler(async (req, res) => {
+// RBAC-PROFILS-01 / S2 (arbitrage CTO D5 n°1) : écriture ⇒ permission d'écriture (Élèves:UPDATE),
+// portée bornée aux rôles porteurs de cette action.
+app.post("/api/students/:studentId/documents/:documentId/verify", requireAuth, requirePermission("PATCH /api/students/:id"), asyncHandler(async (req, res) => {
   const scope = await authorizeEnrollmentStudentOr404(req, res, req.params.studentId);
   if (!scope) return;
   const result = await studentDocumentsHttpService().verify({
@@ -2207,7 +2210,9 @@ app.post("/api/students/:studentId/documents/:documentId/verify", requireAuth, r
   res.json(result);
 }));
 
-app.post("/api/students/:studentId/documents/:documentId/archive", requireAuth, requirePermission("GET /api/students/:id"), asyncHandler(async (req, res) => {
+// RBAC-PROFILS-01 / S2 (arbitrage CTO D5 n°1) : écriture ⇒ permission d'écriture (Élèves:UPDATE),
+// portée bornée aux rôles porteurs de cette action.
+app.post("/api/students/:studentId/documents/:documentId/archive", requireAuth, requirePermission("PATCH /api/students/:id"), asyncHandler(async (req, res) => {
   const scope = await authorizeEnrollmentStudentOr404(req, res, req.params.studentId);
   if (!scope) return;
   const result = await studentDocumentsHttpService().archive({
@@ -2339,6 +2344,13 @@ app.get("/api/classes/:classCode/student-cards/preflight",
     res.setHeader("Cache-Control", "no-store");
     requireStudentCardsPg();
     const principal = await enrollmentHttpPrincipal(req);
+    // RBAC-PROFILS-01 / S2 (arbitrage CTO D5 n°2) : classe couverte par un rôle porteur d'Élèves:READ.
+    const { operationScopeOf, scopeCoversClass, operationScopeDenied } = require("./lib/operationScope");
+    const cardsScope = operationScopeOf(principal);
+    // Sans portée (principal plateforme) : contrat existant (garde données personnelles, portée école).
+    if (cardsScope && (!cardsScope.resolved || (!cardsScope.establishment && !scopeCoversClass(cardsScope, { classCode: req.params.classCode })))) {
+      throw operationScopeDenied();
+    }
     const { previewClassCardBatch } = require("./lib/studentCardBatchPreflight");
     res.json(await previewClassCardBatch(repository, studentCardsHttpScope(principal), req.params.classCode));
   }),
@@ -2438,7 +2450,15 @@ app.get("/api/students/:id/cards", requireAuth, requirePermission("GET /api/stud
   requireStudentCardsPg();
   const { listStudentCards, readStudentCardHolder } = require("./lib/studentAccessCardsManagement");
   const principal = await enrollmentHttpPrincipal(req);
-  const cards = await listStudentCards(repository, req.params.id, studentCardsHttpScope(principal), principal, auditMetaFromRequest(req));
+  // RBAC-PROFILS-01 / S2 (arbitrage CTO D5 n°2) : même portée que la fiche élève, déterminée par
+  // les rôles porteurs d'Élèves:READ (un Enseignant : élèves de ses classes affectées).
+  const cardsSchoolScope = studentCardsHttpScope(principal);
+  const cardsTarget = await repository.one(
+    `SELECT student_code FROM students WHERE school_id = $1 AND (id::text = $2 OR student_code = $2) LIMIT 1`,
+    [cardsSchoolScope.schoolId, String(req.params.id ?? "").trim()],
+  );
+  if (cardsTarget && !(await authorizeEnrollmentStudentOr404(req, res, cardsTarget.student_code))) return;
+  const cards = await listStudentCards(repository, req.params.id, cardsSchoolScope, principal, auditMetaFromRequest(req));
   const { readNfcEnabled } = require("./lib/studentCardsNfcEncoding");
   // CARTE-CYCLE-01 : titulaire résolu (élève / étudiant / null) — lecture seule, aucun jeton.
   const holder = await readStudentCardHolder(repository, req.params.id, studentCardsHttpScope(principal));

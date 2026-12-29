@@ -71,6 +71,12 @@ const OPERATION_SCOPED_ROUTE_KEYS = Object.freeze(new Set([
   "GET /api/students/:id/presences",
   "GET /api/students/:id/report",
   "GET /api/students/:id/report.pdf",
+  // Arbitrage CTO D5 n°2 : cartes d'un élève et précontrôle de lot par classe.
+  "GET /api/students/:id/cards",
+  // Arbitrage CTO D5 n°3 : planning et remplacements (restriction enseignant par rôle porteur).
+  "GET /api/course-schedules",
+  "GET /api/course-schedule-replacements",
+  "GET /api/course-schedule-replacements/options",
 ]));
 
 /** Statuts d'affectation explicitement actifs (même règle que classStudentsAuthz). */
@@ -312,6 +318,20 @@ function writeAuthority(principal, tokens = null) {
   return "denied";
 }
 
+/**
+ * Lecture restreinte aux cours de l'enseignant (planning, remplacements) : décidée par les
+ * rôles porteurs de la permission de la route, jamais par le libellé du rôle primaire.
+ * Sans portée (appelant interne hors HTTP) : contrat historique `legacyIsTeacher`.
+ * @returns {boolean} true ⇒ restreindre aux cours de l'enseignant ; refus si aucun porteur
+ */
+function teacherRestrictedByScope(principal, legacyIsTeacher) {
+  const authority = writeAuthority(principal);
+  if (authority === "fallback") return Boolean(legacyIsTeacher(principal));
+  if (authority === "establishment") return false;
+  if (authority === "assigned") return true;
+  throw operationScopeDenied();
+}
+
 function operationScopeDenied(message = "Accès refusé : action hors du périmètre de vos rôles.") {
   const { BusinessError } = require("../services/authService");
   const error = new BusinessError(403, message);
@@ -385,4 +405,5 @@ module.exports = {
   scopeCoversClass,
   scopeForTokens,
   writeAuthority,
+  teacherRestrictedByScope,
 };
