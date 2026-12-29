@@ -7424,6 +7424,17 @@ class PostgresRepository {
     return this.getClassesRepository().listLiveTeacherClassAssignmentsForSync(userId, schoolId);
   }
 
+  /**
+   * RBAC-PROFILS-01 / S2 (arbitrage CTO) : catalogue des rôles d'établissement relu
+   * en base, pour la portée d'un rôle personnalisé porteur (scope 'school' ⇒
+   * établissement). Lecture seule ; dans une transaction d'écriture, via createTxScope.
+   */
+  async listRoleCatalogScopeRows() {
+    const rel = await this.all(`SELECT to_regclass('public.establishment_roles') AS ref`);
+    if (!rel[0]?.ref) return [];
+    return this.all(`SELECT id, role_code, role_name, status, scope FROM establishment_roles ORDER BY id`);
+  }
+
   listSchoolStudentsForMobileSync(schoolCode, options) {
     return this.getClassStudentsRepository().listForMobileSync(schoolCode, options);
   }

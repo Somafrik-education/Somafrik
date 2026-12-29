@@ -776,17 +776,34 @@ async function main() {
       }
     }
     {
-      // Rôle personnalisé : aucune portée établissement implicite, avec ou sans permission commune.
+      // Rôle personnalisé d'établissement (arbitrage CTO S2) : portée établissement s'il
+      // PORTE la permission (catalogue relu en base, scope « school ») ; non porteur ⇒
+      // aucune portée, l'Enseignant reste borné à ses classes.
       const sup = (await web("S2-SUPER", null)).accessToken;
-      for (const [code, roleName, permissions] of [
-        ["S2-TC-READ", "Conseiller S2 lecture", ["Élèves:READ"]],
-        ["S2-TC-NONE", "Conseiller S2 annonces", ["Annonces:READ"]],
+      for (const [code, roleName, permissions, carrier] of [
+        ["S2-TC-READ", "Conseiller S2 lecture", ["Élèves:READ"], true],
+        ["S2-TC-NONE", "Conseiller S2 annonces", ["Annonces:READ"], false],
       ]) {
         const created = await http("/backoffice/rbac/roles", { method: "POST", token: sup, body: { roleName, permissions } });
         expectStatus(created, [200, 201], `E3 ${code} : création du rôle personnalisé « ${roleName} »`);
         const roleKey = created.data?.roleKey;
         check(Boolean(roleKey), `E3 ${code} : clé du rôle personnalisé`);
         if (!roleKey) continue;
+        const catalogScope = await pool.query(
+          `SELECT scope FROM establishment_roles WHERE status = 'active' AND (role_code = $1 OR role_name = $2)`,
+          [roleKey, roleName],
+        );
+        check(catalogScope.rows.length === 1 && catalogScope.rows[0].scope === "school",
+          `E3 ${code} : entrée de catalogue unique de portée « school » (reçu ${JSON.stringify(catalogScope.rows)})`);
+        if (carrier) {
+          // Le moteur canonique lit les droits fonctionnels dans role_module_permissions :
+          // droit attribué au rôle personnalisé par l'API RBAC (établissement A), comme en production.
+          expectStatus(await http("/backoffice/rbac/permissions", {
+            method: "PATCH",
+            token: sup,
+            body: { roleKey, scopeType: "school", schoolId: S.A.id, grants: [{ moduleKey: "students", canRead: true }] },
+          }), 200, `E3 ${code} : droit Élèves:READ du rôle personnalisé (API RBAC, établissement A)`);
+        }
         await pool.query(`INSERT INTO user_roles (user_id, school_id, role_key, status) VALUES ($1,$2,$3,'active')`, [U[code], S.A.id, roleKey]);
         const login = await webLogin(code, "A");
         const mobileTeacher = await mobileLogin("teacher", code, "A");
@@ -794,9 +811,10 @@ async function main() {
         const sessions = [["Web", login], ["Mobile teacher", mobileTeacher]].filter(([, r]) => r.status === 200);
         check(sessions.length > 0 || login.status === 403, `E3 ${code} : session ouverte ou refus d'admission explicite (reçu ${login.status})`);
         for (const [kind, r] of sessions) {
-          expectStudents(await students(r.data.accessToken), A1,
-            `E3 ${code} ${kind} (Enseignant + personnalisé ${permissions.join(",")}) : classes affectées uniquement`);
-          expectStatus(await studentByCode(r.data.accessToken, ST["S2-EL-A2-1"].code), 404, `E3 ${code} ${kind} : élève de A2`);
+          expectStudents(await students(r.data.accessToken), carrier ? ALL_A : A1,
+            `E3 ${code} ${kind} (Enseignant + personnalisé ${permissions.join(",")}) : ${carrier ? "établissement (personnalisé porteur)" : "classes affectées uniquement"}`);
+          expectStatus(await studentByCode(r.data.accessToken, ST["S2-EL-A2-1"].code), carrier ? 200 : 404, `E3 ${code} ${kind} : élève de A2`);
+          expectStatus(await studentByCode(r.data.accessToken, B1), 404, `E3 ${code} ${kind} : élève de l'école B`);
         }
       }
     }

@@ -810,7 +810,7 @@
       "path": "/api/v2/notes",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 5139,
+      "line": 5142,
       "family": "Autres",
       "authenticated": true,
       "middlewares": [
@@ -860,7 +860,7 @@
       "path": "/api/v2/payments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 5151,
+      "line": 5154,
       "family": "Autres",
       "authenticated": true,
       "middlewares": [
@@ -1703,7 +1703,7 @@
       "path": "/api/v2/presences",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 5122,
+      "line": 5125,
       "family": "Autres",
       "authenticated": true,
       "middlewares": [
@@ -1755,7 +1755,7 @@
       "path": "/api/backoffice/contacts",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4204,
+      "line": 4207,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1801,7 +1801,7 @@
       "path": "/api/backoffice/contacts",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4209,
+      "line": 4212,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1842,7 +1842,7 @@
       "path": "/api/backoffice/contacts/:contactId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4214,
+      "line": 4217,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1883,7 +1883,7 @@
       "path": "/api/backoffice/contacts/:contactId/provision-account",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4219,
+      "line": 4222,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1928,7 +1928,7 @@
       "path": "/api/backoffice/establishment-roles",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2052,
+      "line": 2055,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1967,7 +1967,7 @@
       "path": "/api/backoffice/establishment-roles",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2060,
+      "line": 2063,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2006,7 +2006,7 @@
       "path": "/api/backoffice/establishment-roles/:roleId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2066,
+      "line": 2069,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2045,7 +2045,7 @@
       "path": "/api/backoffice/establishment-roles/:roleId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2072,
+      "line": 2075,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2084,7 +2084,7 @@
       "path": "/api/backoffice/rbac/catalog",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3983,
+      "line": 3986,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2122,7 +2122,7 @@
       "path": "/api/backoffice/rbac/history",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4077,
+      "line": 4080,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2158,7 +2158,7 @@
       "path": "/api/backoffice/rbac/permissions",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3988,
+      "line": 3991,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2202,7 +2202,7 @@
       "path": "/api/backoffice/rbac/permissions",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3998,
+      "line": 4001,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2246,7 +2246,7 @@
       "path": "/api/backoffice/rbac/permissions/effective",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3993,
+      "line": 3996,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2284,7 +2284,7 @@
       "path": "/api/backoffice/rbac/permissions/reset",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4008,
+      "line": 4011,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2324,7 +2324,7 @@
       "path": "/api/backoffice/rbac/role-display-labels",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4040,
+      "line": 4043,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2370,7 +2370,7 @@
       "path": "/api/backoffice/rbac/roles",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4019,
+      "line": 4022,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2415,7 +2415,7 @@
       "path": "/api/backoffice/rbac/roles/:roleId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4029,
+      "line": 4032,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2458,7 +2458,7 @@
       "path": "/api/backoffice/rbac/roles/:roleId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4066,
+      "line": 4069,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2499,7 +2499,7 @@
       "path": "/api/backoffice/rbac/roles/:roleId/display-label",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4045,
+      "line": 4048,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2537,7 +2537,7 @@
       "path": "/api/backoffice/rbac/roles/:roleId/display-label/reset",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4056,
+      "line": 4059,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2575,7 +2575,7 @@
       "path": "/api/backoffice/relations",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4227,
+      "line": 4230,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2621,7 +2621,7 @@
       "path": "/api/backoffice/relations",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4232,
+      "line": 4235,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2662,7 +2662,7 @@
       "path": "/api/backoffice/relations/:relationId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4239,
+      "line": 4242,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2703,7 +2703,7 @@
       "path": "/api/backoffice/relations/:relationId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4249,
+      "line": 4252,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2745,7 +2745,7 @@
       "path": "/api/backoffice/role-permissions",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3973,
+      "line": 3976,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2787,7 +2787,7 @@
       "path": "/api/backoffice/role-permissions",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3978,
+      "line": 3981,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2827,7 +2827,7 @@
       "path": "/api/backoffice/users",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4132,
+      "line": 4135,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2890,7 +2890,7 @@
       "path": "/api/backoffice/users",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4145,
+      "line": 4148,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2949,7 +2949,7 @@
       "path": "/api/backoffice/users/:userId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4175,
+      "line": 4178,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -3007,7 +3007,7 @@
       "path": "/api/backoffice/users/:userId/reassign-school",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4181,
+      "line": 4184,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -3055,7 +3055,7 @@
       "path": "/api/backoffice/users/:userId/roles/grant",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4192,
+      "line": 4195,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -3107,7 +3107,7 @@
       "path": "/api/backoffice/users/:userId/roles/revoke",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4198,
+      "line": 4201,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -3156,7 +3156,7 @@
       "path": "/api/backoffice/users/assignable-roles",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4140,
+      "line": 4143,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -3213,7 +3213,7 @@
       "path": "/api/backoffice/users/create-teacher",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4157,
+      "line": 4160,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -3258,7 +3258,7 @@
       "path": "/api/backoffice/users/provision",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4151,
+      "line": 4154,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -3308,7 +3308,7 @@
       "path": "/api/establishment-roles/assignable",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2078,
+      "line": 2081,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -3360,7 +3360,7 @@
       "path": "/api/users/:id/reset-password",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3519,
+      "line": 3522,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -3424,7 +3424,7 @@
       "path": "/api/classes/:classCode/students",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1078,
+      "line": 1081,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3491,7 +3491,7 @@
       "path": "/api/classes/:classCode/students",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1104,
+      "line": 1107,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3553,7 +3553,7 @@
       "path": "/api/parents/identity",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4258,
+      "line": 4261,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3594,7 +3594,7 @@
       "path": "/api/parents/link",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4280,
+      "line": 4283,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3639,7 +3639,7 @@
       "path": "/api/parents/relations",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4266,
+      "line": 4269,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3699,7 +3699,7 @@
       "path": "/api/parents/relations/:relationId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4288,
+      "line": 4291,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3741,7 +3741,7 @@
       "path": "/api/student-cards",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2486,
+      "line": 2489,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3810,7 +3810,7 @@
       "path": "/api/student-cards/:id/lost",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2571,
+      "line": 2574,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3861,7 +3861,7 @@
       "path": "/api/student-cards/:id/nfc-confirm",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2562,
+      "line": 2565,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3905,7 +3905,7 @@
       "path": "/api/student-cards/:id/nfc-provision",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2544,
+      "line": 2547,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3945,7 +3945,7 @@
       "path": "/api/student-cards/:id/nfc-provision/confirm",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2553,
+      "line": 2556,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3985,7 +3985,7 @@
       "path": "/api/student-cards/:id/nfc-recover",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2522,
+      "line": 2525,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4029,7 +4029,7 @@
       "path": "/api/student-cards/:id/nfc-reencode",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2512,
+      "line": 2515,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4073,7 +4073,7 @@
       "path": "/api/student-cards/:id/nfc-retry",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2502,
+      "line": 2505,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4117,7 +4117,7 @@
       "path": "/api/student-cards/:id/replace",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2663,
+      "line": 2666,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4183,7 +4183,7 @@
       "path": "/api/student-cards/:id/revoke",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2586,
+      "line": 2589,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4238,7 +4238,7 @@
       "path": "/api/student-cards/capabilities",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2601,
+      "line": 2604,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4289,7 +4289,7 @@
       "path": "/api/student-cards/entries",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2924,
+      "line": 2927,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4327,7 +4327,7 @@
       "path": "/api/student-cards/entry-scan",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2882,
+      "line": 2885,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4371,7 +4371,7 @@
       "path": "/api/student-cards/nfc-diagnose",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2533,
+      "line": 2536,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4416,7 +4416,7 @@
       "path": "/api/student-cards/roll-call/offline/v1/classes",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2813,
+      "line": 2816,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4454,7 +4454,7 @@
       "path": "/api/student-cards/roll-call/offline/v1/pack",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2794,
+      "line": 2797,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4494,7 +4494,7 @@
       "path": "/api/student-cards/roll-call/offline/v1/sync",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2825,
+      "line": 2828,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4543,7 +4543,7 @@
       "path": "/api/student-cards/roll-call/overview",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2782,
+      "line": 2785,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4592,7 +4592,7 @@
       "path": "/api/student-cards/roll-call/roster",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2743,
+      "line": 2746,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4641,7 +4641,7 @@
       "path": "/api/student-cards/roll-call/scan",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2729,
+      "line": 2732,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4690,7 +4690,7 @@
       "path": "/api/student-cards/roll-call/validate",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2757,
+      "line": 2760,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4739,7 +4739,7 @@
       "path": "/api/student-cards/scan",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2610,
+      "line": 2613,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4801,7 +4801,7 @@
       "path": "/api/student-cards/verify",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2335,
+      "line": 2338,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4856,7 +4856,7 @@
       "path": "/api/students",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2117,
+      "line": 2120,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4939,7 +4939,7 @@
       "path": "/api/students/:id",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3054,
+      "line": 3057,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -5007,7 +5007,7 @@
       "path": "/api/students/:id",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2286,
+      "line": 2289,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -5084,7 +5084,7 @@
       "path": "/api/students/:id",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3016,
+      "line": 3019,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -5152,7 +5152,7 @@
       "path": "/api/students/:id/cards",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2466,
+      "line": 2469,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -5208,7 +5208,7 @@
       "path": "/api/students/:id/notes",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3087,
+      "line": 3090,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -5257,7 +5257,7 @@
       "path": "/api/students/:id/payments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3355,
+      "line": 3358,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -5308,7 +5308,7 @@
       "path": "/api/students/:id/presences",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3340,
+      "line": 3343,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -5361,7 +5361,7 @@
       "path": "/api/students/:id/report",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3304,
+      "line": 3307,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -5418,7 +5418,7 @@
       "path": "/api/students/:id/report.pdf",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3316,
+      "line": 3319,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -5470,7 +5470,7 @@
       "path": "/api/students/:studentId/documents",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2167,
+      "line": 2170,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -5524,7 +5524,7 @@
       "path": "/api/students/:studentId/documents",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2181,
+      "line": 2184,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -5572,7 +5572,7 @@
       "path": "/api/students/:studentId/documents/:documentId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2231,
+      "line": 2234,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -5617,7 +5617,7 @@
       "path": "/api/students/:studentId/documents/:documentId/file",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2249,
+      "line": 2252,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -5667,7 +5667,7 @@
       "path": "/api/students/:studentId/documents/:documentId/verify",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2211,
+      "line": 2214,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -5708,7 +5708,7 @@
       "path": "/api/students/:studentId/enrollments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2933,
+      "line": 2936,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -5767,7 +5767,7 @@
       "path": "/api/students/:studentId/enrollments/:enrollmentId/assign-class",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2966,
+      "line": 2969,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -5812,7 +5812,7 @@
       "path": "/api/students/:studentId/enrollments/:enrollmentId/close",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3000,
+      "line": 3003,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -5857,7 +5857,7 @@
       "path": "/api/students/:studentId/enrollments/:enrollmentId/transfer",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2983,
+      "line": 2986,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -5902,7 +5902,7 @@
       "path": "/api/students/:studentId/enrollments/:enrollmentId/validate",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2951,
+      "line": 2954,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -5947,7 +5947,7 @@
       "path": "/api/students/:studentId/photo",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2271,
+      "line": 2274,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -5999,7 +5999,7 @@
       "path": "/api/assignments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1393,
+      "line": 1396,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6064,7 +6064,7 @@
       "path": "/api/assignments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1460,
+      "line": 1463,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6122,7 +6122,7 @@
       "path": "/api/assignments/:assignmentId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1491,
+      "line": 1494,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6178,7 +6178,7 @@
       "path": "/api/assignments/:assignmentId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1475,
+      "line": 1478,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6235,7 +6235,7 @@
       "path": "/api/backoffice/report-cards",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2097,
+      "line": 2100,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6283,7 +6283,7 @@
       "path": "/api/backoffice/report-cards",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2102,
+      "line": 2105,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6326,7 +6326,7 @@
       "path": "/api/evaluation-types",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1696,
+      "line": 1699,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6395,7 +6395,7 @@
       "path": "/api/evaluation-types",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1708,
+      "line": 1711,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6451,7 +6451,7 @@
       "path": "/api/evaluation-types/:typeId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1722,
+      "line": 1725,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6498,7 +6498,7 @@
       "path": "/api/evaluation-types/:typeId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1737,
+      "line": 1740,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6545,7 +6545,7 @@
       "path": "/api/evaluations",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1345,
+      "line": 1348,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6613,7 +6613,7 @@
       "path": "/api/evaluations",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1356,
+      "line": 1359,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6674,7 +6674,7 @@
       "path": "/api/evaluations/:evaluationId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1374,
+      "line": 1377,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6723,7 +6723,7 @@
       "path": "/api/exams",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1804,
+      "line": 1807,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6773,7 +6773,7 @@
       "path": "/api/exams",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1809,
+      "line": 1812,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6821,7 +6821,7 @@
       "path": "/api/exams/:examId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1815,
+      "line": 1818,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6867,7 +6867,7 @@
       "path": "/api/exams/:examId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1820,
+      "line": 1823,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6910,7 +6910,7 @@
       "path": "/api/exams/:examId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1838,
+      "line": 1841,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6954,7 +6954,7 @@
       "path": "/api/exams/:examId/cancel",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1832,
+      "line": 1835,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6997,7 +6997,7 @@
       "path": "/api/exams/:examId/validate",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1826,
+      "line": 1829,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -7041,7 +7041,7 @@
       "path": "/api/notes",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3100,
+      "line": 3103,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -7103,7 +7103,7 @@
       "path": "/api/notes",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3177,
+      "line": 3180,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -7167,7 +7167,7 @@
       "path": "/api/presences",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3136,
+      "line": 3139,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -7248,7 +7248,7 @@
       "path": "/api/presences",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3217,
+      "line": 3220,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -7333,7 +7333,7 @@
       "path": "/api/report-card-templates",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1867,
+      "line": 1870,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -7383,7 +7383,7 @@
       "path": "/api/report-card-templates",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1872,
+      "line": 1875,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -7427,7 +7427,7 @@
       "path": "/api/report-card-templates/:templateId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1878,
+      "line": 1881,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -9178,7 +9178,7 @@
       "path": "/api/report-cards",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1844,
+      "line": 1847,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -9232,7 +9232,7 @@
       "path": "/api/report-cards/:cardId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1861,
+      "line": 1864,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -9274,7 +9274,7 @@
       "path": "/api/report-cards/:cardId/publish",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1855,
+      "line": 1858,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -9316,7 +9316,7 @@
       "path": "/api/report-cards/generate",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1849,
+      "line": 1852,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -9358,7 +9358,7 @@
       "path": "/api/v2/exams",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 5092,
+      "line": 5095,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -9410,7 +9410,7 @@
       "path": "/api/backoffice/finance/unpaid",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4824,
+      "line": 4827,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9465,7 +9465,7 @@
       "path": "/api/backoffice/finance/unpaid/:studentId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4836,
+      "line": 4839,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9512,7 +9512,7 @@
       "path": "/api/backoffice/finance/unpaid/:studentId/reminders",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4842,
+      "line": 4845,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9563,7 +9563,7 @@
       "path": "/api/backoffice/finance/unpaid/:studentId/reminders",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4849,
+      "line": 4852,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9610,7 +9610,7 @@
       "path": "/api/finance/catalog",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3741,
+      "line": 3744,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9664,7 +9664,7 @@
       "path": "/api/finance/fee-grids",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3824,
+      "line": 3827,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9724,7 +9724,7 @@
       "path": "/api/finance/fee-grids",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3830,
+      "line": 3833,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9775,7 +9775,7 @@
       "path": "/api/finance/fee-grids/:gridId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3836,
+      "line": 3839,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9830,7 +9830,7 @@
       "path": "/api/finance/fee-grids/:gridId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3847,
+      "line": 3850,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9875,7 +9875,7 @@
       "path": "/api/finance/fee-grids/:gridId/activate",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3853,
+      "line": 3856,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9920,7 +9920,7 @@
       "path": "/api/finance/fee-grids/:gridId/apply",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3865,
+      "line": 3868,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9965,7 +9965,7 @@
       "path": "/api/finance/fee-grids/:gridId/deactivate",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3859,
+      "line": 3862,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -10010,7 +10010,7 @@
       "path": "/api/finance/payment-methods",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3746,
+      "line": 3749,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -10061,7 +10061,7 @@
       "path": "/api/finance/payment-methods",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3751,
+      "line": 3754,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -10103,7 +10103,7 @@
       "path": "/api/finance/payment-statuses",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3757,
+      "line": 3760,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -10156,7 +10156,7 @@
       "path": "/api/finance/payment-statuses",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3763,
+      "line": 3766,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -10202,7 +10202,7 @@
       "path": "/api/finance/payment-statuses/:statusId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3771,
+      "line": 3774,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -10258,7 +10258,7 @@
       "path": "/api/finance/payment-student-options",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3736,
+      "line": 3739,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -10312,7 +10312,7 @@
       "path": "/api/finance/reconcile-payment-allocations",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3889,
+      "line": 3892,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -10353,7 +10353,7 @@
       "path": "/api/finance/student-fees",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3879,
+      "line": 3882,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -10415,7 +10415,7 @@
       "path": "/api/finance/student-fees/:obligationId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3899,
+      "line": 3902,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -10469,7 +10469,7 @@
       "path": "/api/finance/student-fees/:obligationId/adjust",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3905,
+      "line": 3908,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -10512,7 +10512,7 @@
       "path": "/api/payments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3679,
+      "line": 3682,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -10582,7 +10582,7 @@
       "path": "/api/payments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3696,
+      "line": 3699,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -10646,7 +10646,7 @@
       "path": "/api/payments/:paymentId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3711,
+      "line": 3714,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -10705,7 +10705,7 @@
       "path": "/api/payments/:paymentId/cancel",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3717,
+      "line": 3720,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -10757,7 +10757,7 @@
       "path": "/api/backoffice/announcements",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4430,
+      "line": 4433,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10817,7 +10817,7 @@
       "path": "/api/backoffice/announcements",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4435,
+      "line": 4438,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10874,7 +10874,7 @@
       "path": "/api/backoffice/announcements/:announcementId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4466,
+      "line": 4469,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10927,7 +10927,7 @@
       "path": "/api/backoffice/announcements/:announcementId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4481,
+      "line": 4484,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10977,7 +10977,7 @@
       "path": "/api/backoffice/announcements/:announcementId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4486,
+      "line": 4489,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11027,7 +11027,7 @@
       "path": "/api/backoffice/announcements/:announcementId/read",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4471,
+      "line": 4474,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11078,7 +11078,7 @@
       "path": "/api/backoffice/announcements/attachments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4448,
+      "line": 4451,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11123,7 +11123,7 @@
       "path": "/api/backoffice/announcements/audience-options",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4425,
+      "line": 4428,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11171,7 +11171,7 @@
       "path": "/api/backoffice/announcements/unread-count",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4420,
+      "line": 4423,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11222,7 +11222,7 @@
       "path": "/api/backoffice/communications/attachments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4395,
+      "line": 4398,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11270,7 +11270,7 @@
       "path": "/api/backoffice/communications/attachments/:attachmentId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4413,
+      "line": 4416,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11321,7 +11321,7 @@
       "path": "/api/backoffice/communications/deliveries/health",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4576,
+      "line": 4579,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11371,7 +11371,7 @@
       "path": "/api/backoffice/conversations",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4345,
+      "line": 4348,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11426,7 +11426,7 @@
       "path": "/api/backoffice/conversations",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4350,
+      "line": 4353,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11479,7 +11479,7 @@
       "path": "/api/backoffice/conversations/:conversationId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4367,
+      "line": 4370,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11534,7 +11534,7 @@
       "path": "/api/backoffice/conversations/:conversationId/messages",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4372,
+      "line": 4375,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11587,7 +11587,7 @@
       "path": "/api/backoffice/conversations/:conversationId/messages",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4377,
+      "line": 4380,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11638,7 +11638,7 @@
       "path": "/api/backoffice/internal-notifications",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4588,
+      "line": 4591,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11690,7 +11690,7 @@
       "path": "/api/backoffice/internal-notifications",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4593,
+      "line": 4596,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11739,7 +11739,7 @@
       "path": "/api/backoffice/internal-notifications/:notificationId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4637,
+      "line": 4640,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11790,7 +11790,7 @@
       "path": "/api/backoffice/internal-notifications/:notificationId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4651,
+      "line": 4654,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11841,7 +11841,7 @@
       "path": "/api/backoffice/internal-notifications/:notificationId/read",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4644,
+      "line": 4647,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11892,7 +11892,7 @@
       "path": "/api/backoffice/internal-notifications/attachments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4604,
+      "line": 4607,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11937,7 +11937,7 @@
       "path": "/api/backoffice/internal-notifications/attachments/:attachmentId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4623,
+      "line": 4626,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11984,7 +11984,7 @@
       "path": "/api/backoffice/internal-notifications/unread-count",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4571,
+      "line": 4574,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -12035,7 +12035,7 @@
       "path": "/api/backoffice/messages",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4313,
+      "line": 4316,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -12096,7 +12096,7 @@
       "path": "/api/backoffice/messages",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4318,
+      "line": 4321,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -12155,7 +12155,7 @@
       "path": "/api/backoffice/messages/:messageId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4308,
+      "line": 4311,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -12212,7 +12212,7 @@
       "path": "/api/backoffice/messages/:messageId/read",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4335,
+      "line": 4338,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -12267,7 +12267,7 @@
       "path": "/api/backoffice/messages/recipients",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4303,
+      "line": 4306,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -12318,7 +12318,7 @@
       "path": "/api/backoffice/messages/unread-count",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4298,
+      "line": 4301,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -12371,7 +12371,7 @@
       "path": "/api/backoffice/notifications",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3932,
+      "line": 3935,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -12419,7 +12419,7 @@
       "path": "/api/backoffice/notifications",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3961,
+      "line": 3964,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -12465,7 +12465,7 @@
       "path": "/api/backoffice/notifications/:notificationId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3967,
+      "line": 3970,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -12505,7 +12505,7 @@
       "path": "/api/backoffice/platform-announcements",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4501,
+      "line": 4504,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -12557,7 +12557,7 @@
       "path": "/api/backoffice/platform-announcements",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4506,
+      "line": 4509,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -12600,7 +12600,7 @@
       "path": "/api/backoffice/platform-announcements/:announcementId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4548,
+      "line": 4551,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -12651,7 +12651,7 @@
       "path": "/api/backoffice/platform-announcements/:announcementId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4562,
+      "line": 4565,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -12689,7 +12689,7 @@
       "path": "/api/backoffice/platform-announcements/:announcementId/read",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4553,
+      "line": 4556,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -12740,7 +12740,7 @@
       "path": "/api/backoffice/platform-announcements/attachments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4523,
+      "line": 4526,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -12779,7 +12779,7 @@
       "path": "/api/backoffice/platform-announcements/attachments/:attachmentId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4541,
+      "line": 4544,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -12826,7 +12826,7 @@
       "path": "/api/backoffice/platform-announcements/unread-count",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4496,
+      "line": 4499,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -12988,7 +12988,7 @@
       "path": "/api/academic-config",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1506,
+      "line": 1509,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13048,7 +13048,7 @@
       "path": "/api/academic-config",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1552,
+      "line": 1555,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13100,7 +13100,7 @@
       "path": "/api/academic-periods",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1619,
+      "line": 1622,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13147,7 +13147,7 @@
       "path": "/api/backoffice/bulletin-design/preview",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4885,
+      "line": 4888,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13185,7 +13185,7 @@
       "path": "/api/backoffice/education-class-groups",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1971,
+      "line": 1974,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13231,7 +13231,7 @@
       "path": "/api/backoffice/education-class-groups",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1984,
+      "line": 1987,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13270,7 +13270,7 @@
       "path": "/api/backoffice/education-class-groups/:groupId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1990,
+      "line": 1993,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13309,7 +13309,7 @@
       "path": "/api/backoffice/education-class-groups/:groupId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1996,
+      "line": 1999,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13348,7 +13348,7 @@
       "path": "/api/backoffice/education-levels",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1907,
+      "line": 1910,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13394,7 +13394,7 @@
       "path": "/api/backoffice/education-levels",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1920,
+      "line": 1923,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13433,7 +13433,7 @@
       "path": "/api/backoffice/education-levels/:levelId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1926,
+      "line": 1929,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13472,7 +13472,7 @@
       "path": "/api/backoffice/education-levels/:levelId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1932,
+      "line": 1935,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13511,7 +13511,7 @@
       "path": "/api/backoffice/education-reference/labels",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2002,
+      "line": 2005,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13550,7 +13550,7 @@
       "path": "/api/backoffice/education-streams",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1938,
+      "line": 1941,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13596,7 +13596,7 @@
       "path": "/api/backoffice/education-streams",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1953,
+      "line": 1956,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13635,7 +13635,7 @@
       "path": "/api/backoffice/education-streams/:streamId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1959,
+      "line": 1962,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13674,7 +13674,7 @@
       "path": "/api/backoffice/education-streams/:streamId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1965,
+      "line": 1968,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13713,7 +13713,7 @@
       "path": "/api/backoffice/import/students/validate",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4727,
+      "line": 4730,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13758,7 +13758,7 @@
       "path": "/api/backoffice/planning-exams",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2087,
+      "line": 2090,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13805,7 +13805,7 @@
       "path": "/api/backoffice/planning-exams",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2092,
+      "line": 2095,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13849,7 +13849,7 @@
       "path": "/api/backoffice/state",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4875,
+      "line": 4878,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13882,7 +13882,7 @@
       "path": "/api/backoffice/state",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4880,
+      "line": 4883,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13915,7 +13915,7 @@
       "path": "/api/classes",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 808,
+      "line": 811,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13995,7 +13995,7 @@
       "path": "/api/classes",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 925,
+      "line": 928,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14066,7 +14066,7 @@
       "path": "/api/classes/:classCode",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 941,
+      "line": 944,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14119,7 +14119,7 @@
       "path": "/api/classes/:classCode/head-teacher",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1007,
+      "line": 1010,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14174,7 +14174,7 @@
       "path": "/api/classes/:classCode/head-teacher",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 981,
+      "line": 984,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14229,7 +14229,7 @@
       "path": "/api/classes/:classCode/head-teacher/candidates",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 958,
+      "line": 961,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14286,7 +14286,7 @@
       "path": "/api/classes/:classCode/student-cards/batches",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2379,
+      "line": 2382,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14331,7 +14331,7 @@
       "path": "/api/classes/:classCode/student-cards/batches/:batchId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2396,
+      "line": 2399,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14376,7 +14376,7 @@
       "path": "/api/classes/:classCode/student-cards/batches/:batchId/abort",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2449,
+      "line": 2452,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14421,7 +14421,7 @@
       "path": "/api/classes/:classCode/student-cards/batches/:batchId/activate",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2431,
+      "line": 2434,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14466,7 +14466,7 @@
       "path": "/api/classes/:classCode/student-cards/batches/:batchId/receipt",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2413,
+      "line": 2416,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14511,7 +14511,7 @@
       "path": "/api/classes/:classCode/student-cards/preflight",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2359,
+      "line": 2362,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14559,7 +14559,7 @@
       "path": "/api/course-schedule-replacements",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1297,
+      "line": 1300,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14602,7 +14602,7 @@
       "path": "/api/course-schedule-replacements",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1303,
+      "line": 1306,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14644,7 +14644,7 @@
       "path": "/api/course-schedule-replacements/:replacementId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1334,
+      "line": 1337,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14686,7 +14686,7 @@
       "path": "/api/course-schedule-replacements/:replacementId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1322,
+      "line": 1325,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14728,7 +14728,7 @@
       "path": "/api/course-schedule-replacements/options",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1291,
+      "line": 1294,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14770,7 +14770,7 @@
       "path": "/api/course-schedules",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1159,
+      "line": 1162,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14832,7 +14832,7 @@
       "path": "/api/course-schedules",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1201,
+      "line": 1204,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14891,7 +14891,7 @@
       "path": "/api/course-schedules/:scheduleId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1236,
+      "line": 1239,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14944,7 +14944,7 @@
       "path": "/api/course-schedules/:scheduleId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1222,
+      "line": 1225,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14995,7 +14995,7 @@
       "path": "/api/courses",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1128,
+      "line": 1131,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15051,7 +15051,7 @@
       "path": "/api/courses",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1174,
+      "line": 1177,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15103,7 +15103,7 @@
       "path": "/api/courses/:courseId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1191,
+      "line": 1194,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15148,7 +15148,7 @@
       "path": "/api/courses/:courseId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1180,
+      "line": 1183,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15193,7 +15193,7 @@
       "path": "/api/education-reference/catalog",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2008,
+      "line": 2011,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15246,7 +15246,7 @@
       "path": "/api/education-reference/school-activation",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2016,
+      "line": 2019,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15294,7 +15294,7 @@
       "path": "/api/mobile-sync/l1/assignments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 871,
+      "line": 874,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15343,7 +15343,7 @@
       "path": "/api/mobile-sync/l1/classes",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 835,
+      "line": 838,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15404,7 +15404,7 @@
       "path": "/api/mobile-sync/l1/course-schedules",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 907,
+      "line": 910,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15451,7 +15451,7 @@
       "path": "/api/mobile-sync/l1/school-courses",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 889,
+      "line": 892,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15500,7 +15500,7 @@
       "path": "/api/mobile-sync/l1/students",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 853,
+      "line": 856,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15557,7 +15557,7 @@
       "path": "/api/school-documents",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1884,
+      "line": 1887,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15609,7 +15609,7 @@
       "path": "/api/school-documents",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1889,
+      "line": 1892,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15656,7 +15656,7 @@
       "path": "/api/school-documents/:documentId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1895,
+      "line": 1898,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15698,7 +15698,7 @@
       "path": "/api/school-documents/:documentId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1901,
+      "line": 1904,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15740,7 +15740,7 @@
       "path": "/api/school-rooms",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1255,
+      "line": 1258,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15783,7 +15783,7 @@
       "path": "/api/school-rooms",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1261,
+      "line": 1264,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15825,7 +15825,7 @@
       "path": "/api/school-rooms/:roomId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1280,
+      "line": 1283,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15867,7 +15867,7 @@
       "path": "/api/school-rooms/:roomId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1268,
+      "line": 1271,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15909,7 +15909,7 @@
       "path": "/api/school-settings",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1595,
+      "line": 1598,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15961,7 +15961,7 @@
       "path": "/api/school-settings",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1605,
+      "line": 1608,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -16008,7 +16008,7 @@
       "path": "/api/teachers",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3365,
+      "line": 3368,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -16075,7 +16075,7 @@
       "path": "/api/teachers",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3426,
+      "line": 3429,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -16127,7 +16127,7 @@
       "path": "/api/teachers/:teacherCode",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3468,
+      "line": 3471,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -16185,7 +16185,7 @@
       "path": "/api/teachers/:teacherCode",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3397,
+      "line": 3400,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -16246,7 +16246,7 @@
       "path": "/api/teachers/:teacherCode",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3433,
+      "line": 3436,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -16303,7 +16303,7 @@
       "path": "/api/v2/academic-years",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 5040,
+      "line": 5043,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -16357,7 +16357,7 @@
       "path": "/api/v2/academic-years",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 5052,
+      "line": 5055,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -16408,7 +16408,7 @@
       "path": "/api/v2/academic-years/:id",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 5074,
+      "line": 5077,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -16463,7 +16463,7 @@
       "path": "/api/v2/documents",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 5098,
+      "line": 5101,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -16514,7 +16514,7 @@
       "path": "/api/v2/reports/advanced",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 5163,
+      "line": 5166,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -16566,7 +16566,7 @@
       "path": "/api/v2/school-setup/guided",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 5001,
+      "line": 5004,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -16607,7 +16607,7 @@
       "path": "/api/v2/school-setup/guided/complete",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 5030,
+      "line": 5033,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -16648,7 +16648,7 @@
       "path": "/api/v2/school-setup/guided/steps/:stepKey/complete",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 5015,
+      "line": 5018,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -16687,7 +16687,7 @@
       "path": "/api/v2/school-setup/status",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4988,
+      "line": 4991,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -16732,7 +16732,7 @@
       "path": "/api/v2/subjects",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4929,
+      "line": 4932,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -16801,7 +16801,7 @@
       "path": "/api/v2/subjects",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4956,
+      "line": 4959,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -16858,7 +16858,7 @@
       "path": "/api/v2/subjects/:code",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4968,
+      "line": 4971,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -16911,7 +16911,7 @@
       "path": "/api/audit",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4917,
+      "line": 4920,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16955,7 +16955,7 @@
       "path": "/api/backoffice/countries",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3912,
+      "line": 3915,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17007,7 +17007,7 @@
       "path": "/api/backoffice/countries",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3937,
+      "line": 3940,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17055,7 +17055,7 @@
       "path": "/api/backoffice/countries/:code",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3943,
+      "line": 3946,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17094,7 +17094,7 @@
       "path": "/api/backoffice/dashboard-chart-config",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4083,
+      "line": 4086,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17132,7 +17132,7 @@
       "path": "/api/backoffice/dashboard-chart-config",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4088,
+      "line": 4091,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17170,7 +17170,7 @@
       "path": "/api/backoffice/establishment-documents",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2107,
+      "line": 2110,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17219,7 +17219,7 @@
       "path": "/api/backoffice/establishment-documents",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2112,
+      "line": 2115,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17262,7 +17262,7 @@
       "path": "/api/backoffice/establishments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4676,
+      "line": 4679,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17306,7 +17306,7 @@
       "path": "/api/backoffice/establishments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4693,
+      "line": 4696,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17353,7 +17353,7 @@
       "path": "/api/backoffice/establishments/:code",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4813,
+      "line": 4816,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17400,7 +17400,7 @@
       "path": "/api/backoffice/establishments/:code",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4687,
+      "line": 4690,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17450,7 +17450,7 @@
       "path": "/api/backoffice/establishments/:code",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4735,
+      "line": 4738,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17501,7 +17501,7 @@
       "path": "/api/backoffice/establishments/:code/activate",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4793,
+      "line": 4796,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17546,7 +17546,7 @@
       "path": "/api/backoffice/establishments/:code/logo",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4773,
+      "line": 4776,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17591,7 +17591,7 @@
       "path": "/api/backoffice/establishments/:code/logo",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4746,
+      "line": 4749,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17637,7 +17637,7 @@
       "path": "/api/backoffice/establishments/:code/subscription",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4682,
+      "line": 4685,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17681,7 +17681,7 @@
       "path": "/api/backoffice/establishments/:code/suspend",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4803,
+      "line": 4806,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17730,7 +17730,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/academic-config",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1514,
+      "line": 1517,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17782,7 +17782,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/academic-config",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1521,
+      "line": 1524,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17834,7 +17834,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/academic-periods",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1682,
+      "line": 1685,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17881,7 +17881,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/education-reference/catalog",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2025,
+      "line": 2028,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17933,7 +17933,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/education-reference/school-activation",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2037,
+      "line": 2040,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17979,7 +17979,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/evaluation-types",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1751,
+      "line": 1754,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18031,7 +18031,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/evaluation-types",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1762,
+      "line": 1765,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18078,7 +18078,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/evaluation-types/:typeId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1776,
+      "line": 1779,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18125,7 +18125,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/evaluation-types/:typeId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1791,
+      "line": 1794,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18172,7 +18172,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/notification-settings",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1656,
+      "line": 1659,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18223,7 +18223,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/notification-settings",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1666,
+      "line": 1669,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18270,7 +18270,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/notification-settings",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1674,
+      "line": 1677,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18317,7 +18317,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/school-settings",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1633,
+      "line": 1636,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18368,7 +18368,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/school-settings",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1642,
+      "line": 1645,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18415,7 +18415,7 @@
       "path": "/api/backoffice/establishments/import",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4706,
+      "line": 4709,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18458,7 +18458,7 @@
       "path": "/api/backoffice/platform-compliance",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3927,
+      "line": 3930,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18497,7 +18497,7 @@
       "path": "/api/backoffice/subscription-access",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4658,
+      "line": 4661,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18552,7 +18552,7 @@
       "path": "/api/backoffice/subscription-discounts",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4118,
+      "line": 4121,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18593,7 +18593,7 @@
       "path": "/api/backoffice/subscription-discounts/:discountId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4124,
+      "line": 4127,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18634,7 +18634,7 @@
       "path": "/api/backoffice/subscription-offers",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4094,
+      "line": 4097,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18673,7 +18673,7 @@
       "path": "/api/backoffice/subscription-offers/:offerId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4100,
+      "line": 4103,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18712,7 +18712,7 @@
       "path": "/api/backoffice/subscription-payments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4106,
+      "line": 4109,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18753,7 +18753,7 @@
       "path": "/api/backoffice/subscription-payments/:paymentId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4112,
+      "line": 4115,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18794,7 +18794,7 @@
       "path": "/api/backoffice/subscriptions",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3917,
+      "line": 3920,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18837,7 +18837,7 @@
       "path": "/api/backoffice/subscriptions",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3949,
+      "line": 3952,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18878,7 +18878,7 @@
       "path": "/api/backoffice/subscriptions/:subscriptionId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3955,
+      "line": 3958,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18923,7 +18923,7 @@
       "path": "/api/backoffice/trial-requests",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3922,
+      "line": 3925,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -19029,7 +19029,7 @@
       "path": "/api/data-export",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1583,
+      "line": 1586,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -19075,7 +19075,7 @@
       "path": "/api/mvp/dashboard",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 5184,
+      "line": 5187,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -19115,7 +19115,7 @@
       "path": "/api/mvp/readiness",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 5172,
+      "line": 5175,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -19149,7 +19149,7 @@
       "path": "/api/mvp/snapshot",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 5178,
+      "line": 5181,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [

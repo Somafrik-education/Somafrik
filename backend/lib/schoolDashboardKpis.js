@@ -487,7 +487,10 @@ const KPI_MODULE_FEATURES = Object.freeze({
  * L'accès finance reste ouvert par sa primitive live stricte ; sa portée suit la même
  * règle (rôle porteur de la lecture des paiements).
  */
-async function scopeKpiAccess(repository, principal, schoolId, access) {
+async function scopeKpiAccess(repository, principal, schoolId, access, { carrierScopes = false } = {}) {
+  // Appel interne sans résolution par rôle porteur : contrat existant (portée du libellé
+  // Enseignant). La route HTTP active toujours carrierScopes (D5).
+  if (!carrierScopes) return { access, classIds: await teacherClassIds(repository, schoolId, principal) };
   const { resolveLiveRoleScopes } = require("./operationScope");
   const live = await resolveLiveRoleScopes(repository, { ...principal, schoolId });
   if (!live.resolved) {
@@ -516,13 +519,15 @@ async function scopeKpiAccess(repository, principal, schoolId, access) {
   return { access: scoped, classIds: await teacherClassIds(repository, schoolId, principal, { force: true }) };
 }
 
-async function listSchoolDashboardKpis(repository, principal, query = {}, now = new Date()) {
+async function listSchoolDashboardKpis(repository, principal, query = {}, now = new Date(), options = {}) {
   assertSchoolStaff(principal);
   const schoolId = schoolIdOf(principal);
   assertReadable(accessFor(principal));
   const period = String(query.period ?? "monthly");
   if (!PERIODS.includes(period)) throw httpError(400, "Période invalide.");
-  const { access, classIds } = await scopeKpiAccess(repository, principal, schoolId, accessFor(principal));
+  const { access, classIds } = await scopeKpiAccess(repository, principal, schoolId, accessFor(principal), {
+    carrierScopes: options.carrierScopes === true,
+  });
   assertReadable(access);
   const timeZone = await loadSchoolTimeZone(repository, schoolId);
   const bounds = periodBounds(period, now, timeZone);

@@ -800,7 +800,10 @@ app.get("/api/dashboard/school-kpis", requireAuth, asyncHandler(async (req, res)
   if (!requireCanonicalPg(res, "all", "Indicateurs du tableau de bord")) return;
   const live = await withLiveKpiPermissions(repository, req.principal);
   const principal = await resolveSchoolKpiPrincipal(live, lookupSchoolForEffectiveScope);
-  const result = await listSchoolDashboardKpis(repository, principal, { period: req.query?.period });
+  // RBAC-PROFILS-01 / S2 (D5) : portée de chaque indicateur par les rôles porteurs, relus en base.
+  const result = await listSchoolDashboardKpis(repository, principal, { period: req.query?.period }, new Date(), {
+    carrierScopes: true,
+  });
   res.set("Cache-Control", "no-store");
   res.json(result);
 }));

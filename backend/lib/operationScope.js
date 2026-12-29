@@ -17,7 +17,8 @@
  *      (rbacService.canAccess appliqué rôle par rôle) ou détiennent le jeton d'action ;
  *   5. portée métier de chaque porteur (businessScopeOf) : établissement, classes
  *      affectées (affectations actives relues en base), famille, soi ; rôle
- *      personnalisé ⇒ aucune portée implicite ;
+ *      personnalisé porteur ⇒ établissement (arbitrage CTO S2, contrats existants),
+ *      sauf catalogue ambigu ou d'une autre portée que « school » ⇒ aucune portée ;
  *   6. union des seules portées des porteurs.
  *
  * Jamais : libellé ou rôle primaire, ordre des rôles, rôle choisi au login Mobile,
@@ -25,7 +26,7 @@
  * Toute résolution ambiguë ou indisponible ⇒ refus (fail-closed).
  */
 
-const { BUSINESS_SCOPE, businessScopeOf } = require("./delegationGuard");
+const { BUSINESS_SCOPE, businessScopeOf, indexCatalog } = require("./delegationGuard");
 const { toRoleKey, toRoleLabel, isPlatformRoleKey } = require("./userRoleLifecycle");
 
 const OPERATION_SCOPE_DENY = "OPERATION_SCOPE_DENY";
@@ -157,6 +158,29 @@ async function permissionsOfRole(repo, roleKey, principal) {
   return Array.isArray(resolved?.permissions) ? resolved.permissions : null;
 }
 
+/** Catalogue des rôles d'établissement relu en base ; dépôt sans catalogue ⇒ vide. */
+async function readRoleCatalog(repo) {
+  if (typeof repo?.listRoleCatalogScopeRows !== "function") return indexCatalog([]);
+  const rows = await repo.listRoleCatalogScopeRows();
+  if (!Array.isArray(rows)) throw new Error("ROLE_CATALOG_UNAVAILABLE");
+  return indexCatalog(rows);
+}
+
+/**
+ * Arbitrage CTO S2 : un rôle personnalisé PORTEUR de la permission (attribué dans
+ * l'établissement courant, relu en base) a la portée établissement, comme sur la base,
+ * sauf si le catalogue relu le contredit : entrées ambiguës ou entrée d'une autre
+ * portée que « school » ⇒ aucune portée (fail-closed).
+ */
+function customRoleScope(catalog, roleKey) {
+  const matches = catalog.matches(roleKey);
+  // Rôle attribué dans l'établissement sans entrée de catalogue : le moteur canonique
+  // l'accepte (droits role_module_permissions) ; portée établissement, comme sur la base.
+  if (!matches.length) return BUSINESS_SCOPE.ESTABLISHMENT;
+  if (matches.length > 1) return null;
+  return asRef(matches[0].scope).toLowerCase() === "school" ? BUSINESS_SCOPE.ESTABLISHMENT : null;
+}
+
 function roleCarriesRoute(principal, roleKey, permissions, routeKey) {
   const label = toRoleLabel(roleKey) || roleKey;
   return rbacServiceInstance().canAccess(
@@ -214,6 +238,7 @@ async function resolveLiveRoleScopes(repo, principal) {
   if (!live.keys) return fail(live.reason);
 
   const roles = [];
+  let catalog = null;
   for (const roleKey of live.keys) {
     // Rôles plateforme : jamais de portée scolaire dérivée ici (contrats existants inchangés).
     if (isPlatformRoleKey(roleKey)) continue;
@@ -224,9 +249,18 @@ async function resolveLiveRoleScopes(repo, principal) {
       return fail(DENY_REASON.PERMISSIONS_UNAVAILABLE);
     }
     if (!permissions) return fail(DENY_REASON.PERMISSIONS_UNAVAILABLE);
+    let scope = businessScopeOf(roleKey, "actor");
+    if (!scope && permissions.length) {
+      try {
+        catalog = catalog ?? await readRoleCatalog(repo);
+      } catch {
+        return fail(DENY_REASON.PERMISSIONS_UNAVAILABLE);
+      }
+      scope = customRoleScope(catalog, roleKey);
+    }
     roles.push(Object.freeze({
       roleKey,
-      scope: businessScopeOf(roleKey, "actor"),
+      scope,
       permissions: Object.freeze([...permissions]),
     }));
   }
