@@ -152,6 +152,9 @@ async function setupFixture(pool) {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       CONSTRAINT school_courses_status_check CHECK (status IN ('active', 'archived'))
     );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_school_courses_class_subject_active
+      ON school_courses (school_id, class_id, subject_id)
+      WHERE status = 'active';
     CREATE TABLE IF NOT EXISTS course_schedule_slots (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       school_id UUID NOT NULL REFERENCES schools(id),
@@ -639,6 +642,44 @@ async function main() {
       [userId, fixture.school1.id, `hash-${created.teacherCode}`],
     );
 
+    // CTO : un cours matérialisé reste un lien pédagogique actif.
+    // Refuser l'archivage tant que l'affectation n'a pas été retirée.
+    await assert.rejects(
+      () => lifecycle.archive(created.teacherCode, "CD-2026-0001", principal, {}),
+      (error) => error.statusCode === 409 && error.code === "TEACHER_ACTIVE_PEDAGOGY_REFERENCES",
+    );
+    assert.equal(await countAudit(pool, "archive_teacher", created.teacherCode), 0);
+    assert.equal((await pool.query(
+      `SELECT status FROM teacher_assignments WHERE id = $1`,
+      [recreated.id],
+    )).rows[0].status, "active");
+    // Historique : affectation active antérieure à la matérialisation,
+    // sans enseignant lié au cours canonique. Elle doit également bloquer.
+    const historicalCourse = await pool.query(
+      `UPDATE school_courses SET teacher_id = NULL
+       WHERE school_id = $1 AND class_id = $2 AND subject_id = $3
+         AND teacher_id = $4 AND status = 'active' RETURNING id`,
+      [fixture.school1.id, fixture.classId, fixture.subjectId, teacherId],
+    );
+    assert.equal(historicalCourse.rowCount, 1);
+    await assert.rejects(
+      () => lifecycle.archive(created.teacherCode, "CD-2026-0001", principal, {}),
+      (error) => error.statusCode === 409 && error.code === "TEACHER_ACTIVE_PEDAGOGY_REFERENCES",
+    );
+    assert.equal(await countAudit(pool, "archive_teacher", created.teacherCode), 0);
+    await pool.query(
+      `UPDATE school_courses SET teacher_id = $2 WHERE id = $1`,
+      [historicalCourse.rows[0].id, teacherId],
+    );
+    await assignments.remove(recreated.id, "CD-2026-0001", principal, {});
+    const detached = await pool.query(
+      `SELECT teacher_id FROM school_courses
+       WHERE school_id = $1 AND class_id = $2 AND subject_id = $3 AND status = 'active'`,
+      [fixture.school1.id, fixture.classId, fixture.subjectId],
+    );
+    assert.equal(detached.rowCount, 1);
+    assert.equal(detached.rows[0].teacher_id, null);
+
     const archived = await lifecycle.archive(created.teacherCode, "CD-2026-0001", principal, {});
     assert.deepEqual(archived, { teacherCode: created.teacherCode, archived: true });
     const archiveBundle = await pool.query(
@@ -689,11 +730,15 @@ async function main() {
     const blockedId = (
       await pool.query(`SELECT id FROM teachers WHERE teacher_code = $1`, [blocked.teacherCode])
     ).rows[0].id;
-    await pool.query(
-      `INSERT INTO school_courses (school_id, class_id, subject_id, teacher_id, course_code, status)
-       VALUES ($1, $2, $3, $4, 'CRS-1', 'active')`,
+    // Réutiliser le cours canonique détaché : ne pas créer un doublon.
+    const linkedCourse = await pool.query(
+      `UPDATE school_courses SET teacher_id = $4
+       WHERE school_id = $1 AND class_id = $2 AND subject_id = $3
+         AND status = 'active' AND teacher_id IS NULL
+       RETURNING id`,
       [fixture.school1.id, fixture.classId, fixture.subjectId, blockedId],
     );
+    assert.equal(linkedCourse.rowCount, 1);
     await assert.rejects(
       () => lifecycle.archive(blocked.teacherCode, "CD-2026-0001", principal, {}),
       (error) => error.statusCode === 409 && error.code === "TEACHER_ACTIVE_PEDAGOGY_REFERENCES",
