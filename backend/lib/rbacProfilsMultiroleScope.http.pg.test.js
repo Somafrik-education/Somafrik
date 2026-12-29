@@ -580,6 +580,29 @@ async function main() {
     snapshot["admission Surveillant Web"] = survWeb.status;
     ok("permissions natives mesurées");
 
+    // ═════════════ E6 — profils mono-rôle, mesurés avant toute écriture (instantané comparé base / HEAD) ═════════════
+    for (const [label, info] of Object.entries(SINGLE)) {
+      const tok = (await web(info.code)).accessToken;
+      const list = await students(tok);
+      const entry = {
+        studentsStatus: list.status,
+        students: studentCodesOf(list),
+        classes: await classesOf(tok),
+        classA2Students: (await classStudents(tok, "A2")).status,
+        studentA2: (await studentByCode(tok, ST["S2-EL-A2-1"].code)).status,
+        notes: await http("/notes", { token: tok }).then((r) => `${r.status}:${listOf(r.data).length}`),
+        presences: await http("/presences", { token: tok }).then((r) => `${r.status}:${listOf(r.data).length}`),
+        evaluations: await http("/evaluations", { token: tok }).then((r) => `${r.status}:${listOf(r.data).length}`),
+        permissions: [...info.permissions].sort(),
+      };
+      snapshot[`E6 ${label}`] = entry;
+      if (reads(label) && label !== "Enseignant") {
+        expectStudents(list, ALL_A, `E6 ${label} (porteur de Élèves:READ) : établissement entier`);
+      }
+    }
+    expectStudents(await students((await web("S2-T-A1")).accessToken), A1, "E6 Enseignant : classes affectées uniquement");
+    ok("E6 profils mono-rôle");
+
     // ═════════════ E1 — Enseignant + Comptable ═════════════
     expectStatus(await students(SINGLE.Enseignant.token), 200, "E1-0 contrôle positif : Enseignant A1 lit sa classe");
     expectStudents(await students(SINGLE.Enseignant.token), A1, "E1-0 Enseignant A1 : élèves de A1 uniquement");
@@ -731,28 +754,6 @@ async function main() {
     }
     ok("E3 combinaisons");
 
-    // ═════════════ E6 — profils mono-rôle (instantané comparé base / HEAD) ═════════════
-    for (const [label, info] of Object.entries(SINGLE)) {
-      const tok = (await web(info.code)).accessToken;
-      const list = await students(tok);
-      const entry = {
-        studentsStatus: list.status,
-        students: studentCodesOf(list),
-        classes: await classesOf(tok),
-        classA2Students: (await classStudents(tok, "A2")).status,
-        studentA2: (await studentByCode(tok, ST["S2-EL-A2-1"].code)).status,
-        notes: await http("/notes", { token: tok }).then((r) => `${r.status}:${listOf(r.data).length}`),
-        presences: await http("/presences", { token: tok }).then((r) => `${r.status}:${listOf(r.data).length}`),
-        evaluations: await http("/evaluations", { token: tok }).then((r) => `${r.status}:${listOf(r.data).length}`),
-        permissions: [...info.permissions].sort(),
-      };
-      snapshot[`E6 ${label}`] = entry;
-      if (reads(label) && label !== "Enseignant") {
-        expectStudents(list, ALL_A, `E6 ${label} (porteur de Élèves:READ) : établissement entier`);
-      }
-    }
-    expectStudents(await students((await web("S2-T-A1")).accessToken), A1, "E6 Enseignant : classes affectées uniquement");
-    ok("E6 profils mono-rôle");
 
     // ═════════════ E4 — surcharges, révocations, concurrence ═════════════
     const SUP = (await web("S2-SUPER", null)).accessToken;
