@@ -100,6 +100,18 @@ test("AuthService materialise les hash : login fixture clair reste possible", as
   assert.equal(session.role, "school_admin");
 });
 
+test("le constructeur ne promeut pas un passwordHash/pinHash resté en clair", async () => {
+  const user = schoolAdmin({ password: "", pin: "", passwordHash: "1234", pinHash: "1234" });
+  const service = createAuth([user]);
+  assert.equal(user.passwordHash, "1234");
+  assert.equal(user.pinHash, "1234");
+  assert.equal(service.verifyUserSecret(user, "1234"), false);
+  await assert.rejects(
+    () => service.login({ role: "school_admin", schoolCode: "CD-IN-26-001", identifier: "admin", pin: "1234" }),
+    (error) => error instanceof BusinessError && error.statusCode === 401,
+  );
+});
+
 test("BackOfficeAccessService refuse le clair hors hash", async () => {
   attachMemoryLoginLockoutStore();
   const service = new BackOfficeAccessService({

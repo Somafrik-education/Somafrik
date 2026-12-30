@@ -24,7 +24,7 @@ import {
   isPlatformCommunicationFeature,
   isPlatformCommunicationUser,
 } from "./establishmentCommunication";
-import { isWebSchoolDomainFeature, shouldDenyWebSchoolDomain } from "./webSchoolDomainDeny";
+import { isStudentRole, isWebSchoolDomainFeature, shouldDenyWebSchoolDomain } from "./webSchoolDomainDeny";
 
 const SCHOOL_ADMIN_FORBIDDEN_FEATURES = new Set(["Établissements", "Abonnements"]);
 
@@ -150,6 +150,20 @@ export function resolveEffectivePermissions(
 
 export function getCurrentRolePermissions(ctx: PermissionContext): string[] {
   return resolveEffectivePermissions(ctx.user?.role, ctx.user?.permissions, ctx.rolePermissions);
+}
+
+/**
+ * Correspondance UI avec reportCardHttpActor.resolveReportCardActorFromPrincipal :
+ * REPORT_CARD_PUBLISH est un droit interne calculé à partir des permissions
+ * effectives Bulletins:UPDATE ou « Valider bulletins », pas un jeton de session.
+ * Le serveur effectue toujours l'autorisation finale.
+ */
+export function canPublishOfficialReportCard(ctx: PermissionContext): boolean {
+  if (!ctx.permissionsReady || !ctx.user || isSuperAdminRole(ctx.user.role)) return false;
+  const role = String(ctx.user.role ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (role.includes("parent") || role.includes("eleve") || role.includes("student")) return false;
+  return hasBackOfficePermission(ctx, "Bulletins", "UPDATE") ||
+    getCurrentRolePermissions(ctx).includes("Valider bulletins");
 }
 
 /** Superadmin, ou jeton effectif classes / affectations (révocations explicites honorées). */
@@ -439,6 +453,49 @@ export function hasBackOfficePermission(
   });
 }
 
+/**
+ * PEDAGO-PROGRESSION-01 — vues du module. Superadmin / Admin Pays : aucun accès (le serveur refuse
+ * aussi). Famille (Parent / Élève) : uniquement le journal de classe, en lecture. Personnel :
+ * progression (enseignant / direction), validation (jeton dédié), paramétrage (Admin School).
+ */
+const PEDAGOGICAL_PROGRESS_VIEWS = new Set([
+  "pedagogicalProgress",
+  "pedagogicalValidation",
+  "classJournal",
+  "pedagogicalProgressSettings",
+]);
+
+/**
+ * Jeton explicite du module (miroir de pedagogicalProgressRbacPolicy) : ni ALL_PRIVILEGES ni
+ * COUNTRY_PRIVILEGES n'ouvrent la progression pédagogique, côté serveur comme côté interface.
+ */
+export function hasPedagoPermission(ctx: PermissionContext, feature: string, action: string): boolean {
+  if (!ctx.user || isSuperAdminRole(ctx.user.role) || ctx.user.role === COUNTRY_ADMIN_ROLE) return false;
+  if (shouldDenyWebSchoolDomain(ctx.user)) return false;
+  return getCurrentRolePermissions(ctx).includes(`${feature}:${action}`);
+}
+
+function canReadPedagogicalProgressView(ctx: PermissionContext, viewName: string): boolean {
+  const role = ctx.user?.role;
+  if (!ctx.user || isSuperAdminRole(role) || role === COUNTRY_ADMIN_ROLE) return false;
+  if (shouldDenyWebSchoolDomain(ctx.user)) return false;
+  const family = isParentRole(role) || isStudentRole(role);
+  if (viewName === "classJournal") {
+    return family && hasPedagoPermission(ctx, "Progression pédagogique", "READ");
+  }
+  if (family) return false;
+  if (viewName === "pedagogicalProgressSettings") {
+    return isSchoolAdminRole(role) && hasPedagoPermission(ctx, "Paramètres Établissement", "READ");
+  }
+  if (viewName === "pedagogicalValidation") {
+    return hasPedagoPermission(ctx, "Progression pédagogique — Valider", "READ");
+  }
+  return (
+    hasPedagoPermission(ctx, "Progression pédagogique", "READ") ||
+    hasPedagoPermission(ctx, "Progression pédagogique — Valider", "READ")
+  );
+}
+
 export function canReadView(ctx: PermissionContext, viewName: string): boolean {
   if (viewName === "parentProfile") return isParentRole(ctx.user?.role);
   if (viewName === "planning" && !PLANNING_WEB_UI_ENABLED) {
@@ -467,6 +524,9 @@ export function canReadView(ctx: PermissionContext, viewName: string): boolean {
   }
   if (isSuperAdminRole(ctx.user?.role)) {
     return isSuperAdminAllowedView(viewName);
+  }
+  if (PEDAGOGICAL_PROGRESS_VIEWS.has(viewName)) {
+    return canReadPedagogicalProgressView(ctx, viewName);
   }
   if (viewName === "overview") return true;
   if (viewName === "permissions") {

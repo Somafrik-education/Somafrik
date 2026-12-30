@@ -243,6 +243,13 @@ function isStudentScopedPresenceRole(role = "") {
 }
 
 function presenceListStaysStudentScoped(principal) {
+  // RBAC-PROFILS-01 / S2 (D5) : liste établissement seulement si un rôle de portée
+  // établissement porte la permission de lecture.
+  const { operationScopeOf } = require("./operationScope");
+  const operationScope = operationScopeOf(principal);
+  if (operationScope) {
+    return !(operationScope.resolved && operationScope.establishment);
+  }
   if (isStudentScopedPresenceRole(principal?.role)) {
     return true;
   }

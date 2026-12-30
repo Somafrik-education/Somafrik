@@ -52,6 +52,10 @@ export const VIEW_PERMISSION_FEATURES: Record<string, string | null> = {
   exams: "Examens",
   bulletins: "Bulletins",
   documents: "Documents",
+  pedagogicalProgress: "Progression pédagogique",
+  pedagogicalValidation: "Progression pédagogique — Valider",
+  classJournal: "Progression pédagogique",
+  pedagogicalProgressSettings: "Paramètres Établissement",
 };
 
 /** Domaines métier du menu, dans l'ordre du cycle de vie d'un établissement. */
@@ -97,6 +101,7 @@ export const PARENT_NAV_ITEMS: NavItem[] = [
   { view: "presences", path: "/presences", label: "Présences", group: "pedagogie" },
   { view: "notes", path: "/notes", label: "Notes", group: "pedagogie" },
   { view: "bulletins", path: "/bulletins", label: "Bulletins", group: "pedagogie" },
+  { view: "classJournal", path: "/journal-de-classe", label: "Journal de classe", group: "pedagogie" },
   { view: "payments", path: "/finances/paiements", label: "Frais & paiements", group: "finances" },
   { view: "messages", path: "/messages", label: "Messages", group: "communication" },
   { view: "announcements", path: "/annonces", label: "Annonces", group: "communication" },
@@ -117,6 +122,8 @@ export const NAV_ITEMS: NavItem[] = [
 
   // Pédagogie : enseigner puis évaluer
   { view: "planning", path: "/planning", label: "Planning de cours", group: "pedagogie", schoolOnly: true },
+  { view: "pedagogicalProgress", path: "/progression-pedagogique", label: "Progression pédagogique", group: "pedagogie", schoolOnly: true },
+  { view: "classJournal", path: "/journal-de-classe", label: "Journal de classe", group: "pedagogie" },
   { view: "presences", path: "/presences", label: "Appels & présences", group: "pedagogie", schoolOnly: true },
   { view: "notes", path: "/notes", label: "Notes & évaluations", group: "pedagogie", schoolOnly: true },
   { view: "exams", path: "/examens", label: "Examens", group: "pedagogie", schoolOnly: true },

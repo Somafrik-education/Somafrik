@@ -133,9 +133,11 @@ function createSqlDeliveryAdapter(store) {
       const key = asTrimmed(eventKey);
       if (!key || typeof all !== "function") return [];
       return all(
-        `SELECT n.id AS notification_id, n.event_key, n.event_type, n.school_id, n.title, n.body, n.navigation_target,
+        `SELECT n.id AS notification_id, n.event_key, n.event_type, n.school_id,
+                s.school_code, n.title, n.body, n.navigation_target,
                 r.user_id, r.recipient_kind, r.recipient_context
          FROM communication_notifications n
+         JOIN schools s ON s.id = n.school_id
          JOIN notification_recipients r
            ON r.notification_id = n.id AND r.school_id = n.school_id
          WHERE n.event_key = $1`,
@@ -337,6 +339,7 @@ function createMemoryDeliveryAdapter({ notifications = [], recipients = [], user
             event_key: note.event_key || note.eventKey,
             event_type: note.event_type || note.eventType,
             school_id: note.school_id,
+            school_code: note.school_code || note.schoolCode || "",
             title: note.title,
             body: note.body,
             navigation_target: note.navigation_target || note.navigationTarget || {},
@@ -516,7 +519,10 @@ async function enqueueChannelDeliveries(adapter, processed = [], channels = CHAN
           payload: {
             title: target.title,
             body: target.body,
-            navigationTarget: target.navigation_target || {},
+            notificationId: target.notification_id,
+            schoolCode: target.school_code || "",
+            eventType: target.event_type || "",
+            navigationTarget: deliveryNavigationTarget(target),
           },
         });
         if (inserted) created += 1;
@@ -524,6 +530,17 @@ async function enqueueChannelDeliveries(adapter, processed = [], channels = CHAN
     }
   }
   return created;
+}
+
+/**
+ * PEDAGO-PROGRESSION-01 / PR 3 — cible propre au destinataire de la livraison (vue d'arrivée et
+ * enfant concerné tirés de SON contexte). Autres types : cible de la notification inchangée.
+ */
+function deliveryNavigationTarget(target) {
+  const navigationTarget = target.navigation_target || {};
+  const { NAVIGATION_TYPE, pedagoRecipientNavigation } = require("./pedagogicalProgressNotificationNav");
+  if (asTrimmed(asPayload(navigationTarget).type) !== NAVIGATION_TYPE) return navigationTarget;
+  return pedagoRecipientNavigation(navigationTarget, target.recipient_context);
 }
 
 function asPayload(raw) {
@@ -569,6 +586,48 @@ function mobilePushDataForDelivery(row, payload) {
   return data;
 }
 
+// Version additive du contrat : les anciennes clés restent lisibles par l'app déjà installée.
+function canonicalPushData(row, payload) {
+  const data = { ...mobilePushDataForDelivery(row, payload) };
+  const target = asPayload(payload?.navigationTarget);
+  const { TARGET_RESOURCES } = require("./communicationsNavigationTargets");
+  const type = asTrimmed(target.type);
+  const resources = TARGET_RESOURCES[type];
+  const notificationId = uuidOrNull(payload?.notificationId || row.notification_id);
+  if (notificationId) data.notificationId = notificationId;
+  const schoolCode = asTrimmed(payload?.schoolCode);
+  if (/^[A-Za-z0-9_-]{1,80}$/.test(schoolCode)) data.schoolCode = schoolCode;
+  if (Array.isArray(resources)) {
+    const ids = {};
+    for (const { key } of resources) {
+      const id = uuidOrNull(target[key]);
+      if (id) ids[key] = id;
+    }
+    if (Object.keys(ids).length) {
+      data.type = type;
+      data.resourceType = type;
+      Object.assign(data, ids);
+      const primary = ids[resources[0].key];
+      if (primary) data.resourceId = primary;
+      // Vue d'arrivée pédagogique : valeur d'une liste fermée, jamais un texte libre.
+      const { NAVIGATION_TYPE, PEDAGO_NAVIGATION_VIEWS } = require("./pedagogicalProgressNotificationNav");
+      if (type === NAVIGATION_TYPE && PEDAGO_NAVIGATION_VIEWS.includes(asTrimmed(target.view))) {
+        data.view = asTrimmed(target.view);
+      }
+    }
+  }
+  return data;
+}
+
+function pushSafeCopy() {
+  // Le texte Push ne doit pas réutiliser un titre/corps interne sensible.
+  // L'aperçu enrichi demandera une préférence explicite et distincte (ARB-1).
+  return {
+    title: "Somafrik",
+    body: "Vous avez une nouvelle notification. Ouvrez Somafrik pour la consulter.",
+  };
+}
+
 function scopedDevices(devices, { userId, schoolId, backendEnvironment }) {
   return (devices || []).filter((row) => {
     return (
@@ -580,7 +639,54 @@ function scopedDevices(devices, { userId, schoolId, backendEnvironment }) {
   });
 }
 
-async function dispatchPush(row, { pushStore, pushClient, env = process.env }) {
+/**
+ * Contrôle d'une livraison Push juste avant l'envoi (même règle que la lecture interne) :
+ * - toute cible : identifiants d'un autre établissement ⇒ cible retirée du Push ;
+ * - pédagogie : destinataire réautorisé par les fonctions canoniques du module (droit,
+ *   affectation, rattachement, module, « validée uniquement ») ; accès perdu ⇒ aucun Push ;
+ *   cible recalculée sur les seuls accès encore valides.
+ * Sans liaison SQL (banc mémoire) : cible inchangée, sauf pédagogie (aucun Push, fail-closed).
+ */
+function createPushTargetGuard(store) {
+  const db = store && typeof store.bind === "function" && typeof store.all !== "function" ? store.bind({}) : store;
+  return async (row, payload) => {
+    const schoolId = uuidOrNull(row.school_id);
+    const userId = uuidOrNull(row.user_id);
+    const eventType = asTrimmed(payload?.eventType);
+    const pedago = require("./pedagogicalProgressNotifications");
+    const isPedago = pedago.isPedagoOutboxEventType(eventType)
+      || asTrimmed(asPayload(payload?.navigationTarget).type) === pedago.NAVIGATION_TYPE;
+    if (!db || typeof db.all !== "function" || typeof db.one !== "function") {
+      return isPedago ? { skipped: "access_unverified" } : { payload };
+    }
+    try {
+      let navigationTarget = asPayload(payload?.navigationTarget);
+      if (isPedago) {
+        const notificationId = uuidOrNull(payload?.notificationId || row.notification_id);
+        const recipient = notificationId && schoolId && userId
+          ? await db.one(
+            `SELECT n.id::text AS id, n.event_type, n.navigation_target, r.recipient_context
+               FROM communication_notifications n
+               JOIN notification_recipients r ON r.notification_id = n.id AND r.school_id = n.school_id
+              WHERE n.id = $1::uuid AND n.school_id = $2::uuid AND r.user_id = $3::uuid AND r.archived_at IS NULL`,
+            [notificationId, schoolId, userId],
+          )
+          : null;
+        if (!recipient) return { skipped: "access_revoked" };
+        const decision = (await pedago.reauthorizePedagoRecipients(db, { schoolId, userId }, [recipient])).get(recipient.id);
+        if (!decision?.allowed) return { skipped: "access_revoked" };
+        navigationTarget = pedago.pedagoRecipientNavigation(recipient.navigation_target, decision.context);
+      }
+      const { sanitizeNavigationTarget } = require("./communicationsNavigationTargets");
+      navigationTarget = await sanitizeNavigationTarget(db, schoolId, navigationTarget);
+      return { payload: { ...payload, navigationTarget } };
+    } catch {
+      return isPedago ? { skipped: "access_unverified" } : { payload: { ...payload, navigationTarget: {} } };
+    }
+  };
+}
+
+async function dispatchPush(row, { pushStore, pushClient, env = process.env, guardPushTarget }) {
   const userId = uuidOrNull(row.user_id);
   const schoolId = uuidOrNull(row.school_id);
   if (!userId || !schoolId) return { skipped: "missing_school_or_user" };
@@ -599,13 +705,17 @@ async function dispatchPush(row, { pushStore, pushClient, env = process.env }) {
   if (typeof pushClient?.sendToTokens !== "function") {
     return { skipped: "push_client_unavailable" };
   }
-  const payload = asPayload(row.payload);
+  let payload = asPayload(row.payload);
+  if (typeof guardPushTarget === "function") {
+    const guarded = await guardPushTarget(row, payload);
+    if (guarded?.skipped) return { skipped: guarded.skipped };
+    payload = guarded?.payload ?? payload;
+  }
   const result = await pushClient.sendToTokens(
     devices.map((device) => device.expo_push_token),
     {
-      title: payload.title || "Somafrik",
-      body: payload.body || "",
-      data: mobilePushDataForDelivery(row, payload),
+      ...pushSafeCopy(),
+      data: canonicalPushData(row, payload),
       channelId: "somafrik-default",
     },
   );
@@ -680,6 +790,7 @@ async function drainChannelDeliveries(adapter, deps = {}) {
           pushStore: deps.pushStore,
           pushClient: deps.pushClient,
           env: deps.env,
+          guardPushTarget: deps.guardPushTarget,
         });
       } else {
         outcome = { skipped: "unsupported_channel" };
@@ -755,6 +866,7 @@ async function fanOutNotificationChannels({
     });
     return await drainChannelDeliveries(deliveryAdapter, {
       ...pushDeps,
+      guardPushTarget: createPushTargetGuard(store),
       mailer,
       env,
       now,
@@ -783,6 +895,8 @@ module.exports = {
   createMemoryDeliveryAdapter,
   enqueueChannelDeliveries,
   mobilePushDataForDelivery,
+  canonicalPushData,
+  createPushTargetGuard,
   drainChannelDeliveries,
   fanOutNotificationChannels,
 };

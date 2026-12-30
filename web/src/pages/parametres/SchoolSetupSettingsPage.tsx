@@ -21,9 +21,14 @@ export function SchoolSetupSettingsPage() {
   const [payload, setPayload] = useState<SchoolSetupPayload | null>(null);
   const [guided, setGuided] = useState<GuidedSetupPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [guidedError, setGuidedError] = useState<string | null>(null);
+  const [guidedLoading, setGuidedLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    setGuidedLoading(true);
+    setGuidedError(null);
     void Promise.allSettled([schoolSetupStatusApi.get(), schoolSetupGuidedApi.get()]).then(([statusResult, guidedResult]) => {
       if (cancelled) return;
       if (statusResult.status === "fulfilled") {
@@ -39,12 +44,23 @@ export function SchoolSetupSettingsPage() {
       }
       if (guidedResult.status === "fulfilled") {
         setGuided(guidedResult.value);
+        setGuidedError(null);
+      } else {
+        setGuided(null);
+        const reason = guidedResult.reason;
+        const suffix = reason instanceof ApiError
+          ? ` (HTTP ${reason.status}${reason.code ? `, ${reason.code}` : ""})`
+          : "";
+        setGuidedError(`Impossible de charger l’assistant de configuration en 10 étapes${suffix}. ${
+          reason instanceof Error ? reason.message : "Veuillez réessayer."
+        }`);
       }
+      setGuidedLoading(false);
     });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadKey]);
 
   return (
     <FormLayout>
@@ -60,18 +76,31 @@ export function SchoolSetupSettingsPage() {
             {error}
           </InlineAlert>
         ) : null}
-        {!payload && !error ? <LoadingState message="Chargement de la configuration…" /> : null}
-        {guided ? (
+        {guidedError && !guidedLoading ? (
+          <InlineAlert tone="danger" title="Assistant complet indisponible">
+            <p>{guidedError}</p>
+            <button type="button" onClick={() => {
+              setGuidedLoading(true);
+              setGuidedError(null);
+              setReloadKey((key) => key + 1);
+            }}>Réessayer le chargement</button>
+            {payload ? (
+              <p>Le parcours simplifié en 3 étapes reste accessible, mais ne remplace pas la configuration complète en 10 étapes.</p>
+            ) : null}
+          </InlineAlert>
+        ) : null}
+        {guidedLoading ? <LoadingState message="Chargement de la configuration…" /> : null}
+        {!guidedLoading && guided ? (
           <GuidedSchoolSetupWizard
             payload={guided}
             onLeave={() => navigate("/etablissement", { replace: true })}
             onCompleted={setGuided}
             onFinish={() => navigate("/tableau-de-bord", { replace: true })}
           />
-        ) : payload ? (
+        ) : !guidedLoading && payload && guidedError ? (
           <SchoolSetupWizard payload={payload} onLater={() => navigate("/etablissement", { replace: true })} />
         ) : null}
-        {payload ? (
+        {!guidedLoading && payload ? (
           <div className="space-y-4">
             <p className="text-sm text-muted">
               Progression : {dashboardSetupProgressLabel(payload)} · {schoolSetupStatusLabel(payload.status)}

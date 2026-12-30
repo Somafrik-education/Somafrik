@@ -242,6 +242,8 @@ test("retour arrière documenté : colonnes et contraintes retirées, données c
   const { SUBJECT_HIERARCHY_ROLLBACK_SQL } = hierarchy();
   const before = (await state.pool.query("SELECT id, subject_code, name FROM subjects ORDER BY id")).rows;
   await state.pool.query(SUBJECT_HIERARCHY_ROLLBACK_SQL);
+  const { readTenantIntegrity } = require("./tenantIntegrityFinal");
+  assert.equal((await readTenantIntegrity(state.pool)).ready, true, "rollback hiérarchie conserve les FK tenant");
   const columns = await state.pool.query(
     "SELECT column_name FROM information_schema.columns WHERE table_name = 'subjects' AND column_name IN ('parent_subject_id', 'display_order')",
   );

@@ -122,7 +122,7 @@ jobs:
           npm --prefix Mobile run typecheck
           npm --prefix Mobile run verify:mobile-security
           (cd Mobile && npx --yes tsx --test src/lib/studentCardEntryControl.test.ts src/lib/studentCardEntryControlNavigation.test.ts src/lib/roleNavigationPreferences.test.ts)
-          (cd Mobile && npx --yes tsx --test src/lib/studentCardVerify.test.ts src/lib/studentCardRollCall.test.ts src/lib/studentCardRollCallRoles.test.ts src/lib/studentCardClassRollCall.test.ts)
+          (cd Mobile && npx --yes tsx --test src/lib/studentCardVerify.test.ts src/lib/studentCardRollCall.test.ts src/lib/studentCardRollCallRoles.test.ts src/lib/studentCardClassRollCall.test.ts src/lib/nfcRolesFinal.test.ts src/lib/rollCallOpenClass.test.ts)
           (cd Mobile && npx --yes tsx --test src/lib/studentCardNfcReaderMode.test.ts src/lib/nfcSession.test.ts)
 
   nfc-apk:
@@ -167,11 +167,50 @@ jobs:
       - name: Generate Android from candidate sources (preview only)
         working-directory: Mobile
         run: npx expo prebuild --platform android --clean --no-install
+      - name: Configure Gradle Wrapper network timeout (CI only)
+        working-directory: Mobile/android
+        run: |
+          set -euo pipefail
+          properties="gradle/wrapper/gradle-wrapper.properties"
+          test -f "$properties"
+          # Expo prebuild generated this file: keep the distribution and SHA unchanged.
+          sed -i '/^networkTimeout=/d' "$properties"
+          printf '\nnetworkTimeout=120000\n' >> "$properties"
       - name: Compile self-contained APK for ARM64 smoke (test signature only)
         working-directory: Mobile/android
-        run: ./gradlew :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Retry only transient errors when fetching the official Gradle distribution;
+          # never bypass or retry product compilation failures.
+          for attempt in 1 2 3; do
+            log=$(mktemp)
+            if ./gradlew :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a 2>&1 | tee "$log"; then
+              rm -f "$log"
+              exit 0
+            fi
+            if ! grep -Eq 'Downloading .*gradle-[0-9.]+-bin\.zip failed: timeout|Server returned HTTP response code: (429|502|503|504) for URL: .*gradle-[0-9.]+-bin\.zip' "$log"; then
+              rm -f "$log"
+              echo "Non-network Gradle build failure: no retry" >&2
+              exit 1
+            fi
+            rm -f "$log"
+            if [ "$attempt" -eq 3 ]; then
+              echo "Gradle distribution network failure after 3 attempts" >&2
+              exit 1
+            fi
+            echo "Transient Gradle download failure; retrying ($attempt/3)" >&2
+            sleep $((attempt * 10))
+          done
       - name: Verify packaged API, native permissions, signature and secret patterns
         run: python3 Mobile/scripts/verify-student-card-nfc-apk.py Mobile/android/app/build/outputs/apk/release/app-release.apk --output Mobile/dist/nfc-evidence
+      # LOT 2 (PARITE-WEB-MOBILE-RECOVERY-01) — l'APK doit embarquer le commit exact extrait par ce job.
+      - name: Verify APK provenance and write registry entry
+        run: |
+          set -euo pipefail
+          node scripts/verify-android-artifact-provenance.js Mobile/android/app/build/outputs/apk/release/app-release.apk \
+            --expect-sha "$(git rev-parse HEAD)" --channel "CI preview (signature de test, non distribuable)" \
+            --registry Mobile/dist/nfc-evidence/android-artifact-registry.jsonl
       - name: Upload sanitized signature diagnostic when verification fails
         if: failure()
         uses: actions/upload-artifact@v4

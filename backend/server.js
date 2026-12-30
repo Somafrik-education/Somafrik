@@ -191,6 +191,16 @@ app.use((error, req, res, next) => {
   }
   return next(error);
 });
+// FINAL-INTEGRITY : toutes les routes API sauf la readiness sont fermées avant auth et accès métier.
+app.use("/api", asyncHandler(async (req, res, next) => {
+  if (req.path === "/health" && (req.method === "GET" || req.method === "HEAD")) return next();
+  if (typeof repository.getTenantIntegrityReadiness === "function") {
+    const status = await repository.getTenantIntegrityReadiness();
+    if (!status.ready) return res.status(503).json({ code: status.code, message: "Intégrité tenant PostgreSQL non conforme." });
+  }
+  next();
+}));
+
 // S2.1 — JWT uniquement via Authorization: Bearer (jamais ?token= / ?access_token=).
 app.use("/api", rejectJwtInQueryString);
 app.use(
@@ -333,6 +343,13 @@ app.get("/", asyncHandler(async (req, res) => {
 }));
 
 app.get("/api/health", asyncHandler(async (_req, res) => {
+  if (typeof repository.getTenantIntegrityReadiness === "function") {
+    const integrity = await repository.getTenantIntegrityReadiness();
+    if (!integrity.ready) return res.status(503).json(withDeployGitSha({
+      status: "not_ready", database: "postgresql", code: integrity.code,
+      tenantIntegrity: { ready: false, issues: integrity.issues },
+    }));
+  }
   await repository.init();
   const { probeCommunicationStorageWritable } = require("./lib/communicationsAttachments");
   const { probeReportCardSourceStorageWritable } = require("./lib/reportCard/reportCardSourceStorage");
@@ -783,7 +800,10 @@ app.get("/api/dashboard/school-kpis", requireAuth, asyncHandler(async (req, res)
   if (!requireCanonicalPg(res, "all", "Indicateurs du tableau de bord")) return;
   const live = await withLiveKpiPermissions(repository, req.principal);
   const principal = await resolveSchoolKpiPrincipal(live, lookupSchoolForEffectiveScope);
-  const result = await listSchoolDashboardKpis(repository, principal, { period: req.query?.period });
+  // RBAC-PROFILS-01 / S2 (D5) : portée de chaque indicateur par les rôles porteurs, relus en base.
+  const result = await listSchoolDashboardKpis(repository, principal, { period: req.query?.period }, new Date(), {
+    carrierScopes: true,
+  });
   res.set("Cache-Control", "no-store");
   res.json(result);
 }));
@@ -2059,7 +2079,11 @@ app.post("/api/backoffice/establishment-roles/:roleId/archive", requireAuth, req
 }));
 
 app.get("/api/establishment-roles/assignable", requireAuth, requirePermission("GET /api/establishment-roles/assignable"), asyncHandler(async (req, res) => {
-  const roles = await repository.listEstablishmentRoles({ schoolAssignableOnly: true });
+  const catalogue = await repository.listEstablishmentRoles({ schoolAssignableOnly: true });
+  // RBAC-PROFILS-01 / S1 (D4) : même règle que l'écriture d'attribution.
+  const { filterDelegableRoles } = require("./lib/userRoleLifecycleService");
+  const { grantKeyOfCatalogRole } = require("./lib/delegationGuard");
+  const roles = await filterDelegableRoles(repository.getClientsStore(), req.principal, catalogue, grantKeyOfCatalogRole);
   res.json({ roles });
 }));
 
@@ -2130,9 +2154,33 @@ function studentDocumentsHttpService() {
   return createStudentDocumentsService(repository);
 }
 
+/**
+ * RBAC-PROFILS-01 / S2 (D5) : la portée d'une pièce d'élève est celle des rôles qui détiennent
+ * le jeton documentaire requis, jamais celle d'un autre rôle portant Élèves:*.
+ */
+function assertStudentDocumentCarriers(scope, action) {
+  const { documentTokenHoldersCoverStudent } = require("./lib/classStudentsAuthz");
+  const token = action === "read" ? "Documents:READ" : action === "create" ? "Documents:CREATE" : "Documents:UPDATE";
+  const { operationScopeOf } = require("./lib/operationScope");
+  const rights = Array.isArray(scope.principal?.permissions) ? scope.principal.permissions : [];
+  if (operationScopeOf(scope.principal) && !rights.includes(token)) {
+    // Aucun rôle actif ne détient le jeton : même refus que le service documentaire
+    // (contrat existant), prononcé ici avant tout accès ; sinon refus de portée ci-dessous.
+    const denied = new Error("Permission documentaire insuffisante.");
+    denied.statusCode = 403;
+    denied.code = "STUDENT_DOC_DENIED";
+    throw denied;
+  }
+  if (!documentTokenHoldersCoverStudent(scope.principal, scope.student, token)) {
+    const { operationScopeDenied } = require("./lib/operationScope");
+    throw operationScopeDenied();
+  }
+}
+
 app.get("/api/students/:studentId/documents", requireAuth, requirePermission("GET /api/students/:id"), asyncHandler(async (req, res) => {
   const scope = await authorizeEnrollmentStudentOr404(req, res, req.params.studentId);
   if (!scope) return;
+  assertStudentDocumentCarriers(scope, "read");
   const documents = await studentDocumentsHttpService().list({
     studentRef: req.params.studentId,
     schoolCode: scope.schoolCode,
@@ -2142,14 +2190,16 @@ app.get("/api/students/:studentId/documents", requireAuth, requirePermission("GE
   res.json({ documents });
 }));
 
+// RBAC-PROFILS-01 / S2 (arbitrage CTO D5 n°1, même règle) : dépôt = écriture ⇒ Élèves:UPDATE.
 app.post(
   "/api/students/:studentId/documents",
   requireAuth,
-  requirePermission("GET /api/students/:id"),
+  requirePermission("PATCH /api/students/:id"),
   express.raw({ type: () => true, limit: "11mb" }),
   asyncHandler(async (req, res) => {
     const scope = await authorizeEnrollmentStudentOr404(req, res, req.params.studentId);
     if (!scope) return;
+    assertStudentDocumentCarriers(scope, "create");
     const result = await studentDocumentsHttpService().upload({
       studentRef: req.params.studentId,
       schoolCode: scope.schoolCode,
@@ -2169,9 +2219,12 @@ app.post(
   }),
 );
 
-app.post("/api/students/:studentId/documents/:documentId/verify", requireAuth, requirePermission("GET /api/students/:id"), asyncHandler(async (req, res) => {
+// RBAC-PROFILS-01 / S2 (arbitrage CTO D5 n°1) : écriture ⇒ permission d'écriture (Élèves:UPDATE),
+// portée bornée aux rôles porteurs de cette action.
+app.post("/api/students/:studentId/documents/:documentId/verify", requireAuth, requirePermission("PATCH /api/students/:id"), asyncHandler(async (req, res) => {
   const scope = await authorizeEnrollmentStudentOr404(req, res, req.params.studentId);
   if (!scope) return;
+  assertStudentDocumentCarriers(scope, "update");
   const result = await studentDocumentsHttpService().verify({
     studentRef: req.params.studentId,
     schoolCode: scope.schoolCode,
@@ -2186,9 +2239,12 @@ app.post("/api/students/:studentId/documents/:documentId/verify", requireAuth, r
   res.json(result);
 }));
 
-app.post("/api/students/:studentId/documents/:documentId/archive", requireAuth, requirePermission("GET /api/students/:id"), asyncHandler(async (req, res) => {
+// RBAC-PROFILS-01 / S2 (arbitrage CTO D5 n°1) : écriture ⇒ permission d'écriture (Élèves:UPDATE),
+// portée bornée aux rôles porteurs de cette action.
+app.post("/api/students/:studentId/documents/:documentId/archive", requireAuth, requirePermission("PATCH /api/students/:id"), asyncHandler(async (req, res) => {
   const scope = await authorizeEnrollmentStudentOr404(req, res, req.params.studentId);
   if (!scope) return;
+  assertStudentDocumentCarriers(scope, "update");
   const result = await studentDocumentsHttpService().archive({
     studentRef: req.params.studentId,
     schoolCode: scope.schoolCode,
@@ -2206,6 +2262,7 @@ app.post("/api/students/:studentId/documents/:documentId/archive", requireAuth, 
 app.get("/api/students/:studentId/documents/:documentId/file", requireAuth, requirePermission("GET /api/students/:id"), asyncHandler(async (req, res) => {
   const scope = await authorizeEnrollmentStudentOr404(req, res, req.params.studentId);
   if (!scope) return;
+  assertStudentDocumentCarriers(scope, "read");
   const file = await studentDocumentsHttpService().download({
     studentRef: req.params.studentId,
     schoolCode: scope.schoolCode,
@@ -2318,6 +2375,13 @@ app.get("/api/classes/:classCode/student-cards/preflight",
     res.setHeader("Cache-Control", "no-store");
     requireStudentCardsPg();
     const principal = await enrollmentHttpPrincipal(req);
+    // RBAC-PROFILS-01 / S2 (arbitrage CTO D5 n°2) : classe couverte par un rôle porteur d'Élèves:READ.
+    const { operationScopeOf, scopeCoversClass, operationScopeDenied } = require("./lib/operationScope");
+    const cardsScope = operationScopeOf(principal);
+    // Sans portée (principal plateforme) : contrat existant (garde données personnelles, portée école).
+    if (cardsScope && (!cardsScope.resolved || (!cardsScope.establishment && !scopeCoversClass(cardsScope, { classCode: req.params.classCode })))) {
+      throw operationScopeDenied();
+    }
     const { previewClassCardBatch } = require("./lib/studentCardBatchPreflight");
     res.json(await previewClassCardBatch(repository, studentCardsHttpScope(principal), req.params.classCode));
   }),
@@ -2417,7 +2481,15 @@ app.get("/api/students/:id/cards", requireAuth, requirePermission("GET /api/stud
   requireStudentCardsPg();
   const { listStudentCards, readStudentCardHolder } = require("./lib/studentAccessCardsManagement");
   const principal = await enrollmentHttpPrincipal(req);
-  const cards = await listStudentCards(repository, req.params.id, studentCardsHttpScope(principal), principal, auditMetaFromRequest(req));
+  // RBAC-PROFILS-01 / S2 (arbitrage CTO D5 n°2) : même portée que la fiche élève, déterminée par
+  // les rôles porteurs d'Élèves:READ (un Enseignant : élèves de ses classes affectées).
+  const cardsSchoolScope = studentCardsHttpScope(principal);
+  const cardsTarget = await repository.one(
+    `SELECT student_code FROM students WHERE school_id = $1 AND (id::text = $2 OR student_code = $2) LIMIT 1`,
+    [cardsSchoolScope.schoolId, String(req.params.id ?? "").trim()],
+  );
+  if (cardsTarget && !(await authorizeEnrollmentStudentOr404(req, res, cardsTarget.student_code))) return;
+  const cards = await listStudentCards(repository, req.params.id, cardsSchoolScope, principal, auditMetaFromRequest(req));
   const { readNfcEnabled } = require("./lib/studentCardsNfcEncoding");
   // CARTE-CYCLE-01 : titulaire résolu (élève / étudiant / null) — lecture seule, aucun jeton.
   const holder = await readStudentCardHolder(repository, req.params.id, studentCardsHttpScope(principal));
@@ -2727,6 +2799,96 @@ app.get("/api/student-cards/roll-call/overview", requireAuth, requirePermission(
   req.principal = await enrollmentHttpPrincipal(req);
   const principal = await presenceHttpPrincipal(req);
   res.status(200).json(await rollCallOverview(repository, req.query ?? {}, studentCardsHttpScope(principal), principal));
+}));
+
+// NFC-PRES-LOCAL-PR1b — pack signé Ed25519 pour l'appel hors ligne (lecture seule, indicatif).
+// NFC-ROLES-FINAL-01 : enseignant affecté ou responsable scolaire autorisé (rôles et droits relus en base), flags, abonnement.
+// Signataire et secret de rapprochement réévalués à chaque requête depuis l'environnement (fail-closed).
+app.get("/api/student-cards/roll-call/offline/v1/pack", requireAuth, requirePermission("GET /api/student-cards/roll-call/offline/v1/pack"), asyncHandler(async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  requireStudentCardsPg();
+  const { issueOfflinePack } = require("./lib/rollCallOfflinePack");
+  const principal = await rollCallHttpPrincipal(req);
+  res.status(200).json(await issueOfflinePack(
+    repository,
+    req.query ?? {},
+    studentCardsHttpScope(principal),
+    principal,
+    {
+      signer: () => require("./lib/rollCallOfflinePackSigner").packSignerFromEnv(process.env),
+      masterSecret: () => require("./lib/rollCallOfflinePackSigner").resolvePackMatchSecret(process.env),
+    },
+  ));
+}));
+
+// NFC-ROLES-ACCESS-01 — classes sur lesquelles le compte peut effectuer l'appel NFC/QR (sélecteur
+// Mobile, sans fiche de classe) : même contrat que le pack et la synchronisation, données minimales.
+app.get("/api/student-cards/roll-call/offline/v1/classes", requireAuth, requirePermission("GET /api/student-cards/roll-call/offline/v1/classes"), asyncHandler(async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  requireStudentCardsPg();
+  const { listOfflineRollCallClasses } = require("./lib/rollCallOfflinePack");
+  const principal = await rollCallHttpPrincipal(req);
+  res.status(200).json(await listOfflineRollCallClasses(repository, studentCardsHttpScope(principal), principal));
+}));
+
+// NFC-PRES-LOCAL-PR1c — synchronisation transactionnelle d'un appel réalisé hors ligne.
+// Garde R (relire son propre ACK) dans la transaction AVANT toute lecture de rejeu ; garde W
+// (affectation, flags, abonnement, date, cartes) seulement si aucun appel n'est enregistré.
+// Pas de gate d'abonnement avant R : il fait partie de W.
+app.post("/api/student-cards/roll-call/offline/v1/sync", requireAuth, requirePermission("POST /api/student-cards/roll-call/offline/v1/sync"), asyncHandler(async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  requireStudentCardsPg();
+  const sync = require("./lib/rollCallOfflineSync");
+  // Fail-closed : exclusivement dans une transaction PostgreSQL d'idempotence (aucun repli sans transaction).
+  if (typeof repository?.withIdempotencyTransaction !== "function" || !req.app?.locals?.idempotencyService) {
+    const { createHttpError } = require("./lib/classesManagement");
+    throw createHttpError(503, "Synchronisation hors ligne indisponible : transaction PostgreSQL requise.", sync.OFFLINE_SYNC_ERROR.TRANSACTION_UNAVAILABLE);
+  }
+  const batch = sync.readSyncBody(req.body, req.get("Idempotency-Key"));
+  req.principal = await enrollmentHttpPrincipal(req);
+  const principal = await presenceHttpPrincipal(req);
+  const scope = studentCardsHttpScope(principal);
+  const { pedagogyAuditMetaFromRequest } = require("./lib/pedagogyManagement");
+  let actor = null;
+  await withIdempotency({
+    req,
+    res,
+    routeKey: "POST /api/student-cards/roll-call/offline/v1/sync",
+    principal,
+    replayStatusCode: 200,
+    guard: async () => {
+      actor = await sync.guardReplayAccess(repository, principal, scope, batch);
+    },
+    handler: () => sync.syncOfflineRollCall(repository, {
+      batch,
+      scope,
+      principal,
+      actor,
+      auditMeta: pedagogyAuditMetaFromRequest(req),
+      deps: {
+        // Abonnement (garde W uniquement, jamais la garde R) : lignes de l'établissement et de ses
+        // abonnements verrouillées en partage dans la transaction — une suspension (UPDATE) attend
+        // le COMMIT — puis évaluation EN DIRECT (règles existantes) sur une autre connexion : elle voit
+        // tout changement validé avant le verrou, sans requête concurrente sur le client de la transaction.
+        assertWritePresence: async () => {
+          const schoolCode = String(principal?.schoolCode ?? "").trim();
+          if (!schoolCode || schoolCode === "*") {
+            throw Object.assign(new Error(schoolSubscriptionAccessService.BLOCKED_MESSAGE), { statusCode: 403 });
+          }
+          // Établissement SANS abonnement (accès « Actif » par défaut) : la création concurrente d'un premier
+          // abonnement (INSERT, verrou FOR KEY SHARE de clé étrangère sur la ligne `schools`) est bloquée par
+          // FOR UPDATE jusqu'au COMMIT. Avec au moins un abonnement : FOR SHARE suffit (les mises à jour
+          // attendent ; une ligne ajoutée ensuite n'est jamais retenue, la règle lit la plus ancienne).
+          const existing = await repository.all("SELECT id FROM subscriptions WHERE school_id = $1::uuid LIMIT 1", [scope.schoolId]);
+          await repository.one(`SELECT id FROM schools WHERE id = $1::uuid ${existing.length ? "FOR SHARE" : "FOR UPDATE"}`, [scope.schoolId]);
+          await repository.all("SELECT id FROM subscriptions WHERE school_id = $1::uuid ORDER BY id FOR SHARE", [scope.schoolId]);
+          const { runOutsideIdempotencyTx } = require("./lib/idempotencyTxContext");
+          const state = await runOutsideIdempotencyTx(() => getSubscriptionAccessState());
+          schoolSubscriptionAccessService.assertSchoolFeature(schoolCode, state, "write_presence");
+        },
+      },
+    }),
+  });
 }));
 
 // CARTE-PR3-A1 — contrôle d'entrée au portail : événement distinct des présences en classe.
@@ -3441,7 +3603,24 @@ app.post("/api/users/:id/reset-password", requireAuth, asyncHandler(async (req, 
     .filter(Boolean))];
 
   // Reset + révocation sessions (+ déverrouillage PG si transaction SQL).
-  const updatedUser = await repository.withTransaction(async (tx) => {
+  // RBAC-PROFILS-01 / S1-BIS : contrôle du compte dans la transaction, AVANT toute écriture
+  // (acteur et cible verrouillés, rôles et droits relus) ; refus journalisé après rollback.
+  const {
+    assertAccountControl,
+    recordAccountControlRefusal,
+    isAccountControlError,
+  } = require("./lib/accountControlGuard");
+  const { resolveTransactionalClientsStore } = require("./lib/createTeacherIdentityFromUsers");
+  const { targetFromUserRow } = require("./lib/usersSchoolScope");
+  const performReset = () => repository.withTransaction(async (tx) => {
+    const clientsTx = resolveTransactionalClientsStore(repository, tx);
+    await clientsTx.withTransaction((btx) =>
+      assertAccountControl(btx, principal, {
+        operation: "resetPassword",
+        targetUserId: target.id,
+        assertTarget: (row, keys) => assertUsersTargetAccess(principal, { ...targetFromUserRow(row), roleKeys: keys }),
+      }),
+    );
     const txRepo = repository.createTxScope(tx);
     const updated = await txRepo.resetUserPassword(lookupAliases, temporaryPassword);
     if (!updated) {
@@ -3480,6 +3659,20 @@ app.post("/api/users/:id/reset-password", requireAuth, asyncHandler(async (req, 
     });
     return updated;
   });
+  let updatedUser;
+  try {
+    updatedUser = await performReset();
+  } catch (error) {
+    if (isAccountControlError(error) && typeof repository.getClientsStore === "function") {
+      await recordAccountControlRefusal(repository.getClientsStore(), principal, error, {
+        operation: "resetPassword",
+        targetUserId: target.id,
+        schoolCode: target.schoolCode,
+        auditMeta: clientsAuditMetaFromRequest(req),
+      });
+    }
+    throw error;
+  }
 
   await auditService.record(req, "reset_user_password", "user", target.id, {
     user: target.identifier ?? target.publicId,
@@ -7282,6 +7475,22 @@ async function issueRefreshedAccessToken(session, payload) {
     );
   }
 
+  // PARITE-WEB-MOBILE-RECOVERY-01 / LOT 1 : le périmètre Élève (studentIds) est recalculé comme
+  // à la connexion ; sans lui, l'élève ne voit plus ses propres données après un refresh.
+  const { isStudentSession, resolveRefreshStudentScope } = require("./lib/refreshStudentScope");
+  // Rôle choisi à la connexion (PostgreSQL : session_role, car sess.role est masqué par
+  // users.role dans findSessionByCode ; mémoire : role). Un compte multirôle connecté comme
+  // Parent n'obtient jamais de studentIds (revue CTO #1195).
+  const loginSessionRole = session.session_role ?? session.role;
+  const studentScopeFields = sessionRole !== "Sans affectation" && isStudentSession(loginSessionRole, roleKeys)
+    ? resolveRefreshStudentScope({
+        authService: (await getRuntime()).authService,
+        userId: session.user_id,
+        sessionRole: loginSessionRole,
+        roleKeys,
+      })
+    : {};
+
   // REFRESH-R1 : mêmes libellés/roleKeys que le principal de connexion.
   // Les rôles restent relus en direct : aucune attribution révoquée n'est restaurée.
   const liveDisplay = displayRoles(roleKeys);
@@ -7304,6 +7513,7 @@ async function issueRefreshedAccessToken(session, payload) {
     publicId: payload.publicId,
     mustChangePassword,
     ...assignmentFields,
+    ...studentScopeFields,
   });
   return { accessToken, permissions };
 }
@@ -7877,6 +8087,17 @@ function requirePermission(routeKey) {
       if (!rbacService.canAccess(req.principal, routeKey)) {
         return next(denyPermission());
       }
+      // RBAC-PROFILS-01 / S2 (D5) : portée de l'opération = union des portées des seuls
+      // rôles actifs qui détiennent la permission de la route (jamais le libellé, le rôle
+      // primaire, l'ordre des rôles, le rôle choisi au login ni le contenu du JWT).
+      const { OPERATION_SCOPED_ROUTE_KEYS, resolveOperationScope } = require("./lib/operationScope");
+      if (req.principal && OPERATION_SCOPED_ROUTE_KEYS.has(routeKey)) {
+        const { isPlatformAdminPrincipal } = require("./lib/platformPersonalDataGuard");
+        if (!isPlatformAdminPrincipal(req.principal)) {
+          const operationScope = await resolveOperationScope(repository, req.principal, routeKey);
+          req.principal = { ...req.principal, operationScope };
+        }
+      }
       next();
     } catch (error) {
       next(error);
@@ -8131,6 +8352,15 @@ function asyncHandler(handler) {
   };
 }
 
+// PEDAGO-PROGRESSION-01 / PR 1 — socle backend : branchement seul (logique dans lib/pedagogicalProgress*).
+require("./lib/pedagogicalProgressRoutes").registerPedagogicalProgressRoutes(app, {
+  requireAuth,
+  requirePermission,
+  asyncHandler,
+  withIdempotency,
+  getRepository: () => repository,
+});
+
 function appSecurityHeaders(req, res, next) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
@@ -8154,6 +8384,8 @@ app.use((error, _req, res, _next) => {
       message: error.message,
       ...(error.code ? { code: error.code } : {}),
       ...(error.details ? { details: error.details } : {}),
+      // NFC-PRES-LOCAL-PR1c : attestation serveur de l'état de la session (seule la synchronisation hors ligne la pose).
+      ...(error.sessionState ? { sessionState: error.sessionState } : {}),
     });
   }
 
@@ -8203,8 +8435,10 @@ async function initRepository() {
   auditService = new AuditService(repository);
   idempotencyService = new IdempotencyService(repository);
   app.locals.idempotencyService = idempotencyService;
-  startCommunicationsNotificationsWorker(repository);
-  startExpoPushReceiptsWorker(repository);
+  if (typeof repository.getTenantIntegrityReadiness !== "function" || (await repository.getTenantIntegrityReadiness()).ready) {
+    startCommunicationsNotificationsWorker(repository);
+    startExpoPushReceiptsWorker(repository);
+  }
 }
 
 function warnIfUnsafeConfiguration() {

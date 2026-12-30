@@ -5,6 +5,7 @@ const { findCanonicalLinkedStudent } = require("./studentRoleLock");
 
 const ACTIVE_STATUSES = new Set(["actif", "active"]);
 const UNAFFECTED = new Set(["", "sans affectation"]);
+const PLATFORM_BACKFILL_ROLE_KEYS = new Set(["SUPER_ADMIN", "COUNTRY_ADMIN"]);
 
 function asRef(value) {
   return String(value ?? "").trim();
@@ -78,7 +79,8 @@ function hasRevokedRole(tables, userId, schoolId, roleKey) {
 
 /**
  * Miroir mémoire du backfill PostgreSQL `user_roles` depuis `users.role`.
- * Uniquement les comptes seed rattachés à un établissement (pas `schoolCode=*`).
+ * Comptes seed rattachés à un établissement ; comptes plateforme (`schoolCode=*`) :
+ * leurs seuls rôles plateforme, school_id NULL (comme PostgreSQL).
  * Ne lit jamais `principal.role` / JWT : le resolver live lit ensuite `user_roles`.
  *
  * @param {{ schools?: object[], userRoles?: object[] }} tables
@@ -96,7 +98,32 @@ function backfillMemoryUserRolesFromSeedAccounts(tables, userAccounts = []) {
     }
     const userId = asRef(user?.id);
     const schoolId = schoolIdForAccount(tables.schools, user?.schoolCode);
-    if (!userId || !schoolId) {
+    if (!userId) {
+      continue;
+    }
+    // RBAC-PROFILS-01 / S1 : comme PostgreSQL (school_id NULL), un compte plateforme
+    // (schoolCode « * ») porte ses rôles plateforme dans user_roles. Le contrôle de
+    // délégation D4 ne vérifie les compétences plateforme que sur cette source.
+    const platformAccount = normalizeCode(user?.schoolCode) === "*";
+    if (!schoolId && !platformAccount) {
+      continue;
+    }
+    if (platformAccount) {
+      for (const roleKey of roleKeysFromAccount(user).filter((key) => PLATFORM_BACKFILL_ROLE_KEYS.has(key))) {
+        if (hasActiveRole(tables, userId, "", roleKey) || hasRevokedRole(tables, userId, "", roleKey)) continue;
+        tables.userRoles.push({
+          id: `seed-role-${userId}-platform-${roleKey}`,
+          user_id: userId,
+          school_id: null,
+          role_key: roleKey,
+          granted_by: null,
+          granted_at: new Date(0),
+          revoked_at: null,
+          revoked_by: null,
+          status: "active",
+        });
+        inserted += 1;
+      }
       continue;
     }
     const linked = findCanonicalLinkedStudent(tables.students, userId);

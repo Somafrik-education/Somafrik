@@ -22,9 +22,20 @@ test("P0-1 : migration idempotente révoque anon / authenticated / PUBLIC", () =
   assert.match(sql, /ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON TABLES FROM %I/);
   assert.match(sql, /WHEN insufficient_privilege THEN/);
   assert.match(sql, /REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC/);
-  assert.match(sql, /GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role/);
-  assert.match(sql, /Ne touche pas service_role/);
-  assert.doesNotMatch(sql, /REVOKE[^\n]*service_role/);
+  assert.match(sql, /GRANT ALL ON TABLE %s TO service_role/);
+  assert.match(sql, /pedago_demo_reset_approval/);
+  assert.match(sql, /pedago_demo_reset_ticket/);
+  assert.doesNotMatch(sql, /GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role/);
+  assert.doesNotMatch(sql, /GRANT ALL ON ALL FUNCTIONS IN SCHEMA public TO service_role/);
+  assert.match(sql, /REVOKE ALL ON TABLE public\.pedago_demo_reset_approval FROM service_role/);
+  assert.match(sql, /REVOKE ALL ON TABLE public\.pedago_demo_reset_ticket FROM service_role/);
+  assert.match(sql, /REVOKE ALL ON FUNCTION public\.pedago_issue_demo_history_reset_ticket\(\) FROM service_role/);
+  assert.match(sql, /REVOKE ALL ON FUNCTION public\.pedago_issue_demo_history_reset_ticket_inner\(\) FROM service_role/);
+  assert.match(sql, /REVOKE ALL ON FUNCTION public\.pedago_demo_history_reset_ticket_valid\(\) FROM service_role/);
+  assert.match(sql, /demo_seed_database/);
+  assert.match(sql, /seed_account_provenance/);
+  assert.match(sql, /somafrik_record_seed_account_provenance/);
+  assert.doesNotMatch(sql, /REVOKE ALL ON ALL TABLES IN SCHEMA public FROM service_role/);
 });
 
 test("P0-1 : tables métier sensibles couvertes par le gate", () => {

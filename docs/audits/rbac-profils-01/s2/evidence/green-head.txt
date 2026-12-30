@@ -1,0 +1,7 @@
+# RBAC-PROFILS-01 S2 — banc rbacProfilsMultiroleScope.http.pg.test.js — mode bloquant (sans relevé)
+# HEAD b269620095100105f63fdccdaf2bb39184dff0b2 (code backend identique au HEAD final de la PR) ; PostgreSQL 16 local jetable, serveur HTTP réel.
+ok 1 - RBAC-PROFILS-01 S2 — portée multirôle par permission et par rôle porteur (HTTP réel, PostgreSQL jetable)
+# tests 1
+# pass 1
+# fail 0
+# skipped 0

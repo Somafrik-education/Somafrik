@@ -48,7 +48,10 @@ async function prepareDatabase(databaseUrl, fixtureSecret) {
   try {
     await pool.query("DROP SCHEMA public CASCADE");
     await pool.query("CREATE SCHEMA public");
-    await pool.query(fs.readFileSync(path.join(ROOT, "backend/db/schema.sql"), "utf8"));
+    const { initializeVirginTenantSchema } = require("../db/tenantIntegrityFinal");
+    const integrity = await initializeVirginTenantSchema(pool);
+    assert.equal(integrity.installed, true, "fixture vierge requise");
+    assert.equal(integrity.ready, true);
     await pool.query(PEDAGOGY_SCHEMA_SQL);
     await pool.query(FINANCE_SCHEMA_SQL);
 
@@ -418,17 +421,26 @@ async function runSyncEndToEnd(databaseUrl) {
     assert.equal(validated.status, 200, JSON.stringify(validated.data));
     assert.equal(validated.data?.status, "Validée");
 
-    const notePost = await request("/notes", {
-      method: "POST",
-      token: adminToken,
-      body: {
-        evaluationId,
-        studentId: studentCode,
-        teacherId: "ENS-SYNC-01",
-        value: 14,
-        scale: 20,
-      },
-    });
+    const noteBody = {
+      evaluationId,
+      studentId: studentCode,
+      teacherId: "ENS-SYNC-01",
+      value: 14,
+      scale: 20,
+    };
+    // RBAC-PROFILS-01 / S2 (arbitrage CTO n°5, action précise) : une première saisie exige
+    // Notes:CREATE ; l'Admin School natif (sans Notes:CREATE) est refusé, sans écriture.
+    const adminNoteDenied = await request("/notes", { method: "POST", token: adminToken, body: noteBody });
+    assert.equal(adminNoteDenied.status, 403, JSON.stringify(adminNoteDenied.data));
+    assert.equal(adminNoteDenied.data?.code, "OPERATION_SCOPE_DENY");
+    const notesBeforeCreate = await pool.query(
+      `SELECT count(*)::int AS c FROM grades g JOIN evaluations e ON e.id = g.evaluation_id
+       WHERE e.id::text = $1 OR e.legacy_json_id = $1`,
+      [String(evaluationId)],
+    );
+    assert.equal(notesBeforeCreate.rows[0].c, 0, "notes : aucune écriture après le refus");
+    // Le Préfet (Notes:CREATE, établissement) saisit ; la chaîne de synchronisation est inchangée.
+    const notePost = await request("/notes", { method: "POST", token: prefetToken, body: noteBody });
     assert.equal(notePost.status, 201, JSON.stringify(notePost.data));
     const noteId = String(notePost.data.id ?? "");
     const pgNote = await pool.query(

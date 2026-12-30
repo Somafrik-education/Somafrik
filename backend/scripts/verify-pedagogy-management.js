@@ -51,8 +51,10 @@ async function preparePedagogyHttpDatabase(databaseUrl) {
   try {
     await pool.query("DROP SCHEMA public CASCADE");
     await pool.query("CREATE SCHEMA public");
-    const schema = fs.readFileSync(path.join(ROOT, "backend/db/schema.sql"), "utf8");
-    await pool.query(schema);
+    const { initializeVirginTenantSchema } = require("../db/tenantIntegrityFinal");
+    const integrity = await initializeVirginTenantSchema(pool);
+    assert.equal(integrity.installed, true, "fixture vierge requise");
+    assert.equal(integrity.ready, true);
     await pool.query(PEDAGOGY_SCHEMA_SQL);
 
     const country = await pool.query(
@@ -1193,17 +1195,35 @@ async function runPostgresHttpGuards(databaseUrl) {
     });
     assert.equal(forgeValidate.status, 200, JSON.stringify(forgeValidate.data));
 
-    const forgedNote = await request(PG_PORT, "/notes", {
+    const forgedNoteBody = {
+      schoolCode: "BI-2026-0002",
+      evaluationId: `EVAL-FORGE-${stamp}`,
+      studentId: "CD-2026-0001-STU-HTTP-01",
+      teacherId: "ENS-0001",
+      value: 12,
+      scale: 20,
+    };
+    // RBAC-PROFILS-01 / S2 (arbitrage CTO, action précise) : une première saisie exige
+    // Notes:CREATE détenu par un rôle porteur ; l'Admin School natif (Notes:UPDATE sans
+    // Notes:CREATE) est refusé, sans aucune écriture.
+    const adminCreateDenied = await request(PG_PORT, "/notes", {
       method: "POST",
       token: adminToken,
-      body: {
-        schoolCode: "BI-2026-0002",
-        evaluationId: `EVAL-FORGE-${stamp}`,
-        studentId: "CD-2026-0001-STU-HTTP-01",
-        teacherId: "ENS-0001",
-        value: 12,
-        scale: 20,
-      },
+      body: forgedNoteBody,
+    });
+    assert.equal(adminCreateDenied.status, 403, JSON.stringify(adminCreateDenied.data));
+    assert.equal(adminCreateDenied.data?.code, "OPERATION_SCOPE_DENY");
+    const noGradeAfterDenied = await pool.query(
+      `SELECT 1 FROM grades g JOIN evaluations e ON e.id = g.evaluation_id WHERE e.legacy_json_id = $1`,
+      [`EVAL-FORGE-${stamp}`],
+    );
+    assert.equal(noGradeAfterDenied.rowCount, 0, "aucune note écrite après le refus");
+    // Contrôle tenant inchangé : le Préfet (Notes:CREATE, établissement) saisit ; le
+    // schoolCode du corps n'est jamais l'autorité.
+    const forgedNote = await request(PG_PORT, "/notes", {
+      method: "POST",
+      token: prefetToken,
+      body: forgedNoteBody,
     });
     assert.equal(forgedNote.status, 201, JSON.stringify(forgedNote.data));
     const noteTenant = await pool.query(

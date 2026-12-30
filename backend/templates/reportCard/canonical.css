@@ -24,11 +24,6 @@ h1 {
   margin: 0 0 8px;
 }
 
-.meta {
-  margin: 0 0 16px;
-  font-size: 10pt;
-}
-
 table.cells {
   width: 100%;
   border-collapse: collapse;
@@ -70,10 +65,10 @@ table.slots {
   image-rendering: pixelated;
 }
 
-.verify-url {
+.verify-label {
+  margin: 2mm 0 0;
   font-size: 8pt;
-  word-break: break-all;
-  max-width: 70mm;
+  text-align: center;
 }
 
 /* BULLETIN-UI-01 — présentation par matières (modèles A et B). */
@@ -108,7 +103,7 @@ table.results {
 
 table.results th,
 table.results td {
-  border: 1px solid #111;
+  border: 1px solid #dbe3ee;
   padding: 1.2mm 1mm;
   text-align: center;
 }
@@ -145,11 +140,6 @@ table.results td.missing {
   margin: 0 0 3mm;
 }
 
-.appreciation .lines {
-  border-bottom: 1px solid #111;
-  height: 12mm;
-}
-
 .signatures {
   display: flex;
   justify-content: space-between;
@@ -160,9 +150,10 @@ table.results td.missing {
 
 .signature {
   flex: 1;
-  border-top: 1px solid #111;
-  padding-top: 2mm;
+  border-bottom: 1px dashed #94a3b8;
+  padding-bottom: 8mm;
   min-height: 18mm;
+  text-align: center;
   font-size: 9pt;
 }
 
@@ -174,3 +165,13 @@ table.results span.failing {
   text-decoration-thickness: 1px;
   text-underline-offset: 1.5px;
 }
+
+/* BULLETIN-CLASSE-01 / L3 — en-tête configurable. */
+.report-header { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.report-header.layout-logo_center { flex-direction: column; text-align: center; }
+.report-header .header-logo { max-height: 64px; max-width: 120px; object-fit: contain; }
+.report-header .header-text { flex: 1; width: 100%; }
+.report-header .header-line { margin: 0; font-size: 9pt; }
+.report-header .header-title { margin: 4px 0 0; font-size: 13pt; letter-spacing: 0.02em; }
+.report-header .header-title.title-left { text-align: left; }
+.report-header .header-title.title-center { text-align: center; }

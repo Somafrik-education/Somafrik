@@ -401,6 +401,21 @@ const STUDENT_CARD_CYCLE_01_EXACT = new Set([
   "web/src/lib/schoolSettingsApi.ts",
 ]);
 
+// GO-PROD-G6-02 / #921 — NFC-RELEASE-GATE : verrou plateforme du NFC carte élève non homologué.
+// schoolSettingsManagement.js (point unique de lecture/écriture des flags carte) n'est admis
+// QUE lorsque le diff porte les DEUX ancres dédiées : le module du verrou et SON test.
+// Liste fermée de trois fichiers : aucun autre backend, aucune migration, aucun RBAC, aucun
+// fichier LOT 4 exclusif. Tout le reste demeure FAIL.
+const STUDENT_CARD_NFC_RELEASE_GATE_ANCHORS = Object.freeze([
+  "backend/lib/studentCardNfcReleaseGate.js",
+  "backend/lib/studentCardNfcReleaseGate.test.js",
+]);
+const STUDENT_CARD_NFC_RELEASE_GATE_EXACT = new Set([
+  "backend/lib/studentCardNfcReleaseGate.js",
+  "backend/lib/studentCardNfcReleaseGate.test.js",
+  "backend/lib/schoolSettingsManagement.js",
+]);
+
 // CARTE-BATCH-API-02 (#984) : préparation et activation des cartes QR par classe.
 // Fichiers exacts, admis uniquement lorsque le diff porte les DEUX ancres : le
 // module du protocole et SA migration datée. postgresRepository.js n'est admis
@@ -479,6 +494,13 @@ const STUDENT_CARD_PR3_M1_NAV_FILE = "Mobile/src/navigation/roleDrawerPreference
 const STUDENT_CARD_PR3_M1_NAV_ANCHORS = Object.freeze([
   "Mobile/src/lib/studentCardEntryControl.ts",
   "Mobile/src/screens/StudentCardEntryControlScreen.tsx",
+]);
+// PEDAGO-PROGRESSION-01 PR 2 : entrée « Progression pédagogique » du tiroir (LOT 0 §12),
+// admise seulement avec les DEUX ancres exactes du module (jamais une modification isolée du menu).
+const PEDAGO_PR2_OUTBOX_GUARD_FILE = "Mobile/scripts/verify-student-card-qr.js";
+const PEDAGO_PR2_NAV_ANCHORS = Object.freeze([
+  "Mobile/src/lib/pedagogicalProgressOffline.ts",
+  "Mobile/src/screens/pedagogicalProgress/CourseProgramScreen.tsx",
 ]);
 
 // NFC-P0-R3-2: the administrator drawer can expose diagnostic only alongside
@@ -711,13 +733,225 @@ function isLot4ExclusiveChantierFile(file: string) {
   );
 }
 
+// NFC-PRES-LOCAL-PR1b (#1114) : exception STRICTEMENT ancrée, propre au pack signé.
+// La présence d'un module unique PR1b déclenche la garde, même si une ancre manque.
+// Les chemins partagés (server/RBAC/guard) ne suffisent jamais à activer l'exception.
+const NFC_PRES_LOCAL_PR1B_ANCHORS = Object.freeze([
+  "backend/lib/rollCallOfflinePack.js",
+  "backend/lib/rollCallOfflinePackSigner.js",
+]);
+const NFC_PRES_LOCAL_PR1B_EXACT = new Set([
+  "backend/lib/platformPersonalDataGuard.js",
+  "backend/lib/rollCallOfflinePack.http.pg.test.js",
+  "backend/lib/rollCallOfflinePack.js",
+  "backend/lib/rollCallOfflinePack.test.js",
+  "backend/lib/rollCallOfflinePackSigner.js",
+  "backend/lib/rollCallOfflinePackSigner.test.js",
+  "backend/lib/rollCallOfflineProof.js",
+  "backend/lib/studentCardRollCall.js",
+  "backend/server.js",
+  "backend/services/rbacService.js",
+  "docs/audits/NFC-PRES-LOCAL-PR0-architecture-offline-20261107.md",
+  "docs/project/MONO-T1-RBAC-MATRIX.json",
+  "docs/project/MONO-T1-ROUTES.json",
+  "docs/project/MONO-T1-ROUTES.md",
+  "docs/student-card/NFC-PRES-LOCAL-PR1b-cles-pack.md",
+  "scripts/verify-school-setup-lot4-red.ts",
+]);
+const NFC_PRES_LOCAL_PR1B_UNIQUE = new Set([
+  "backend/lib/rollCallOfflinePack.http.pg.test.js",
+  "backend/lib/rollCallOfflinePack.js",
+  "backend/lib/rollCallOfflinePack.test.js",
+  "backend/lib/rollCallOfflinePackSigner.js",
+  "backend/lib/rollCallOfflinePackSigner.test.js",
+  "docs/student-card/NFC-PRES-LOCAL-PR1b-cles-pack.md",
+]);
+
+// NFC-PRES-LOCAL-PR1c (synchronisation hors ligne) : exception distincte de PR1b, STRICTEMENT ancrée.
+// Déclenchée par un fichier propre à PR1c ; les chemins partagés seuls ne l'activent jamais.
+const NFC_PRES_LOCAL_PR1C_ANCHORS = Object.freeze([
+  "backend/lib/rollCallOfflineSync.js",
+  "backend/db/migrations/20261108_attendance_roll_calls_offline_sync.sql",
+]);
+const NFC_PRES_LOCAL_PR1C_EXACT = new Set([
+  "backend/db/attendanceRollCallsSchema.js",
+  "backend/db/migrations/20261108_attendance_roll_calls_offline_sync.sql",
+  "backend/lib/idempotencyService.test.js",
+  "backend/lib/idempotencyTxContext.js",
+  "backend/lib/platformPersonalDataGuard.js",
+  "backend/lib/rollCallOfflineSync.http.pg.test.js",
+  "backend/lib/rollCallOfflineSync.js",
+  "backend/lib/rollCallOfflineSync.test.js",
+  "backend/lib/studentCardRollCall.js",
+  "backend/server.js",
+  "backend/services/idempotencyService.js",
+  "backend/services/rbacService.js",
+  "docs/project/MONO-T1-RBAC-MATRIX.json",
+  "docs/project/MONO-T1-ROUTES.json",
+  "docs/project/MONO-T1-ROUTES.md",
+  "docs/student-card/NFC-PRES-LOCAL-PR1c-sync.md",
+  "scripts/verify-school-setup-lot4-red.ts",
+]);
+const NFC_PRES_LOCAL_PR1C_UNIQUE = new Set([
+  "backend/db/migrations/20261108_attendance_roll_calls_offline_sync.sql",
+  "backend/lib/rollCallOfflineSync.http.pg.test.js",
+  "backend/lib/rollCallOfflineSync.js",
+  "backend/lib/rollCallOfflineSync.test.js",
+  "docs/student-card/NFC-PRES-LOCAL-PR1c-sync.md",
+]);
+
+// NFC-ROLES-ACCESS-01 (droit dédié « Présences — Effectuer l'appel (NFC/QR) », appel direct depuis
+// Présences) : exception STRICTEMENT ancrée, évaluée AVANT les exceptions NFC précédentes (elle
+// modifie aussi des fichiers propres à PR1b, PR1c, PR3 et PR4). Déclenchée par un fichier propre au
+// chantier ; liste fermée exacte, aucune autorisation par préfixe.
+const NFC_ROLES_ACCESS_01_ANCHORS = Object.freeze([
+  "backend/lib/rollCallRbacCompat.js",
+  "Mobile/src/components/RollCallClassPickerModal.tsx",
+  "docs/audits/NFC-ROLES-ACCESS-01-appel-direct-20261109.md",
+]);
+const NFC_ROLES_ACCESS_01_EXACT = new Set([
+  "Mobile/src/components/RollCallClassPickerModal.tsx",
+  "Mobile/src/lib/nfcRolesFinal.test.ts",
+  "Mobile/src/lib/rollCallLauncher.ts",
+  "Mobile/src/lib/studentCardRollCallRoles.test.ts",
+  "Mobile/src/lib/studentCardRollCallRoles.ts",
+  "Mobile/src/screens/TeacherAttendanceScreen.tsx",
+  "Mobile/src/services/rollCallOfflineApi.ts",
+  "backend/lib/admin07AdministrationReplay.test.js",
+  "backend/lib/functionalModulesCatalog.js",
+  "backend/lib/functionalRbacService.js",
+  "backend/lib/platformPersonalDataGuard.js",
+  "backend/lib/rollCallOfflinePack.http.pg.test.js",
+  "backend/lib/rollCallOfflinePack.js",
+  "backend/lib/rollCallOfflineSync.http.pg.test.js",
+  "backend/lib/rollCallOfflineSync.js",
+  "backend/lib/rollCallOfflineSync.test.js",
+  "backend/lib/rollCallRbacCompat.js",
+  "backend/lib/rollCallRbacCompat.pg.test.js",
+  "backend/lib/rollCallRoles.http.pg.test.js",
+  "backend/lib/studentAccessCards.schema.test.js",
+  "backend/lib/studentCardCapabilities.test.js",
+  "backend/lib/studentCardRollCall.js",
+  "backend/scripts/verify-student-access-cards.js",
+  "backend/server.js",
+  "backend/services/rbacService.js",
+  "docs/audits/NFC-ROLES-ACCESS-01-appel-direct-20261109.md",
+  "docs/project/MONO-T1-RBAC-MATRIX.json",
+  "docs/project/MONO-T1-ROUTES.json",
+  "docs/project/MONO-T1-ROUTES.md",
+  "scripts/verify-school-setup-lot4-red.ts",
+  "web/src/lib/admin07AdministrationReplay.audit.test.ts",
+]);
+const NFC_ROLES_ACCESS_01_UNIQUE = new Set([
+  "backend/lib/rollCallRbacCompat.js",
+  "backend/lib/rollCallRbacCompat.pg.test.js",
+  "Mobile/src/components/RollCallClassPickerModal.tsx",
+  "Mobile/src/lib/rollCallLauncher.ts",
+  "docs/audits/NFC-ROLES-ACCESS-01-appel-direct-20261109.md",
+]);
+
+// NFC-PRES-LOCAL-PR4 (synchronisation Mobile des appels hors connexion) : exception distincte,
+// STRICTEMENT ancrée et évaluée avant PR3 et PR1c (PR4 modifie la modale d'appel PR3 et le test
+// PostgreSQL PR1c, section D). Déclenchée par un fichier propre à PR4 ; liste fermée exacte.
+const NFC_PRES_LOCAL_PR4_ANCHORS = Object.freeze([
+  "Mobile/src/offline/rollCall/sync/syncRunner.ts",
+  "Mobile/src/offline/rollCall/sync/syncRunner.test.ts",
+  "docs/student-card/NFC-PRES-LOCAL-PR4-sync.md",
+]);
+const NFC_PRES_LOCAL_PR4_EXACT = new Set([
+  "Mobile/App.rcNativeProof.tsx",
+  "Mobile/package.json",
+  "Mobile/scripts/run-rc-offline-native-proof.js",
+  "Mobile/src/components/OfflineRollCallModal.tsx",
+  "Mobile/src/components/OfflineRollCallSyncList.tsx",
+  "Mobile/src/offline/rollCall/runtime/RollCallOfflineRuntime.tsx",
+  "Mobile/src/offline/rollCall/runtime/rollCallRuntime.ts",
+  "Mobile/src/offline/rollCall/store/repository.ts",
+  "Mobile/src/offline/rollCall/sync/syncRunner.test.ts",
+  "Mobile/src/offline/rollCall/sync/syncRunner.ts",
+  "Mobile/src/offline/rollCall/sync/syncStatus.ts",
+  "Mobile/src/screens/TeacherAttendanceScreen.tsx",
+  "Mobile/src/services/httpClient.ts",
+  "Mobile/src/services/rollCallOfflineApi.ts",
+  "backend/lib/rollCallOfflineSync.http.pg.test.js",
+  "docs/student-card/NFC-PRES-LOCAL-PR4-sync.md",
+  "scripts/verify-school-setup-lot4-red.ts",
+]);
+const NFC_PRES_LOCAL_PR4_UNIQUE = new Set([
+  "Mobile/src/components/OfflineRollCallSyncList.tsx",
+  "Mobile/src/offline/rollCall/sync/syncRunner.ts",
+  "Mobile/src/offline/rollCall/sync/syncStatus.ts",
+  "docs/student-card/NFC-PRES-LOCAL-PR4-sync.md",
+]);
+
+// NFC-PRES-LOCAL-PR3 (scanner hors connexion et interface d'appel) : exception distincte de PR1b et
+// PR1c, STRICTEMENT ancrée et évaluée avant elles (PR3 modifie aussi des fichiers propres à PR1b et
+// PR1c : le flag hors connexion est vérifié par la route pack et la garde W de synchronisation).
+// Déclenchée par un fichier propre à PR3 ; liste fermée exacte, aucune autorisation par préfixe.
+const NFC_PRES_LOCAL_PR3_ANCHORS = Object.freeze([
+  "backend/db/migrations/20261109_school_settings_student_card_offline_roll_call.sql",
+  "Mobile/src/offline/rollCall/session/offlineRollCall.ts",
+  "docs/student-card/NFC-PRES-LOCAL-PR3-scan.md",
+]);
+const NFC_PRES_LOCAL_PR3_EXACT = new Set([
+  "Mobile/App.rcNativeProof.tsx",
+  "Mobile/App.tsx",
+  "Mobile/package.json",
+  "Mobile/scripts/run-rc-offline-native-proof.js",
+  "Mobile/src/components/OfflineRollCallModal.tsx",
+  "Mobile/src/context/AuthContext.tsx",
+  "Mobile/src/lib/studentCardScan.test.ts",
+  "Mobile/src/lib/studentCardScan.ts",
+  "Mobile/src/offline/rollCall/pack/packService.ts",
+  "Mobile/src/offline/rollCall/runtime/RollCallOfflineRuntime.tsx",
+  "Mobile/src/offline/rollCall/runtime/logoutFlow.test.ts",
+  "Mobile/src/offline/rollCall/runtime/logoutFlow.ts",
+  "Mobile/src/offline/rollCall/runtime/rollCallRuntime.test.ts",
+  "Mobile/src/offline/rollCall/runtime/rollCallRuntime.ts",
+  "Mobile/src/offline/rollCall/session/offlineRollCall.test.ts",
+  "Mobile/src/offline/rollCall/session/offlineRollCall.ts",
+  "Mobile/src/offline/rollCall/session/offlineRollCallProofHelpers.ts",
+  "Mobile/src/offline/rollCall/store/database.ts",
+  "Mobile/src/offline/rollCall/store/repository.ts",
+  "Mobile/src/screens/TeacherAttendanceScreen.tsx",
+  "Mobile/src/services/httpClient.ts",
+  "Mobile/src/services/rollCallOfflineApi.ts",
+  "Mobile/src/services/schoolSettingsApi.ts",
+  "Mobile/src/services/studentCardScanApi.ts",
+  "backend/db/migrations/20261109_school_settings_student_card_offline_roll_call.sql",
+  "backend/db/schema.sql",
+  "backend/db/schoolSettingsMemoryStore.js",
+  "backend/db/schoolSettingsPgStore.js",
+  "backend/db/schoolSettingsSchema.js",
+  "backend/lib/rollCallOfflinePack.http.pg.test.js",
+  "backend/lib/rollCallOfflinePack.js",
+  "backend/lib/rollCallOfflineSync.http.pg.test.js",
+  "backend/lib/rollCallOfflineSync.js",
+  "backend/lib/schoolSettings.studentCard.test.js",
+  "backend/lib/schoolSettingsManagement.js",
+  "backend/lib/studentAccessCards.scan.http.pg.test.js",
+  "backend/lib/studentCardCapabilities.js",
+  "backend/lib/studentCardCapabilities.test.js",
+  "docs/student-card/NFC-PRES-LOCAL-PR3-scan.md",
+  "scripts/verify-school-setup-lot4-red.ts",
+  "web/src/components/students/StudentCardSettingsSection.tsx",
+  "web/src/lib/schoolSettingsApi.ts",
+]);
+const NFC_PRES_LOCAL_PR3_UNIQUE = new Set([
+  "backend/db/migrations/20261109_school_settings_student_card_offline_roll_call.sql",
+  "Mobile/src/components/OfflineRollCallModal.tsx",
+  "Mobile/src/offline/rollCall/session/offlineRollCall.ts",
+  "docs/student-card/NFC-PRES-LOCAL-PR3-scan.md",
+]);
+
 function evaluateLot4Scope(changed: readonly string[]): Lot409Verdict {
   // Un changement isolé du menu n'est jamais classé hors périmètre / N/A.
   const navChanged = changed.includes(STUDENT_CARD_PR3_M1_NAV_FILE);
   const navAnchored = STUDENT_CARD_PR3_M1_NAV_ANCHORS.every((anchor) => changed.includes(anchor));
   const r3DiagnosticAnchored = STUDENT_CARD_R3_DIAG_ANCHORS.every((anchor) => changed.includes(anchor))
     && changed.includes(STUDENT_CARD_R3_DIAG_NAV_FILE);
-  if (navChanged && !navAnchored && !r3DiagnosticAnchored) {
+  const pedagoNavAnchored = PEDAGO_PR2_NAV_ANCHORS.every((anchor) => changed.includes(anchor));
+  if (navChanged && !navAnchored && !r3DiagnosticAnchored && !pedagoNavAnchored) {
     return { kind: "fail", message: "L4-09: navigation Contrôle d'entrée sans les deux ancres CARTE-PR3-M1" };
   }
   const guidedDedicated = changed.filter(isGuidedDedicatedFile);
@@ -729,10 +963,77 @@ function evaluateLot4Scope(changed: readonly string[]): Lot409Verdict {
         "L4-09 N/A: chantier guidé distinct (schoolSetupGuided); SchoolSetupSettingsPage peut être orchestré sans activer le périmètre LOT 4.",
     };
   }
-  if (changed.some(isStudentCardPr6Signal)) {
+  // Exception NFC-ROLES-ACCESS-01 : ancres complètes, liste fermée exacte, aucun fichier LOT 4.
+  if (changed.some((file) => NFC_ROLES_ACCESS_01_UNIQUE.has(file))) {
+    const complete = NFC_ROLES_ACCESS_01_ANCHORS.every((file) => changed.includes(file));
+    const outside = changed.filter((file) => !NFC_ROLES_ACCESS_01_EXACT.has(file));
+    if (!complete || outside.length > 0 || exclusiveLot4.length > 0) {
+      return {
+        kind: "fail",
+        message: `L4-09: NFC-ROLES-ACCESS-01 hors liste/ancres : ${!complete ? "ancres manquantes ; " : ""}${[...new Set([...outside, ...exclusiveLot4])].join(", ")}`,
+      };
+    }
+    return { kind: "na", message: "L4-09 N/A: NFC-ROLES-ACCESS-01 droit d'appel dédié, ancres et liste fermée vérifiées." };
+  }
+  // Exception limitée au lot PR4 : ancres complètes, liste fermée exacte, aucun fichier LOT 4.
+  if (changed.some((file) => NFC_PRES_LOCAL_PR4_UNIQUE.has(file))) {
+    const complete = NFC_PRES_LOCAL_PR4_ANCHORS.every((file) => changed.includes(file));
+    const outside = changed.filter((file) => !NFC_PRES_LOCAL_PR4_EXACT.has(file));
+    if (!complete || outside.length > 0 || exclusiveLot4.length > 0) {
+      return {
+        kind: "fail",
+        message: `L4-09: NFC-PRES-LOCAL-PR4 hors liste/ancres : ${!complete ? "ancres manquantes ; " : ""}${[...new Set([...outside, ...exclusiveLot4])].join(", ")}`,
+      };
+    }
+    return { kind: "na", message: "L4-09 N/A: NFC-PRES-LOCAL-PR4 synchronisation Mobile, ancres et liste fermée vérifiées." };
+  }
+  // Exception limitée au lot PR3 : ancres complètes, liste fermée exacte, aucun fichier LOT 4.
+  if (changed.some((file) => NFC_PRES_LOCAL_PR3_UNIQUE.has(file))) {
+    const complete = NFC_PRES_LOCAL_PR3_ANCHORS.every((file) => changed.includes(file));
+    const outside = changed.filter((file) => !NFC_PRES_LOCAL_PR3_EXACT.has(file));
+    if (!complete || outside.length > 0 || exclusiveLot4.length > 0) {
+      return {
+        kind: "fail",
+        message: `L4-09: NFC-PRES-LOCAL-PR3 hors liste/ancres : ${!complete ? "ancres manquantes ; " : ""}${[...new Set([...outside, ...exclusiveLot4])].join(", ")}`,
+      };
+    }
+    return { kind: "na", message: "L4-09 N/A: NFC-PRES-LOCAL-PR3 appel hors connexion, ancres et liste fermée vérifiées." };
+  }
+  // Exception limitée au lot PR1b : aucune autorisation par préfixe, ni par fichiers partagés.
+  if (changed.some((file) => NFC_PRES_LOCAL_PR1B_UNIQUE.has(file))) {
+    const complete = NFC_PRES_LOCAL_PR1B_ANCHORS.every((file) => changed.includes(file));
+    const outside = changed.filter((file) => !NFC_PRES_LOCAL_PR1B_EXACT.has(file));
+    if (!complete || outside.length > 0 || exclusiveLot4.length > 0) {
+      return {
+        kind: "fail",
+        message: `L4-09: NFC-PRES-LOCAL-PR1b hors liste/ancres : ${!complete ? "ancres manquantes ; " : ""}${[...new Set([...outside, ...exclusiveLot4])].join(", ")}`,
+      };
+    }
+    return { kind: "na", message: "L4-09 N/A: NFC-PRES-LOCAL-PR1b pack signé, ancres et liste fermée vérifiées." };
+  }
+  // Exception limitée au lot PR1c : aucune autorisation par préfixe, ni par fichiers partagés.
+  if (changed.some((file) => NFC_PRES_LOCAL_PR1C_UNIQUE.has(file))) {
+    const complete = NFC_PRES_LOCAL_PR1C_ANCHORS.every((file) => changed.includes(file));
+    const outside = changed.filter((file) => !NFC_PRES_LOCAL_PR1C_EXACT.has(file));
+    if (!complete || outside.length > 0 || exclusiveLot4.length > 0) {
+      return {
+        kind: "fail",
+        message: `L4-09: NFC-PRES-LOCAL-PR1c hors liste/ancres : ${!complete ? "ancres manquantes ; " : ""}${[...new Set([...outside, ...exclusiveLot4])].join(", ")}`,
+      };
+    }
+    return { kind: "na", message: "L4-09 N/A: NFC-PRES-LOCAL-PR1c synchronisation hors ligne, ancres et liste fermée vérifiées." };
+  }
+  // PEDAGO-PROGRESSION-01 PR 2 : la seule mise à jour du garde NFC (allowlist outbox
+  // + domaine pedagogical_progress) n'ouvre pas un chantier Carte élève, uniquement avec les ancres.
+  const cardSignals = changed.filter(isStudentCardPr6Signal);
+  const pedagoOutboxGuardOnly = pedagoNavAnchored
+    && cardSignals.length > 0
+    && cardSignals.every((file) => file === PEDAGO_PR2_OUTBOX_GUARD_FILE);
+  if (cardSignals.length > 0 && !pedagoOutboxGuardOnly) {
     const pr3EntryControl = changed.includes(STUDENT_CARD_PR3_A1_ANCHOR);
     const pr3RollCall = STUDENT_CARD_PR3_B_ANCHORS.every((anchor) => changed.includes(anchor));
     const cardCycle01 = STUDENT_CARD_CYCLE_01_ANCHORS.every((anchor) => changed.includes(anchor));
+    const nfcReleaseGate = STUDENT_CARD_NFC_RELEASE_GATE_ANCHORS.every((anchor) => changed.includes(anchor));
     const batchApi02 = STUDENT_CARD_BATCH_API_02_ANCHORS.every((anchor) => changed.includes(anchor));
     const batchWeb01 = STUDENT_CARD_BATCH_WEB_01_ANCHORS.every((anchor) => changed.includes(anchor));
     const batchPdf02 = STUDENT_CARD_BATCH_PDF_02_ANCHORS.every((anchor) => changed.includes(anchor));
@@ -776,6 +1077,7 @@ function evaluateLot4Scope(changed: readonly string[]): Lot409Verdict {
         && !(pr3EntryControl && STUDENT_CARD_PR3_A1_EXACT.has(file))
         && !(pr3RollCall && STUDENT_CARD_PR3_B_EXACT.has(file))
         && !(cardCycle01 && STUDENT_CARD_CYCLE_01_EXACT.has(file))
+        && !(nfcReleaseGate && STUDENT_CARD_NFC_RELEASE_GATE_EXACT.has(file))
         && !(batchApi02 && STUDENT_CARD_BATCH_API_02_EXACT.has(file))
         && !(batchWeb01 && STUDENT_CARD_BATCH_WEB_01_EXACT.has(file))
         && !(batchPdf02 && STUDENT_CARD_BATCH_PDF_02_EXACT.has(file))
@@ -1307,6 +1609,46 @@ const cases: { id: string; title: string; run: () => void | Promise<void> }[] = 
         );
       }
 
+      // NFC-RELEASE-GATE (GO-PROD-G6-02 / #921) : diff exact admis ; hors liste FAIL ; ancres obligatoires.
+      const nfcReleaseGateFiles = [...STUDENT_CARD_NFC_RELEASE_GATE_EXACT];
+      assert.equal(
+        evaluateLot4Scope(nfcReleaseGateFiles).kind,
+        "na",
+        "L4-09: diff exact NFC-RELEASE-GATE admis nominativement",
+      );
+      for (const [extra, label] of [
+        ["backend/lib/schoolSettingsService.js", "autre fichier school-settings"],
+        ["backend/db/schoolSettingsPgStore.js", "store school-settings"],
+        ["backend/db/migrations/20261116_student_card_nfc_gate.sql", "migration"],
+        ["backend/lib/schoolSetupStatus.js", "fichier LOT 4 exclusif"],
+        ["backend/lib/functionalRbacService.js", "fichier RBAC backend"],
+        ["web/src/lib/schoolSetupOptional.ts", "module Web LOT 4 exclusif"],
+      ]) {
+        assert.equal(
+          evaluateLot4Scope([...nfcReleaseGateFiles, extra]).kind,
+          "fail",
+          `L4-09: NFC-RELEASE-GATE + ${label} doit rester FAIL`,
+        );
+      }
+      for (const missingAnchor of STUDENT_CARD_NFC_RELEASE_GATE_ANCHORS) {
+        assert.equal(
+          evaluateLot4Scope(nfcReleaseGateFiles.filter((file) => file !== missingAnchor)).kind,
+          "fail",
+          `L4-09: NFC-RELEASE-GATE sans l'ancre ${missingAnchor} doit rester FAIL`,
+        );
+      }
+      // Réutilisation : schoolSettingsManagement.js avec un autre fichier Carte élève reste FAIL.
+      assert.equal(
+        evaluateLot4Scope(["web/src/components/students/StudentCardTab.tsx", "backend/lib/schoolSettingsManagement.js"]).kind,
+        "fail",
+        "L4-09: schoolSettingsManagement.js sans les ancres NFC-RELEASE-GATE doit rester FAIL",
+      );
+      assert.equal(
+        evaluateLot4Scope(["backend/lib/studentCardNfcReleaseGate.test.js", "backend/lib/schoolSettingsManagement.js"]).kind,
+        "fail",
+        "L4-09: schoolSettingsManagement.js avec une seule ancre NFC-RELEASE-GATE doit rester FAIL",
+      );
+
       // CARTE-CYCLE-01 (#978) : diff exact admis ; tout ajout hors liste reste FAIL, ancres obligatoires.
       const cycle01Files = [
         "backend/lib/studentCardHolder.js",
@@ -1684,6 +2026,32 @@ const cases: { id: string; title: string; run: () => void | Promise<void> }[] = 
         assert.equal(evaluateLot4Scope(m1NavFiles.filter((f) => f !== omitted)).kind, "fail", `M1 sans ancre ${omitted} FAIL`);
       }
       assert.equal(evaluateLot4Scope([STUDENT_CARD_PR3_M1_NAV_FILE]).kind, "fail", "modification isolée du menu FAIL");
+      // PEDAGO-PROGRESSION-01 PR 2 : menu + deux ancres du module ; sans ancre, refus.
+      const pedagoNavFiles = [...PEDAGO_PR2_NAV_ANCHORS, STUDENT_CARD_PR3_M1_NAV_FILE];
+      assert.equal(evaluateLot4Scope(pedagoNavFiles).kind, "na", "menu Progression pédagogique + deux ancres autorisé");
+      for (const omitted of PEDAGO_PR2_NAV_ANCHORS) {
+        assert.equal(evaluateLot4Scope(pedagoNavFiles.filter((f) => f !== omitted)).kind, "fail", `menu pédagogie sans ancre ${omitted} FAIL`);
+      }
+      assert.equal(
+        evaluateLot4Scope([...pedagoNavFiles, "backend/lib/schoolSetupStatus.js"]).kind,
+        "fail",
+        "menu pédagogie + fichier LOT 4 interdit FAIL",
+      );
+      assert.equal(
+        evaluateLot4Scope([...pedagoNavFiles, PEDAGO_PR2_OUTBOX_GUARD_FILE]).kind,
+        "na",
+        "menu pédagogie + garde outbox NFC (allowlist) autorisés avec les ancres",
+      );
+      assert.equal(
+        evaluateLot4Scope([PEDAGO_PR2_OUTBOX_GUARD_FILE, "backend/lib/financeManagement.js"]).kind,
+        "fail",
+        "garde NFC sans ancres pédagogie reste un chantier Carte élève contrôlé",
+      );
+      assert.equal(
+        evaluateLot4Scope([...pedagoNavFiles, PEDAGO_PR2_OUTBOX_GUARD_FILE, "Mobile/src/lib/studentCardEntryControl.ts"]).kind,
+        "fail",
+        "un autre fichier Carte élève relance le contrôle Carte élève",
+      );
       assert.equal(evaluateLot4Scope([STUDENT_CARD_PR3_M1_NAV_FILE, "Mobile/src/navigation/AppNavigator.tsx"]).kind, "fail", "catalogue sans ancre FAIL");
       assert.equal(evaluateLot4Scope([...m1NavFiles, "Mobile/src/navigation/rolesUnauthorized.ts"]).kind, "fail", "autre navigation hors liste FAIL");
       assert.equal(evaluateLot4Scope([...m1NavFiles, "backend/db/migrations/20261017_unrelated.sql"]).kind, "fail", "migration hors liste FAIL");
@@ -1820,6 +2188,97 @@ const cases: { id: string; title: string; run: () => void | Promise<void> }[] = 
         lot4PlusStudentCard.kind,
         "fail",
         "un vrai chantier LOT 4 exclusif reste FAIL même s'il embarque la Carte élève",
+      );
+
+      // PR1b : exception nominative. Toute ancre manquante ou fichier externe reste FAIL.
+      const pr1bFiles = [...NFC_PRES_LOCAL_PR1B_EXACT];
+      assert.equal(evaluateLot4Scope(pr1bFiles).kind, "na", "PR1b exact + script de gate admis");
+      for (const anchor of NFC_PRES_LOCAL_PR1B_ANCHORS) {
+        assert.equal(
+          evaluateLot4Scope(pr1bFiles.filter((file) => file !== anchor)).kind,
+          "fail",
+          `PR1b sans ancre ${anchor} FAIL`,
+        );
+      }
+      for (const added of [
+        "backend/lib/financeManagement.js",
+        "backend/db/migrations/20261107_unrelated.sql",
+        "web/src/components/schoolSetup/SchoolSetupOptionalCompleteness.tsx",
+        "web/src/pages/StudentsPage.tsx",
+        "Mobile/src/screens/TeacherAttendanceScreen.tsx",
+        ".github/workflows/pr-gates.yml",
+      ]) {
+        assert.equal(evaluateLot4Scope([...pr1bFiles, added]).kind, "fail", `PR1b + ${added} FAIL`);
+      }
+      assert.equal(
+        evaluateLot4Scope(["backend/server.js", "backend/services/rbacService.js", "backend/lib/platformPersonalDataGuard.js"]).kind,
+        "na",
+        "fichiers partagés seuls n'activent pas l'exception PR1b",
+      );
+      assert.equal(
+        evaluateLot4Scope(["backend/lib/rollCallOfflinePack.js", "backend/server.js"]).kind,
+        "fail",
+        "module PR1b isolé, sans signataire, FAIL",
+      );
+
+      // PR1c : exception nominative distincte. Ancre manquante, fichier externe ou fichier PR1b → FAIL.
+      const pr1cFiles = [...NFC_PRES_LOCAL_PR1C_EXACT];
+      assert.equal(evaluateLot4Scope(pr1cFiles).kind, "na", "PR1c exact + script de gate admis");
+      for (const anchor of NFC_PRES_LOCAL_PR1C_ANCHORS) {
+        assert.equal(
+          evaluateLot4Scope(pr1cFiles.filter((file) => file !== anchor)).kind,
+          "fail",
+          `PR1c sans ancre ${anchor} FAIL`,
+        );
+      }
+      for (const added of [
+        "backend/lib/financeManagement.js",
+        "backend/db/migrations/20261108_unrelated.sql",
+        "backend/db/migrations/20261016_attendance_roll_calls.sql",
+        "web/src/components/schoolSetup/SchoolSetupOptionalCompleteness.tsx",
+        "web/src/pages/StudentsPage.tsx",
+        "Mobile/src/screens/TeacherAttendanceScreen.tsx",
+        "Mobile/src/offline/l1/database.ts",
+        ".github/workflows/pr-gates.yml",
+        ".gitleaksignore",
+        "backend/lib/rollCallOfflinePack.js",
+        "backend/lib/rollCallOfflinePackSigner.js",
+      ]) {
+        assert.equal(evaluateLot4Scope([...pr1cFiles, added]).kind, "fail", `PR1c + ${added} FAIL`);
+      }
+      assert.equal(
+        evaluateLot4Scope(["backend/server.js", "backend/services/idempotencyService.js", "backend/services/rbacService.js"]).kind,
+        "na",
+        "fichiers partagés seuls n'activent pas l'exception PR1c",
+      );
+      assert.equal(
+        evaluateLot4Scope(["backend/lib/rollCallOfflineSync.js", "backend/server.js"]).kind,
+        "fail",
+        "module PR1c sans migration ancrée FAIL",
+      );
+      // L'exception PR1b reste inchangée et ne couvre pas PR1c.
+      assert.equal(evaluateLot4Scope([...NFC_PRES_LOCAL_PR1B_EXACT, "backend/lib/rollCallOfflineSync.js"]).kind, "fail", "PR1b + module PR1c FAIL");
+
+      // NFC-ROLES-ACCESS-01 : exception nominative. Ancre manquante ou fichier externe → FAIL.
+      const accessFiles = [...NFC_ROLES_ACCESS_01_EXACT];
+      assert.equal(evaluateLot4Scope(accessFiles).kind, "na", "NFC-ROLES-ACCESS-01 exact admis");
+      for (const anchor of NFC_ROLES_ACCESS_01_ANCHORS) {
+        assert.equal(evaluateLot4Scope(accessFiles.filter((file) => file !== anchor)).kind, "fail", `ACCESS-01 sans ancre ${anchor} FAIL`);
+      }
+      for (const added of [
+        "backend/lib/financeManagement.js",
+        "backend/db/migrations/20261111_unrelated.sql",
+        "web/src/components/schoolSetup/SchoolSetupOptionalCompleteness.tsx",
+        "Mobile/src/navigation/AppNavigator.tsx",
+        ".github/workflows/pr-gates.yml",
+        "backend/lib/functionalRbacManagement.js",
+      ]) {
+        assert.equal(evaluateLot4Scope([...accessFiles, added]).kind, "fail", `ACCESS-01 + ${added} FAIL`);
+      }
+      assert.equal(
+        evaluateLot4Scope(["backend/lib/rollCallRbacCompat.js", "backend/lib/platformPersonalDataGuard.js"]).kind,
+        "fail",
+        "module ACCESS-01 isolé, sans ancres, FAIL",
       );
 
       const live = evaluateLot4Scope(lot4ChangedFiles());

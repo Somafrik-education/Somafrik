@@ -1,5 +1,7 @@
 "use strict";
 
+const crypto = require("node:crypto");
+
 /**
  * LOT 7 — HTTP établissement / Superadmin / verify public.
  * Consomme LOT 6 (configuration) et LOT 4 (lookupPublic). Aucun mint, aucun recalcul.
@@ -46,6 +48,17 @@ const HTTP_STATUS = Object.freeze({
   ARTIFACT_NOT_FOUND: 404,
   // BULLETIN-PUBLISH-01
   REPORT_CARD_INCOMPLETE: 422,
+  REISSUE_UNAVAILABLE: 503,
+  REISSUE_SOURCE_NOT_ACTIVE: 409,
+  REISSUE_SOURCE_INVALID: 409,
+  REISSUE_SCOPE_MISMATCH: 409,
+  REISSUE_STUDENT_MISMATCH: 409,
+  REISSUE_GRADES_CHANGED: 409,
+  REISSUE_TEMPLATE_MISSING: 409,
+  REISSUE_HEADER_MISSING: 409,
+  REISSUE_REASON_REQUIRED: 400,
+  REISSUE_COMMAND_REQUIRED: 400,
+  REISSUE_COMMAND_CONFLICT: 409,
   INVALID_PEDAGOGICAL_DATA: 422,
   PROFILE_NOT_PUBLISHABLE: 422,
   INVALID_PERIOD_SCOPE: 400,
@@ -58,6 +71,9 @@ const HTTP_STATUS = Object.freeze({
   CLASS_NOT_FOUND: 404,
   CLASS_SCOPE_INVALID: 400,
   CLASS_SCOPE_UNAVAILABLE: 503,
+  OFFICIAL_IDENTITY_UNAVAILABLE: 503,
+  OFFICIAL_ASSETS_UNAVAILABLE: 503,
+  OFFICIAL_ASSET_INTEGRITY: 500,
   // BULLETIN-CATALOG-01
   CONFIGURATION_INVALID: 422,
   CATALOG_MODEL_UNKNOWN: 404,
@@ -263,7 +279,7 @@ function requestedSchoolId(req) {
   return req.body?.schoolId || req.query?.schoolId || req.query?.school_id || null;
 }
 
-async function handleVerify(req, res, { publication, logger }) {
+async function handleVerify(req, res, { publication, logger, officialPresentation }) {
   applyVerifyHeaders(res);
   const raw =
     typeof req.body?.capability === "string"
@@ -298,10 +314,15 @@ async function handleVerify(req, res, { publication, logger }) {
     if (!verification_status) {
       return res.status(409).json({ ok: false, reason: "not_verifiable" });
     }
+    // Render strictly from the verified signed snapshot, never live grades.
+    const display = typeof officialPresentation === "function"
+      ? await officialPresentation(result.payload, verification_status)
+      : {};
     return res.status(200).json({
       ok: true,
       payload: result.payload,
       verification_status,
+      ...display,
     });
   } catch (err) {
     return res.status(409).json({ ok: false, reason: err.code || "not_verifiable" });
@@ -342,6 +363,23 @@ function registerReportCardHttp(app, deps = {}) {
    * provenance + libellés de l'établissement du bulletin. null quand le payload
    * n'a pas de totaux par matière (bulletins historiques : rendu générique).
    */
+  function identityStore() {
+    return deps.identityStore || (typeof deps.getIdentityStore === "function" ? deps.getIdentityStore() : null);
+  }
+
+  /** Octets du logo figé (empreinte vérifiée), ou null si le bulletin n'en a pas. */
+  async function frozenLogo(schoolId, payload) {
+    const sha = payload && payload.official_identity ? payload.official_identity.logo_sha256 : null;
+    if (!sha) return null;
+    const store = identityStore();
+    if (!store) throw coded("OFFICIAL_ASSETS_UNAVAILABLE");
+    const logo = await store.getLogo(schoolId, sha);
+    if (!logo) return null;
+    const actual = crypto.createHash("sha256").update(logo.bytes).digest("hex");
+    if (actual !== sha) throw coded("OFFICIAL_ASSET_INTEGRITY");
+    return logo;
+  }
+
   async function presentationFor({ payload, schoolId, template, meta }) {
     if (!hasSubjectTotals(payload)) return null;
     const getProfile = typeof deps.getProfile === "function" ? deps.getProfile : null;
@@ -368,7 +406,14 @@ function registerReportCardHttp(app, deps = {}) {
       : {};
     const presentation = (template && template.presentation) || {};
     return students.map((student) =>
-      buildStudentPresentation({ student, profile, labels, presentation, meta: { ...meta, period_scope: payload.period_scope ?? null } })
+      buildStudentPresentation({
+        student,
+        profile,
+        labels,
+        presentation,
+        meta: { ...meta, period_scope: payload.period_scope ?? null },
+        identity: payload.official_identity || null,
+      })
     );
   }
 
@@ -540,8 +585,37 @@ function registerReportCardHttp(app, deps = {}) {
   );
 
   app.post("/api/public/report-cards/verify", (req, res) => {
-    const { publication } = services();
-    return handleVerify(req, res, { publication, logger });
+    const { publication, getTemplate } = services();
+    return handleVerify(req, res, {
+      publication,
+      logger,
+      async officialPresentation(payload, verificationStatus) {
+        const schoolId = payload.school_id;
+        if (!schoolId || !hasSubjectTotals(payload)) return { presentation: null };
+        const template = await resolvePublishedTemplate(payload, schoolId, getTemplate);
+        const presentation = await presentationFor({
+          payload,
+          schoolId,
+          template,
+          meta: {
+            official: true,
+            report_card_id: payload.report_card_id,
+            version: payload.published_snapshot_version,
+            published_at: payload.published_at,
+            verification_status: verificationStatus,
+          },
+        });
+        if (!presentation) return { presentation: null };
+        const hasLogo = presentation.some((view) => view.header && view.header.logo);
+        const logo = hasLogo ? await frozenLogo(schoolId, payload) : null;
+        if (hasLogo && !logo) throw coded("OFFICIAL_ASSETS_UNAVAILABLE");
+        if (logo && !["image/png", "image/jpeg"].includes(logo.media_type)) throw coded("OFFICIAL_ASSET_INTEGRITY");
+        return {
+          presentation,
+          ...(logo ? { logo_data_uri: `data:${logo.media_type};base64,${Buffer.from(logo.bytes).toString("base64")}` } : {}),
+        };
+      },
+    });
   });
 
   app.get(
@@ -779,6 +853,7 @@ function registerReportCardHttp(app, deps = {}) {
         template,
         meta: { official: true, report_card_id: req.params.reportCardId, version, published_at: payload.published_at },
       });
+      const logo = presentation ? await frozenLogo(schoolId, payload) : null;
       const rendered = await pdf.render({
         tenant,
         reportCardId: req.params.reportCardId,
@@ -786,6 +861,7 @@ function registerReportCardHttp(app, deps = {}) {
         renderingTemplate: template,
         payload,
         ...(presentation ? { presentation } : {}),
+        ...(logo ? { logoDataUri: `data:${logo.media_type};base64,${Buffer.from(logo.bytes).toString("base64")}` } : {}),
       });
       res.setHeader("Content-Type", "application/pdf");
       res.send(rendered.pdf);
@@ -845,6 +921,32 @@ function registerReportCardHttp(app, deps = {}) {
         },
       });
       res.json({ ok: true, verification_status: record.verification_status, presentation });
+    })
+  );
+
+  // BULLETIN-CLASSE-01 / L3 — logo FIGÉ d'un bulletin publié (empreinte du contenu signé).
+  app.get(
+    "/api/report-card/publications/:reportCardId/logo",
+    auth,
+    route(async (req, res) => {
+      const actor = await actorFrom(req);
+      const schoolId = schoolIdForSchoolActor(actor);
+      requireToken(actor, PERM_READ);
+      const { publication, getTemplate } = services();
+      const { payload } = await consultPublishedSnapshot({
+        publication,
+        actor,
+        schoolId,
+        reportCardId: req.params.reportCardId,
+        version: Number(req.query.version),
+        getTemplate,
+        requireActive: false,
+      });
+      const logo = await frozenLogo(schoolId, payload);
+      if (!logo) throw coded("REQUEST_NOT_FOUND");
+      res.setHeader("Content-Type", logo.media_type);
+      res.setHeader("Cache-Control", "private, max-age=86400, immutable");
+      res.send(logo.bytes);
     })
   );
 
@@ -948,6 +1050,7 @@ function registerReportCardHttp(app, deps = {}) {
           academic_year_id: draft.academic_year_id,
           period_scope: draft.period_scope,
           students,
+          ...(draft.official_identity ? { official_identity: draft.official_identity } : {}),
         },
         schoolId,
         template: await resolvePublishedTemplate({ provenance: draft.provenance }, schoolId, services().getTemplate).catch(() => null),
@@ -971,6 +1074,54 @@ function registerReportCardHttp(app, deps = {}) {
       if (!classPublication || typeof classPublication.publish !== "function") throw coded("REQUEST_NOT_FOUND");
       const result = await classPublication.publish(classPublicationArgs(actor, schoolId, req.body || {}));
       res.status(result.status === "PUBLISHED" ? 201 : 200).json({ ok: true, ...result });
+    })
+  );
+
+  // BULLETIN-REEMISSION-01 / PR0 : aperçu de réémission, aucune écriture.
+  app.post(
+    "/api/report-card/publications/:reportCardId/reissues/preview",
+    auth,
+    route(async (req, res) => {
+      const actor = await actorFrom(req);
+      const schoolId = schoolIdForSchoolActor(actor);
+      requireToken(actor, PERM_PUBLISH);
+      const { createReportCardReissuePreview } = require("./reportCardReissue");
+      const { publication, classPublication, getTemplate } = services();
+      const reissue = createReportCardReissuePreview({ publication, classPublication, getTemplate });
+      const result = await reissue.preview({
+        tenant: { schoolId, actorSchoolId: actor.actorSchoolId },
+        reportCardId: req.params.reportCardId,
+        sourceVersion: req.body?.sourceVersion,
+      });
+      res.setHeader("Cache-Control", "no-store");
+      res.json(result);
+    })
+  );
+
+  // BULLETIN-REEMISSION-01 / PR1 : création explicite d'une vN+1, jamais d'écrasement.
+  app.post(
+    "/api/report-card/publications/:reportCardId/reissues",
+    auth,
+    route(async (req, res) => {
+      const actor = await actorFrom(req);
+      const schoolId = schoolIdForSchoolActor(actor);
+      requireToken(actor, PERM_PUBLISH);
+      const { createReportCardReissuePublisher } = require("./reportCardReissuePublish");
+      const { publication, classPublication, getTemplate } = services();
+      const service = createReportCardReissuePublisher({
+        publication, classPublication, getTemplate, identityStore: identityStore(),
+      });
+      const result = await service.publish({
+        tenant: { schoolId, actorSchoolId: actor.actorSchoolId },
+        actor,
+        reportCardId: req.params.reportCardId,
+        sourceVersion: req.body?.sourceVersion,
+        reason: req.body?.reason,
+        commandId: req.body?.commandId,
+        expectedDraftSha256: req.body?.expectedDraftSha256,
+      });
+      res.setHeader("Cache-Control", "no-store");
+      res.status(result.status === "REISSUED" ? 201 : 200).json({ ok: true, ...result });
     })
   );
 

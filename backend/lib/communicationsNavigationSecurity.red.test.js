@@ -60,7 +60,10 @@ async function withIsolatedPg(run) {
   try {
     await pool.query("DROP SCHEMA public CASCADE");
     await pool.query("CREATE SCHEMA public");
-    await pool.query(read("backend/db/schema.sql"));
+    const { initializeVirginTenantSchema } = require("../db/tenantIntegrityFinal");
+    const integrity = await initializeVirginTenantSchema(pool);
+    assert.equal(integrity.installed, true, "fixture vierge requise");
+    assert.equal(integrity.ready, true);
     await ensureClientsCanonicalBootstrap(pool, { info() {}, error() {} });
     return { skipped: false, ...(await run(pool)) };
   } finally {
@@ -82,8 +85,8 @@ async function withStore(pool, fn) {
   const { createPostgresRepository } = require("../db/repositoryFactory");
   const repo = createPostgresRepository(pool.options.connectionString);
   guardPgPool(repo.pool);
-  await repo.init();
   try {
+    await repo.init();
     return await fn(repo.getClientsStore());
   } finally {
     await repo.close();
