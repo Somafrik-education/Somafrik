@@ -1127,7 +1127,37 @@ async function main() {
         note(tadm, { evaluationId: evA2Fresh, studentId: ST["S2-EL-A2-1"].code, value: 8, teacherCode: TEACH["S2-T-A2"].teacher_code }));
       expectStatus(await note(tadm, { evaluationId: EVT["S2-TADM-A1"], studentId: ST["S2-EL-A1-2"].code, value: 13 }), [200, 201],
         "E8-3 contrôle positif : S2-TADM-A1 première saisie dans sa classe A1 (Enseignant porteur de Notes:CREATE)");
-      ok("E8 S2-FIX-01 action réelle CREATE / UPDATE");
+      // Permutation inverse : le Préfet porte CREATE à l'établissement, tandis que
+      // UPDATE ne vient que de l'Enseignant affecté à A1.
+      const scopeA = { scopeType: "school", schoolId: S.A.id };
+      expectStatus(await override("PREFET_ETUDES", scopeA, [
+        { moduleKey: "grades", canRead: true, canCreate: true, canUpdate: false, canDelete: false },
+      ]), 200, "E8-3b Préfet : CREATE établissement, sans UPDATE");
+      try {
+        const prefetLive = await effective((await web("S2-PREFET-A")).accessToken);
+        check(prefetLive.has("Notes:CREATE") && !prefetLive.has("Notes:UPDATE"), "E8-3b pré-requis : CREATE établissement, pas UPDATE");
+        const tpAsymmetric = (await web("S2-TP-A1")).accessToken;
+        expectStatus(await note(tpAsymmetric, {
+          evaluationId: evA2Fresh, studentId: ST["S2-EL-A2-1"].code, value: 16, teacherCode: TEACH["S2-T-A2"].teacher_code,
+        }), [200, 201], "E8-3b CREATE établissement hors classe affectée (A2)");
+        const createdA2 = await gradeIdOf("S2-EL-A2-1", evA2Fresh);
+        check((await gradeRow(createdA2))?.score === 16, "E8-3b note de A2 effectivement créée");
+        await expectNoWrite("E8-3c UPDATE hors classe affectée (A2) : seul Enseignant porteur", () =>
+          note(tpAsymmetric, { evaluationId: evA2Fresh, studentId: ST["S2-EL-A2-1"].code, value: 7, teacherCode: TEACH["S2-T-A2"].teacher_code }));
+        const ownGrade = await gradeIdOf("S2-EL-A1-2", EVT["S2-TP-A1"]);
+        check(Boolean(ownGrade), "E8-3d pré-requis : note existante dans la classe A1 (E2-3)");
+        expectStatus(await note(tpAsymmetric, {
+          evaluationId: EVT["S2-TP-A1"], studentId: ST["S2-EL-A1-2"].code, value: 18,
+        }), [200, 201], "E8-3d UPDATE dans sa classe affectée (A1)");
+        check((await gradeRow(ownGrade))?.score === 18, "E8-3d note de A1 effectivement modifiée");
+        await expectNoWrite("E8-3e établissement étranger, aucune écriture", () =>
+          note(tpAsymmetric, { evaluationId: EV.B1, studentId: ST["S2-EL-B1-1"].code, value: 7, teacherCode: TEACH["S2-T-B1"].teacher_code }));
+      } finally {
+        expectStatus(await override("PREFET_ETUDES", scopeA, [
+          { moduleKey: "grades", canRead: true, canCreate: true, canUpdate: true, canDelete: true },
+        ]), 200, "E8-3f Préfet : droits notes restaurés");
+      }
+      ok("E8 S2-FIX-01 action réelle CREATE / UPDATE (deux permutations)");
 
       // S2-FIX-03 : identifiant de note fourni par le client, jamais une autorité.
       const tA1 = SINGLE.Enseignant.token;

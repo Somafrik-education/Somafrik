@@ -103,6 +103,16 @@ test("S2-FIX-01 : parcours décidé par l'action réelle (Enseignant CREATE A1 +
   assert.equal(gradeActionPath(principalWith([adminUpdateOnly, teacherRole]), { id: "g-1" }), "establishment");
 });
 
+test("S2-FIX-01 : permutation inverse — CREATE établissement, UPDATE enseignant", () => {
+  const { gradeActionPath } = require("./evaluationGradeEntry");
+  const schoolCreate = { roleKey: "PREFET_ETUDES", label: "Préfet", scope: "establishment", permissions: ["Notes:CREATE"] };
+  for (const roles of [[teacherRole, schoolCreate], [schoolCreate, teacherRole]]) {
+    const principal = principalWith(roles);
+    assert.equal(gradeActionPath(principal, null), "establishment");
+    assert.equal(gradeActionPath(principal, { id: "g-1" }), "assigned");
+  }
+});
+
 test("S2-FIX-01 : action non détenue ⇒ refus explicite, jamais un parcours emprunté à l'autre action", () => {
   const { gradeActionPath } = require("./evaluationGradeEntry");
   const admin = principalWith([adminUpdateOnly], { role: "Admin School" });

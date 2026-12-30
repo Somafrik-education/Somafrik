@@ -45,6 +45,14 @@ function assertTeacherRuntimeSource() {
   assert.match(upsertGrade, /gradeActionPath\(principal, existing\) === "assigned"/);
   assert.match(upsertGrade, /revalidateOperationScopeInTransaction\(this, principal\)/);
   assert.match(upsertGrade, /assertGradeActionScope\(/);
+  // Le verrou d'affectation doit précéder celui de la note, même si l'action
+  // réelle (et donc l'utilisation de ces gardes) n'est connue qu'après.
+  const noteLock = upsertGrade.indexOf("FOR UPDATE");
+  const classCheck = upsertGrade.indexOf("await this.teacherCanAccessStudentClass(");
+  const evaluationCheck = upsertGrade.indexOf("await this.teacherCanAccessEvaluation(");
+  const actionCheck = upsertGrade.indexOf("gradeActionPath(principal, existing)");
+  assert.ok(classCheck >= 0 && evaluationCheck >= 0 && noteLock > classCheck && noteLock > evaluationCheck && actionCheck > noteLock);
+  assert.doesNotMatch(upsertGrade.slice(noteLock), /await this\.teacherCanAccess(?:StudentClass|Evaluation)\(/);
   assert.match(upsertGrade, /assertTeacherGradeMutationPermission/);
   assert.match(upsertGrade, /resolveTeacherPgIdForPrincipal/);
   assert.doesNotMatch(upsertGrade, /jwt_classNames/);
