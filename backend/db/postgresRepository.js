@@ -3189,7 +3189,7 @@ class PostgresRepository {
       throw error;
     }
 
-    const { assertEvaluationAllowsGradeEntry, assertStudentEnrolledInEvaluationClass, gradeActionAuthority, assertGradeActionScope, assertTeacherGradeMutationPermission } = require("../lib/evaluationGradeEntry");
+    const { assertEvaluationAllowsGradeEntry, assertStudentEnrolledInEvaluationClass, gradeActionAuthority, assertGradeActionScope, assertTeacherGradeMutationPermission, teacherRoleCarriesGradeWrite, isTeacherPrincipal } = require("../lib/evaluationGradeEntry");
     if (!options.allowUnvalidatedEvaluation) {
       assertEvaluationAllowsGradeEntry(evaluation);
     }
@@ -3256,11 +3256,35 @@ class PostgresRepository {
     this._activeNotesAuthzTrace = authzTrace;
     let classAccessVia = null;
     let evaluationAccessVia = null;
+    // S2-FIX-01 : préparer les gardes Enseignant sans décider l'autorisation.
+    // Les lectures FOR SHARE des affectations précèdent le verrou de la note
+    // (comptes → RBAC → affectations → note). Un échec n'est opposable que si
+    // l'action réelle, déterminée sous verrou, relève de la portée Enseignant.
+    const { operationScopeOf } = require("../lib/operationScope");
+    const hasOperationScope = Boolean(operationScopeOf(principal));
+    const teacherCandidate = hasOperationScope
+      ? teacherRoleCarriesGradeWrite(principal)
+      : isTeacherPrincipal(principal);
+    let classAccess = false;
+    let evaluationAccess = false;
+    if (teacherCandidate) {
+      if (!options.allowMissingTeacher) {
+        classAccess = await this.teacherCanAccessStudentClass(principal, student, { force: true });
+        classAccessVia = this._lastTeacherClassAccessVia ?? (classAccess ? "unknown" : null);
+      }
+      // L'attribution de l'auteur sur le parcours établissement peut aussi
+      // nécessiter de prouver l'affectation, mais ne confère aucun droit.
+      if (classAccess || (hasOperationScope && !this.extractExplicitTeacherKey(payload))) {
+        evaluationAccess = await this.teacherCanAccessEvaluation(principal, evaluation, student, { force: true });
+        evaluationAccessVia = this._lastTeacherEvaluationAccessVia ?? (evaluationAccess ? "unknown" : null);
+      }
+    }
+
     // Verrou optimiste atomique : la note existante est verrouillée jusqu'à la fin de la
     // transaction (pedagogyService.upsertGrade) ; un upsert concurrent attend, relit la version
     // à jour et reçoit 409 au lieu d'écraser silencieusement (perte de mise à jour).
-    // RBAC-PROFILS-01 / S2 : verrou pris AVANT les gardes, pour connaître l'action réelle ;
-    // ordre canonique conservé (comptes et portées RBAC verrouillés plus haut, puis la note).
+    // RBAC-PROFILS-01 / S2 : verrou pris après les affectations et avant
+    // la décision d'autorisation pour connaître l'action réelle.
     const existing = await this.one(
       `SELECT * FROM grades
        WHERE school_id = $1 AND evaluation_id = $2 AND student_id = $3
@@ -3316,8 +3340,6 @@ class PostgresRepository {
         throw error;
       }
       pushStep(authzTrace, { gate: "school_scope", result: "pass" });
-      const classAccess = await this.teacherCanAccessStudentClass(principal, student, { force: true });
-      classAccessVia = this._lastTeacherClassAccessVia ?? (classAccess ? "unknown" : null);
       pushStep(authzTrace, {
         gate: "student_class",
         result: classAccess ? "allow" : "deny",
@@ -3335,13 +3357,6 @@ class PostgresRepository {
         error.statusCode = 403;
         throw error;
       }
-      const evaluationAccess = await this.teacherCanAccessEvaluation(
-        principal,
-        evaluation,
-        student,
-        { force: true },
-      );
-      evaluationAccessVia = this._lastTeacherEvaluationAccessVia ?? (evaluationAccess ? "unknown" : null);
       pushStep(authzTrace, {
         gate: "evaluation_subject",
         result: evaluationAccess ? "allow" : "deny",
@@ -3385,11 +3400,11 @@ class PostgresRepository {
       // Auteur seulement : sans clé explicite, l'acteur est l'auteur si son propre rôle
       // Enseignant porte l'écriture des notes et l'affecte à ce cours (indépendant de l'ordre
       // des rôles ; n'élargit aucune autorisation).
-      const { teacherRoleCarriesGradeWrite } = require("../lib/evaluationGradeEntry");
       const selfTeacherId =
         !explicitKey &&
-        teacherRoleCarriesGradeWrite(principal) &&
-        (await this.teacherCanAccessEvaluation(principal, evaluation, student, { force: true }))
+        hasOperationScope &&
+        teacherCandidate &&
+        evaluationAccess
           ? await this.resolveTeacherPgIdForPrincipal(principal, evaluation.school_id)
           : null;
       if (!explicitKey && !selfTeacherId) {

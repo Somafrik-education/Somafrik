@@ -45,10 +45,11 @@ API exposée : `resolveOperationScope`, `operationScopeOf`, `scopeCoversClass`, 
   - `revalidateOperationScopeInTransaction` prend `users … FOR SHARE` (un retrait de rôle, qui prend
     `FOR UPDATE`, attend), puis les verrous consultatifs partagés des portées RBAC des rôles (une écriture
     de matrice concurrente attend), puis relit la portée.
-  - `gradeWritePath` applique les gardes d'affectation (`teacher_assignments … FOR SHARE`) dès que le rôle
-    Enseignant porte l'une des actions.
-  - `assertGradeActionScope` revérifie, sous le verrou de la note, l'action réelle (CREATE ou UPDATE)
-    et ses porteurs.
+  - Les gardes d'affectation (`teacher_assignments … FOR SHARE`) sont préparées sans trancher
+    l'autorisation, avant le verrou de la note, si le rôle Enseignant porte une écriture.
+  - `gradeActionAuthority` choisit, sous le verrou de la note, la portée des seuls porteurs du jeton
+    de l'action réelle (CREATE ou UPDATE). Les gardes préparées sont exigées uniquement sur
+    le parcours Enseignant. `assertGradeActionScope` confirme cette décision avant écriture.
 - **Évaluations** (`upsertEvaluationFromLegacy`) et **présences** (`upsertAttendance`, revalidation une
   fois par transaction) suivent la même revalidation.
 - **Refus** : la transaction est annulée, aucune ligne métier n'est écrite (banc : empreinte des notes inchangée).
