@@ -672,12 +672,12 @@ describe("TeachersListPage (fiche métier, sans création d'identité)", () => {
       renderPage();
       await screen.findByText("Ndiaye");
       await user.click(screen.getAllByRole("button", { name: "Retirer un cours" })[0]);
-      await user.click(await screen.findByRole("button", { name: "Retirer", exact: true }));
+      await user.click(await screen.findByRole("button", { name: /^Retirer$/ }));
       const confirmation = screen.getByRole("group", { name: "Confirmer le retrait du cours" });
       expect(teacherAssignmentsApiMock.remove).not.toHaveBeenCalled();
       await user.click(within(confirmation).getByRole("button", { name: "Annuler le retrait" }));
       expect(teacherAssignmentsApiMock.remove).not.toHaveBeenCalled();
-      await user.click(screen.getByRole("button", { name: "Retirer", exact: true }));
+      await user.click(screen.getByRole("button", { name: /^Retirer$/ }));
       await user.click(screen.getByRole("button", { name: "Confirmer le retrait" }));
       await waitFor(() => expect(teacherAssignmentsApiMock.remove).toHaveBeenCalledWith("asg-1"));
       expect(browserConfirm).not.toHaveBeenCalled();
