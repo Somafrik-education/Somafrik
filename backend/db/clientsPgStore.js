@@ -322,6 +322,33 @@ function createClientsPgStore(repo) {
         const { formatUserCode } = require("../lib/userRoleLifecycle");
         return formatUserCode(year, nextValue);
       },
+      /**
+       * RBAC-PROFILS-01 / S3 — octroi : verrou FOR SHARE sur les entrées du catalogue qui
+       * désignent le rôle (clé ou libellé, forme normalisée), jusqu'à la fin de la
+       * transaction ; sérialisé avec l'archivage (FOR UPDATE). Catalogue absent → aucune entrée.
+       */
+      async lockCatalogRoleForGrant(keys = []) {
+        const ready = await one(
+          `SELECT to_regclass('public.establishment_roles') IS NOT NULL AS catalog,
+                  to_regprocedure('public.somafrik_normalize_role_code(text)') IS NOT NULL AS normalize_fn`,
+        );
+        if (!ready?.catalog) return [];
+        const wanted = [...new Set((keys || []).map((value) => String(value ?? "").trim()).filter(Boolean))];
+        if (!wanted.length) return [];
+        // Fonction de normalisation installée au démarrage ; schéma partiel (bancs) : égalités
+        // insensibles à la casse, le filtrage final restant fait en JavaScript.
+        const norm = ready.normalize_fn ? "somafrik_normalize_role_code" : "lower";
+        return all(
+          `SELECT role_code AS "roleCode", role_name AS "roleName", scope, status
+           FROM establishment_roles
+           WHERE ${norm}(role_code) = ANY (SELECT ${norm}(k) FROM unnest($1::text[]) AS k)
+              OR ${norm}(role_name) = ANY (SELECT ${norm}(k) FROM unnest($1::text[]) AS k)
+              OR upper(role_code) = ANY (SELECT upper(k) FROM unnest($1::text[]) AS k)
+           ORDER BY id
+           FOR SHARE`,
+          [wanted],
+        );
+      },
       async insertUserRole(row) {
         const { assertCanonicalStudentRolesLocked } = require("../lib/studentRoleLock");
         await assertCanonicalStudentRolesLocked(this, row.userId, {

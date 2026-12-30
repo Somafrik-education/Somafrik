@@ -321,6 +321,12 @@ function createClientsMemoryStore(seed = {}) {
       delegationRepository() {
         return store?.rootRepository || seed.rootRepository || null;
       },
+      /** RBAC-PROFILS-01 / S3 — octroi : entrées du catalogue (mode mémoire, sans verrou). */
+      async lockCatalogRoleForGrant() {
+        const rolesStore = resolveEstablishmentRolesStore();
+        if (!rolesStore || typeof rolesStore.listRoleCatalogStates !== "function") return [];
+        return rolesStore.listRoleCatalogStates();
+      },
       async listActiveUserRoleKeys(userId) {
         return tables.userRoles
           .filter((row) => row.user_id === userId && row.status === "active" && !row.revoked_at)

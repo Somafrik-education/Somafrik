@@ -92,6 +92,9 @@ function rolesRepo() {
         schoolAssignable: false,
       },
     ],
+    // RBAC-PROFILS-01 / S3 : la garde d'archivage exige une source d'affectations (sinon 503) ;
+    // ce catalogue de test n'a aucun compte, donc aucune affectation.
+    listUserRoleRows: async () => [],
   });
   const audits = [];
   const repo = {

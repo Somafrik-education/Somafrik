@@ -9,6 +9,33 @@ const {
   sanitizePermissionList,
 } = require("../lib/establishmentRolesManagement");
 
+const ROLE_ASSIGNMENT_PREREQUISITES_SQL = `
+  SELECT to_regclass('public.user_roles') IS NOT NULL AS user_roles,
+         to_regprocedure('public.somafrik_normalize_role_code(text)') IS NOT NULL AS normalize_fn
+`;
+
+/**
+ * RBAC-PROFILS-01 / S3 (garde d'archivage, extraite de RBAC-LOGIN-01) — $1 = role_code,
+ * $2 = role_name. Filtre et agrège dans PostgreSQL ; prédicats alignés sur l'index partiel
+ * idx_user_roles_active_normalized_key. Lignes actives non révoquées de clé équivalente
+ * (casse, accents, séparateurs), TOUS établissements confondus (le catalogue est commun) :
+ *   - active_assignments   : couples distincts (user_id, school_id), plateforme comprise ;
+ *   - schools              : établissements distincts ;
+ *   - platform_assignments : comptes affectés sans établissement ;
+ *   - active_rows          : lignes brutes (diagnostic des doublons de clés équivalentes).
+ */
+const COUNT_ACTIVE_ROLE_ASSIGNMENTS_SQL = `
+  SELECT COUNT(DISTINCT (ur.user_id::text || ':' || COALESCE(ur.school_id::text, '*')))::int AS active_assignments,
+         COUNT(DISTINCT ur.school_id)::int AS schools,
+         COUNT(DISTINCT ur.user_id) FILTER (WHERE ur.school_id IS NULL)::int AS platform_assignments,
+         COUNT(*)::int AS active_rows
+  FROM user_roles ur
+  WHERE ur.status = 'active'
+    AND ur.revoked_at IS NULL
+    AND somafrik_normalize_role_code(ur.role_key)
+        = ANY (ARRAY[somafrik_normalize_role_code($1), somafrik_normalize_role_code($2)])
+`;
+
 function createEstablishmentRolesPgStore(repo) {
   const one = (...args) => repo.one(...args);
   const all = (...args) => repo.all(...args);
@@ -190,6 +217,67 @@ function createEstablishmentRolesPgStore(repo) {
     return hydrateRole(row);
   }
 
+  /**
+   * RBAC-PROFILS-01 / S3 — verrou de la ligne du catalogue (FOR UPDATE) jusqu'à la fin de la
+   * transaction d'archivage. Un octroi concurrent du même rôle pose un FOR SHARE sur cette
+   * ligne : les deux opérations sont sérialisées.
+   */
+  async function lockRoleForArchive(roleId) {
+    const row = await one(`SELECT * FROM establishment_roles WHERE id = $1::uuid FOR UPDATE`, [roleId]);
+    return hydrateRole(row);
+  }
+
+  /**
+   * RBAC-PROFILS-01 / S3 — affectations actives du rôle, comptées dans PostgreSQL après le
+   * verrou FOR UPDATE (READ COMMITTED : chaque instruction voit les octrois validés).
+   * Fail-closed : table, fonction, lecture ou résultat invalide → 503, jamais « 0 ».
+   */
+  async function countActiveAssignmentsForRole(role) {
+    const unavailable = () =>
+      createEstablishmentRolesError(
+        503,
+        "Vérification des affectations du rôle indisponible : archivage refusé.",
+        ESTABLISHMENT_ROLES_ERROR.ROLE_ASSIGNMENTS_UNAVAILABLE,
+      );
+    const roleCode = asTrimmed(role?.roleCode);
+    const roleName = asTrimmed(role?.roleName);
+    if (!roleCode && !roleName) throw unavailable();
+    let prerequisites;
+    try {
+      prerequisites = await one(ROLE_ASSIGNMENT_PREREQUISITES_SQL);
+    } catch {
+      throw unavailable();
+    }
+    if (!prerequisites?.user_roles || !prerequisites?.normalize_fn) throw unavailable();
+    let row;
+    try {
+      row = await one(COUNT_ACTIVE_ROLE_ASSIGNMENTS_SQL, [roleCode || roleName, roleName || roleCode]);
+    } catch {
+      throw unavailable();
+    }
+    const activeAssignments = Number(row?.active_assignments);
+    const schools = Number(row?.schools);
+    const platformAssignments = Number(row?.platform_assignments);
+    const activeRows = Number(row?.active_rows);
+    const counts = [activeAssignments, schools, platformAssignments, activeRows];
+    if (!counts.every((value) => Number.isInteger(value) && value >= 0)) throw unavailable();
+    if (activeRows < activeAssignments || schools > activeAssignments || platformAssignments > activeAssignments) {
+      throw unavailable();
+    }
+    return { activeAssignments, schools, platformAssignments, activeRows };
+  }
+
+  /** RBAC-PROFILS-01 / S3 — état minimal du catalogue (actifs et archivés), sans permissions. */
+  async function listRoleCatalogStates() {
+    const rows = await all(`SELECT role_code, role_name, scope, status FROM establishment_roles`);
+    return rows.map((row) => ({
+      roleCode: row.role_code,
+      roleName: row.role_name,
+      scope: row.scope,
+      status: String(row.status ?? "").trim().toLowerCase() === "active" ? "active" : "archived",
+    }));
+  }
+
   async function getPermissionsMap() {
     const rows = await all(
       `SELECT er.role_name, er.role_code, erp.permission
@@ -270,6 +358,9 @@ function createEstablishmentRolesPgStore(repo) {
     updateRoleDisplayLabel,
     listRoleDisplayContracts,
     archiveRole,
+    lockRoleForArchive,
+    countActiveAssignmentsForRole,
+    listRoleCatalogStates,
     getPermissionsMap,
     inventoryLegacyUserRolesPayloads,
     seedDefaultRolesIfEmpty,
@@ -280,4 +371,6 @@ function createEstablishmentRolesPgStore(repo) {
 
 module.exports = {
   createEstablishmentRolesPgStore,
+  COUNT_ACTIVE_ROLE_ASSIGNMENTS_SQL,
+  ROLE_ASSIGNMENT_PREREQUISITES_SQL,
 };

@@ -28,6 +28,16 @@ const STUDENT_ROLE_LOCK_TRIGGER_SQL = fs.readFileSync(
 
 const USER_ROLES_SCHEMA_SQL = [USER_ROLES_PRELOCK_SCHEMA_SQL, STUDENT_ROLE_LOCK_TRIGGER_SQL].join("\n");
 
+/**
+ * RBAC-PROFILS-01 / S3 — index partiel des affectations actives par clé canonique (garde
+ * d'archivage). Exécuté au démarrage APRÈS NORMALIZE_ROLE_CODE_FUNCTION_SQL et la création
+ * de user_roles ; volontairement hors USER_ROLES_SCHEMA_SQL (bancs sans la fonction).
+ */
+const USER_ROLES_ACTIVE_NORMALIZED_KEY_INDEX_SQL = fs.readFileSync(
+  path.join(__dirname, "migrations/20261230_user_roles_active_normalized_key_index.sql"),
+  "utf8",
+);
+
 const USER_ROLES_MIGRATION_AMBIGUOUS = "USER_ROLES_MIGRATION_AMBIGUOUS";
 
 const KNOWN_ROLE_KEYS_SQL = `
@@ -328,6 +338,7 @@ const BACKFILL_FROM_USERS_ROLE_SQL = backfillFromUsersRoleSql(false);
 const BACKFILL_FROM_SECONDARY_ROLES_SQL = backfillFromSecondaryRolesSql(false);
 
 module.exports = {
+  USER_ROLES_ACTIVE_NORMALIZED_KEY_INDEX_SQL,
   USER_ROLES_PRELOCK_SCHEMA_SQL,
   STUDENT_ROLE_LOCK_TRIGGER_SQL,
   USER_ROLES_SCHEMA_SQL,
