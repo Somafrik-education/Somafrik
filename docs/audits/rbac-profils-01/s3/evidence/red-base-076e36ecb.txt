@@ -1,0 +1,32 @@
+Banc S3 (rbacProfilsRoleArchive.http.pg.test.js, version finale) rejoué en mode relevé (RBAC_PROFILS_S3_REPRO=1)
+sur la base develop 076e36ecb (seul le fichier du banc copié dans un arbre détaché ; aucun autre fichier).
+Le redémarrage (groupe D) échoue sur la base : le banc s'arrête là (index et groupe E non atteints).
+
+RBAC-PROFILS-01 S3 REPRO : 24 écart(s)
+  ✗ A-1 archivage d'un rôle attribué (route RBAC) : attendu 409 ROLE_HAS_ACTIVE_ASSIGNMENTS, reçu 200 
+  ✗ A-1 détail du refus : 1 affectation, 1 établissement (reçu null)
+  ✗ A-2 archivage d'un rôle attribué (route catalogue) : attendu 409 ROLE_HAS_ACTIVE_ASSIGNMENTS, reçu 404 ROLE_NOT_FOUND
+  ✗ A-1 rôle toujours actif après refus
+  ✗ A-1 aucun audit d'archivage après refus
+  ✗ A-1 refus d'archivage audité
+  ✗ A-1 S3-U1 garde ses droits (rôle actif, toujours attribué)
+  ✗ A-3 archivage d'un rôle attribué seulement dans l'établissement B : attendu 409 ROLE_HAS_ACTIVE_ASSIGNMENTS, reçu 200 
+  ✗ A-3 rôle toujours actif
+  ✗ A-3 révocation explicite dans B (Admin School B) : attendu 200, reçu 403 PRIVILEGE_ESCALATION
+  ✗ A-3 archivage après révocation : attendu 200, reçu 404 ROLE_NOT_FOUND
+  ✗ A-3 : rôle archivé encore attribué (statut archived, 1 affectation(s) active(s))
+  ✗ A-4 archivage du rôle Enseignant encore attribué : attendu 409 ROLE_HAS_ACTIVE_ASSIGNMENTS, reçu 200 
+  ✗ A-4 Enseignant archivé alors qu'il est attribué
+  ✗ A-5 archivage refusé : affectation restante sous une clé équivalente : attendu 409 ROLE_HAS_ACTIVE_ASSIGNMENTS, reçu 200 
+  ✗ A-5 : rôle archivé encore attribué (statut archived, 1 affectation(s) active(s))
+  ✗ B-1 révocation explicite de « Agent S3 un » : attendu 200, reçu 403 PRIVILEGE_ESCALATION
+  ✗ B-1 archivage après révocation : attendu 200, reçu 404 ROLE_NOT_FOUND
+  ✗ B-1 historique de révocation conservé (reçu [{"role_key":"ACCOUNTANT","status":"active"},{"role_key":"AGENT_S3_UN","status":"active"}])
+  ✗ B-1 aucune affectation créée
+  ✗ B-2 permissions effectives sans Élèves:READ
+  ✗ C-2 archivage concurrent d'un rôle attribué entre-temps : attendu 409 ROLE_HAS_ACTIVE_ASSIGNMENTS, reçu 200 
+  ✗ C-2 : rôle archivé encore attribué (statut archived, 1 affectation(s) active(s))
+  ✗ D redémarrage avec un rôle archivé encore attribué (rôle principal « AGENT_S3_QUATRE ») : Échec initialisation PostgreSQL: USER_ROLES_MIGRATION_AMBIGUOUS: rôles utilisateurs non déterministes. Conversion refusée.
+  ✓ 7 groupe(s) sans écart bloquant
+pass 1
+fail 0
