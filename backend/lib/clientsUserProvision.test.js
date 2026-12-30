@@ -31,6 +31,12 @@ async function expectRejection(promise, { status, code }) {
 }
 
 async function main() {
+  // RBAC-PROFILS-01 / S1 : D4 relit les rôles actifs des acteurs en base.
+  const { attachDelegationActors } = require("./delegationTestRepository");
+  const DELEGATION_ACTORS = [
+    { userId: "super", roleKey: "SUPER_ADMIN", schoolId: null },
+    { userId: "admin-pays", roleKey: "COUNTRY_ADMIN", schoolId: null, countryCode: "CD" },
+  ]; // provisionnement : compétence plateforme uniquement
   const superAdmin = {
     sub: "super",
     role: "Super Administrateur Somafrik",
@@ -53,7 +59,7 @@ async function main() {
   };
   const auditMeta = { ipAddress: "127.0.0.1", userAgent: "provision-test" };
 
-  const store = buildStore();
+  const store = await attachDelegationActors(buildStore(), DELEGATION_ACTORS);
 
   const countryAdminBi = await store.provisionUser(
     {
@@ -376,7 +382,10 @@ async function main() {
     "rollback insert user_roles : aucune ligne users",
   );
   assert.equal(
-    store._tables.userRoles.filter((row) => row.role_key === "COUNTRY_ADMIN" && row.status === "active").length,
+    store._tables.userRoles.filter(
+      // Hors ligne d'acteur amorcée pour D4 (admin-pays), qui n'est pas un compte provisionné.
+      (row) => row.role_key === "COUNTRY_ADMIN" && row.status === "active" && row.user_id !== "admin-pays",
+    ).length,
     1,
     "le COUNTRY_ADMIN BI nominal reste seul",
   );

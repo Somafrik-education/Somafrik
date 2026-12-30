@@ -33,6 +33,9 @@ export type InternalNotificationRecord = {
   attachments?: InternalNotificationAttachment[];
   navigationTarget?: Record<string, unknown>;
   metadataSafe?: Record<string, unknown>;
+  /** Pédagogie : accès perdu depuis la distribution (contenu masqué par le serveur, non ouvrable). */
+  accessRevoked?: boolean;
+  concernedStudentIds?: string[];
 };
 
 function scoped(path: string, schoolCode?: string): string {

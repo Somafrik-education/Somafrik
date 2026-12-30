@@ -1,4 +1,4 @@
-import { Alert, ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Alert, ActivityIndicator, FlatList, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
@@ -11,6 +11,14 @@ import StudentCardQrScannerModal from "../components/StudentCardQrScannerModal";
 import StudentCardNfcScannerModal from "../components/StudentCardNfcScannerModal";
 import StudentCardRollCallModal from "../components/StudentCardRollCallModal";
 import StudentCardClassRollCallModal from "../components/StudentCardClassRollCallModal";
+import OfflineRollCallModal from "../components/OfflineRollCallModal";
+import RollCallClassPickerModal, { loadRollCallClasses } from "../components/RollCallClassPickerModal";
+import { createDirectRollCallOpener } from "../lib/rollCallOpenClass";
+import { resolveRollCallLauncher } from "../lib/rollCallLauncher";
+import OfflineRollCallSyncList from "../components/OfflineRollCallSyncList";
+import { rollCallRuntime } from "../offline/rollCall/runtime/rollCallRuntime";
+import { SYNC_COPY } from "../offline/rollCall/sync/syncStatus";
+import { OFFLINE_ROLL_CALL_COPY } from "../offline/rollCall/session/offlineRollCall";
 import { CLASS_ROLL_CALL_COPY, type ClassRollCallDraft } from "../lib/studentCardClassRollCall";
 import StudentCardRollCallOverview from "../components/StudentCardRollCallOverview";
 import { canShowRollCallSupervisionOnAttendance, rollCallActor } from "../lib/studentCardRollCallRoles";
@@ -33,6 +41,7 @@ import {
   isAttendanceAuthorReady,
   classifyStudentCardCapabilitiesFailure,
   isStudentCardNfcFinanceEnabled,
+  isStudentCardOfflineRollCallEnabled,
   isStudentCardQrScannerVisible,
   isStudentCardScanFinanceEnabled,
   isoAttendanceDate,
@@ -69,6 +78,7 @@ import { METRIC_PENDING_LABEL } from "../lib/dataTruth";
 import { savePresences } from "../services/api";
 import { clearConfirmedAttendanceDirty } from "../lib/attendanceDraft";
 import {
+  applyLocalRollCallMarks,
   applyRollCallStatus,
   assertRollCallReadyToSave,
   confirmRollCallEntries,
@@ -83,11 +93,18 @@ import {
   rollCallEntryFromPresence,
   rollCallQueuedAlertBody,
   rollCallSourceLabel,
+  provisionalStudentIds,
   shouldPreserveLocalAttendanceDraft,
   type AttendanceStatus,
   type RollCallEntry,
   ROLL_CALL_COPY,
 } from "../lib/attendanceTruth";
+import {
+  createLocalRollCallStatusLoader,
+  localRollCallScopeKey,
+  statusesForScope,
+  type LocalStatusesResult,
+} from "../offline/rollCall/session/localRollCallStatusLoader";
 import { attendanceStatusTheme } from "../lib/attendanceStatusTheme";
 import { useFloatingTabBarLayout } from "../lib/screenLayout";
 import { useResponsiveLayout } from "../hooks/useResponsiveLayout";
@@ -214,13 +231,13 @@ export default function TeacherAttendanceScreen({ navigation }: any) {
     setAppliedCapabilitiesScope(capabilitiesScopeKey);
     setCardSettings(null);
     setCardCapabilitiesFailure(null);
-    setCardCapabilitiesStatus(canManagePresences(session) ? "loading" : "ready");
+    setCardCapabilitiesStatus(canLoadCardCapabilities(session) ? "loading" : "ready");
   }
   const capabilitiesFresh = appliedCapabilitiesScope === capabilitiesScopeKey;
   const visibleCardSettings = capabilitiesFresh ? cardSettings : null;
   const visibleCapabilitiesStatus = capabilitiesFresh
     ? cardCapabilitiesStatus
-    : canManagePresences(session) ? "loading" : "ready";
+    : canLoadCardCapabilities(session) ? "loading" : "ready";
   const visibleCapabilitiesFailure = capabilitiesFresh ? cardCapabilitiesFailure : null;
   const selectedClassScopeKey = attendanceClassScopeKey(selectedClass);
 
@@ -237,7 +254,7 @@ export default function TeacherAttendanceScreen({ navigation }: any) {
       let cancelled = false;
       setCardSettings(null);
       setCardCapabilitiesFailure(null);
-      if (!canManagePresences(session)) {
+      if (!canLoadCardCapabilities(session)) {
         setCardCapabilitiesStatus("ready");
         return () => {
           cancelled = true;
@@ -443,6 +460,56 @@ export default function TeacherAttendanceScreen({ navigation }: any) {
         })
       : "";
   const classRollCall = actor.teacher ? classRollCalls[rollCallKeyFor("teacher")] : undefined;
+  // NFC-ROLES-ACCESS-01 — actions de carte de l'écran Présences, SANS classe ouverte : chacune selon
+  // SA permission (droit dédié « Présences — Effectuer l'appel (NFC/QR) » pour l'appel et la liste
+  // des appels). Le serveur fixe le périmètre (classes affectées ou établissement) et revérifie tout.
+  const launcher = resolveRollCallLauncher({
+    session,
+    actor,
+    settings: visibleCardSettings,
+    platformOs: Platform.OS,
+    hasLocalRollCallStore: Boolean(rollCallRuntime().current()),
+  });
+  const canOpenOfflineSyncList = launcher.canCheckCalls;
+  const [rollCallPickerOpen, setRollCallPickerOpen] = useState(false);
+  const [rollCallTarget, setRollCallTarget] = useState<{ classId: string; className: string; date: string } | null>(null);
+  const [rollCallClassNames, setRollCallClassNames] = useState<Record<string, string>>({});
+  // APPEL-NAV-01 — classe déjà ouverte : l'appel s'ouvre directement, sans seconde sélection.
+  // Même liste serveur (et même repli hors connexion) que le sélecteur ; classe hors de cette
+  // liste ou liste indisponible → sélecteur. Classe ET identité (environnement | établissement |
+  // compte) capturées au départ : réponse revenue après un changement de l'une ou l'autre → rien.
+  const rollCallIdentity = rollCallRuntime().identityFor(session);
+  const rollCallPickerScope = rollCallIdentity ? [rollCallIdentity.environmentId, rollCallIdentity.schoolId, rollCallIdentity.userId].join("|") : "";
+  const rollCallLiveRef = useRef({ scope: rollCallPickerScope, classId: "", open: false });
+  rollCallLiveRef.current = { scope: rollCallPickerScope, classId: String(selectedClass?.classId ?? ""), open: rollCallTarget !== null };
+  const openRollCallTarget = (target: { classId: string; className: string }) => {
+    setRollCallClassNames((current) => ({ ...current, [target.classId]: target.className }));
+    setRollCallTarget({ ...target, date: isoAttendanceDate() });
+  };
+  const openRollCallTargetRef = useRef(openRollCallTarget);
+  openRollCallTargetRef.current = openRollCallTarget;
+  const directRollCallRef = useRef<ReturnType<typeof createDirectRollCallOpener> | null>(null);
+  if (!directRollCallRef.current) {
+    directRollCallRef.current = createDirectRollCallOpener({
+      load: loadRollCallClasses,
+      currentScope: () => rollCallLiveRef.current.scope,
+      currentClassId: () => rollCallLiveRef.current.classId,
+      isRollCallOpen: () => rollCallLiveRef.current.open,
+      onOpen: (target) => openRollCallTargetRef.current(target),
+      onPicker: () => setRollCallPickerOpen(true),
+    });
+  }
+  const startOfflineRollCall = () => {
+    void directRollCallRef.current?.start();
+  };
+  // NFC-PRES-LOCAL-PR4 — appels hors connexion du compte (synchronisation, correction après not_recorded).
+  const [offlineSyncListOpen, setOfflineSyncListOpen] = useState(false);
+  const [offlineRollCallTarget, setOfflineRollCallTarget] = useState<{ classId: string; className: string; date: string } | null>(null);
+  const offlineClassName = (classId: string) => {
+    if (rollCallClassNames[classId]) return rollCallClassNames[classId];
+    const match = assignedClasses.find((entry) => String(entry.classId ?? "").toLowerCase() === classId);
+    return String(match?.className ?? match?.classCode ?? "Classe");
+  };
   const openedClassRollCall = classRollCallKey ? classRollCalls[classRollCallKey] : undefined;
   const openClassRollCall = () => {
     const key = rollCallKeyFor("teacher");
@@ -518,9 +585,62 @@ export default function TeacherAttendanceScreen({ navigation }: any) {
     if (nfcControl !== "ready") setNfcScannerOpen(false);
   }, [nfcControl]);
 
+  // NFC-STATUT-PRESENCE-01 — présences enregistrées par l'appel NFC hors connexion (SQLCipher),
+  // superposées à l'affichage : un scan fait passer l'élève d'« Absent » provisoire à « Présent »
+  // immédiatement, sans réseau. Jamais écrites par l'appel manuel : l'appel NFC les synchronise.
+  // Revue CTO : portée stable environnement / établissement / compte / classe / date. Une lecture
+  // SQLCipher tardive d'un autre compte, d'une autre classe ou d'un autre jour n'est jamais affichée.
+  const localRollCallIdentity = rollCallRuntime().identityFor(session);
+  const localRollCallScope = localRollCallIdentity && selectedClass?.classId
+    ? { ...localRollCallIdentity, classId: String(selectedClass.classId).toLowerCase(), date: isoAttendanceDate() }
+    : null;
+  const localRollCallKey = localRollCallScopeKey(localRollCallScope);
+  const [localRollCallResult, setLocalRollCallResult] = useState<LocalStatusesResult | null>(null);
+  const classStudentsRef = useRef(classStudents);
+  classStudentsRef.current = classStudents;
+  const loadPresencesRef = useRef(loadPresences);
+  loadPresencesRef.current = loadPresences;
+  const localLoaderRef = useRef<ReturnType<typeof createLocalRollCallStatusLoader> | null>(null);
+  localLoaderRef.current ??= createLocalRollCallStatusLoader({
+    currentAccount: () => rollCallRuntime().current(),
+    // État remplacé seulement s'il change : aucune boucle de rendu.
+    apply: (result) => setLocalRollCallResult((current) => (
+      current && current.scopeKey === result.scopeKey && JSON.stringify(current.statuses) === JSON.stringify(result.statuses) ? current : result
+    )),
+  });
+  const reloadLocalRollCallStatuses = useCallback(async () => {
+    await localLoaderRef.current?.reload(classStudentsRef.current);
+  }, []);
+  const classStudentKeys = classStudents.map((student) => String(student.id ?? "")).join("|");
+  useEffect(() => {
+    // Purge synchrone : rien de l'ancienne portée ne reste affiché, puis lecture de la nouvelle.
+    setLocalRollCallResult(null);
+    localLoaderRef.current?.setScope(localRollCallScope);
+    void reloadLocalRollCallStatuses().catch(() => undefined);
+    // Synchronisation d'un appel NFC : relecture locale, puis données serveur qui font foi.
+    const unsubscribe = rollCallRuntime().subscribeSync(() => {
+      void reloadLocalRollCallStatuses().catch(() => undefined);
+      void loadPresencesRef.current();
+    });
+    return () => {
+      unsubscribe();
+      localLoaderRef.current?.cancel();
+    };
+    // localRollCallScope est entièrement décrit par localRollCallKey.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [localRollCallKey, classStudentKeys, reloadLocalRollCallStatuses]);
+  const localRollCallStatuses = useMemo(
+    () => statusesForScope(localRollCallResult, localRollCallKey),
+    [localRollCallResult, localRollCallKey],
+  );
+  const shownAttendance = useMemo(
+    () => applyLocalRollCallMarks(attendance, localRollCallStatuses),
+    [attendance, localRollCallStatuses],
+  );
+
   const dailyStats = useMemo(
-    () => getRollCallDraftStats(selectedIds, attendance),
-    [attendance, selectedIds],
+    () => getRollCallDraftStats(selectedIds, shownAttendance),
+    [shownAttendance, selectedIds],
   );
 
   const setAttendanceStatus = (studentId: string, nextStatus: AttendanceStatus) => {
@@ -565,7 +685,11 @@ export default function TeacherAttendanceScreen({ navigation }: any) {
     ));
   };
 
-  const saveCall = async (identity: AttendanceClassIdentity) => {
+  /**
+   * `provisional` : décision explicite de l'enseignant sur les absences provisoires
+   * (NFC-STATUT-PRESENCE-01). Sans décision, l'enregistrement demande confirmation et n'écrit rien.
+   */
+  const saveCall = async (identity: AttendanceClassIdentity, provisional?: "confirm" | "exclude") => {
     if (!saveLockRef.current.tryBegin()) return;
     if (!canUpdatePresences) {
       saveLockRef.current.end();
@@ -598,10 +722,33 @@ export default function TeacherAttendanceScreen({ navigation }: any) {
       return;
     }
 
-    const ready = assertRollCallReadyToSave(rows.map((student) => student.id), attendance);
+    const ready = assertRollCallReadyToSave(rows.map((student) => student.id), shownAttendance);
     if (!ready.ok) {
       saveLockRef.current.end();
       Alert.alert(ROLL_CALL_COPY.incompleteSave, ROLL_CALL_COPY.incompleteSaveBody);
+      return;
+    }
+
+    // Absences provisoires : jamais écrites sans confirmation explicite.
+    const provisionalIds = provisionalStudentIds(rows.map((student) => student.id), shownAttendance);
+    if (provisionalIds.length && !provisional) {
+      saveLockRef.current.end();
+      Alert.alert(ROLL_CALL_COPY.confirmAbsencesTitle, ROLL_CALL_COPY.confirmAbsencesBody(provisionalIds.length), [
+        { text: ROLL_CALL_COPY.cancel, style: "cancel" },
+        { text: ROLL_CALL_COPY.saveWithoutProvisional, onPress: () => void saveCall(identity, "exclude") },
+        { text: ROLL_CALL_COPY.confirmAbsences, onPress: () => void saveCall(identity, "confirm") },
+      ]);
+      return;
+    }
+    // Présences NFC locales : enregistrées et synchronisées par l'appel NFC, jamais renvoyées ici.
+    const provisionalSet = new Set(provisionalIds);
+    const sentRows = rows.filter((student) => {
+      if (shownAttendance[student.id]?.source === "nfc_local") return false;
+      return provisional === "confirm" || !provisionalSet.has(student.id);
+    });
+    if (!sentRows.length) {
+      saveLockRef.current.end();
+      Alert.alert(ROLL_CALL_COPY.incompleteSave, ROLL_CALL_COPY.nothingToSave);
       return;
     }
 
@@ -626,12 +773,12 @@ export default function TeacherAttendanceScreen({ navigation }: any) {
     if (authorTeacherId) {
       setAuthorByIntention((current) => persistAttendanceAuthorSelection(current, intentionId, authorTeacherId));
     }
-    const entries = Object.fromEntries(rows.map((student) => [student.id, attendance[student.id]]));
+    const entries = Object.fromEntries(sentRows.map((student) => [student.id, shownAttendance[student.id]]));
     const absentCount = Object.values(entries).filter((entry) => entry.status === "Absent").length;
     const lateCount = Object.values(entries).filter((entry) => entry.status === "Retard").length;
     const justifiedCount = Object.values(entries).filter((entry) => entry.status === "Justifié").length;
 
-    const presencePayload = rows.map((student) => {
+    const presencePayload = sentRows.map((student) => {
       const entry = entries[student.id];
       const status = entry.status as AttendanceStatus;
       const studentApiId = String(student.id ?? resolveStudentApiId(student));
@@ -681,7 +828,7 @@ export default function TeacherAttendanceScreen({ navigation }: any) {
         request: () => savePresences(payload, { idempotencyKey: key }),
       });
       if (submitted.outcome === "queued") {
-        const studentIds = rows.map((student) => student.id);
+        const studentIds = sentRows.map((student) => student.id);
         setAttendance((current) => markRollCallSyncState(current, studentIds, "queued"));
         setSaveHint(ROLL_CALL_COPY.queued);
         const connectivityKind = submitted.error
@@ -697,7 +844,7 @@ export default function TeacherAttendanceScreen({ navigation }: any) {
         return;
       }
       if (submitted.outcome === "in_flight") {
-        const studentIds = rows.map((student) => student.id);
+        const studentIds = sentRows.map((student) => student.id);
         setAttendance((current) => markRollCallSyncState(current, studentIds, "queued"));
         setReplaySending(true);
         replaySendingRef.current = true;
@@ -713,7 +860,7 @@ export default function TeacherAttendanceScreen({ navigation }: any) {
         return;
       }
       if (submitted.outcome !== "confirmed") {
-        const studentIds = rows.map((student) => student.id);
+        const studentIds = sentRows.map((student) => student.id);
         if (submitted.persistFailed) {
           setSaveHint(ROLL_CALL_COPY.persistFailedTitle);
           Alert.alert(ROLL_CALL_COPY.persistFailedTitle, ROLL_CALL_COPY.persistFailedBody);
@@ -748,7 +895,7 @@ export default function TeacherAttendanceScreen({ navigation }: any) {
       ]);
       applyConfirmedPresences(savedPresences);
       const refreshed = await loadPresences();
-      const studentIds = rows.map((student) => student.id);
+      const studentIds = sentRows.map((student) => student.id);
       setAttendance((current) => {
         const confirmed = confirmRollCallEntries(clearConfirmedAttendanceDirty(current, studentIds), studentIds);
         if (refreshed === false) return confirmed;
@@ -758,7 +905,7 @@ export default function TeacherAttendanceScreen({ navigation }: any) {
       setSaveHint("");
       Alert.alert(
         ROLL_CALL_COPY.syncedAlertTitle,
-        `${identity.className} • ${rows.length} élève(s)\n${absentCount} absent(s), ${lateCount} retard(s), ${justifiedCount} absence(s) justifiée(s).\n${ROLL_CALL_COPY.postgres}.`
+        `${identity.className} • ${sentRows.length} élève(s)\n${absentCount} absent(s), ${lateCount} retard(s), ${justifiedCount} absence(s) justifiée(s).\n${ROLL_CALL_COPY.postgres}.`
       );
     } catch (error) {
       if (isOutboxSendingLock(error)) {
@@ -840,6 +987,118 @@ export default function TeacherAttendanceScreen({ navigation }: any) {
     )
   ) : null;
 
+  // NFC-ROLES-ACCESS-01 : actions de carte et fenêtres communes à la liste des classes et à une classe.
+  const rollCallButtonLocked = actionsLocked;
+  const cardActions = (
+    <View testID="attendance-card-actions">
+      {launcher.canVerifyCard ? (
+        <TouchableOpacity
+          testID="attendance-card-verify"
+          style={styles.scanButton}
+          onPress={() => {
+            setScannerOpen(false);
+            setNfcScannerOpen(false);
+            setCardVerifyOpen(true);
+          }}
+          disabled={rollCallButtonLocked}
+          accessibilityRole="button"
+          accessibilityLabel={CARD_VERIFY_COPY.button}
+          accessibilityState={{ disabled: rollCallButtonLocked }}
+        >
+          <Ionicons name="shield-checkmark-outline" size={18} color="#0F172A" />
+          <Text style={styles.scanButtonText}>{CARD_VERIFY_COPY.button}</Text>
+        </TouchableOpacity>
+      ) : null}
+      {launcher.canStartRollCall
+        ? rollCallButton("attendance-offline-roll-call", OFFLINE_ROLL_CALL_COPY.start, startOfflineRollCall)
+        : null}
+      {launcher.canCheckCalls
+        ? rollCallButton("attendance-offline-sync-list", SYNC_COPY.checkCalls, () => setOfflineSyncListOpen(true))
+        : null}
+    </View>
+  );
+  const rollCallModals = (
+    <>
+    {offlineSyncListOpen ? (
+      <Modal visible animationType="slide" onRequestClose={() => setOfflineSyncListOpen(false)}>
+        <View style={styles.offlineSyncModal} testID="offline-sync-modal">
+          <View style={styles.offlineSyncHeader}>
+            <Text style={styles.offlineSyncTitle} accessibilityRole="header">{SYNC_COPY.listTitle}</Text>
+            <TouchableOpacity testID="offline-sync-close" onPress={() => setOfflineSyncListOpen(false)} accessibilityRole="button" accessibilityLabel="Fermer">
+              <Ionicons name="close" size={24} color="#0F172A" />
+            </TouchableOpacity>
+          </View>
+          {/* NFC-ROLES-FINAL-01 : « Mes appels locaux » — base SQLCipher du compte connecté uniquement.
+              Les appels de l'établissement relèvent de la supervision serveur (aperçu de l'écran). */}
+          <Text style={styles.meta} testID="offline-sync-local-scope">{SYNC_COPY.localScope}</Text>
+          <ScrollView>
+            <OfflineRollCallSyncList
+              session={session}
+              classNameOf={offlineClassName}
+              onCorrected={(target) => {
+                setOfflineSyncListOpen(false);
+                setOfflineRollCallTarget({ ...target, className: offlineClassName(target.classId) });
+              }}
+            />
+          </ScrollView>
+        </View>
+      </Modal>
+    ) : null}
+    {offlineRollCallTarget && canOpenOfflineSyncList ? (
+      <OfflineRollCallModal
+        visible
+        session={session}
+        classId={offlineRollCallTarget.classId}
+        className={offlineRollCallTarget.className}
+        date={offlineRollCallTarget.date}
+        nfcAvailable={launcher.nfcAvailable}
+        qrAvailable={launcher.qrAvailable}
+        onLocalChange={() => void reloadLocalRollCallStatuses().catch(() => undefined)}
+        onClose={() => {
+          setOfflineRollCallTarget(null);
+          void reloadLocalRollCallStatuses().catch(() => undefined);
+          void loadPresences();
+        }}
+      />
+    ) : null}
+    {launcher.canStartRollCall && rollCallPickerOpen ? (
+      <RollCallClassPickerModal
+        visible
+        scopeKey={rollCallPickerScope}
+        onClose={() => setRollCallPickerOpen(false)}
+        onSelect={(target) => {
+          setRollCallPickerOpen(false);
+          openRollCallTarget(target);
+        }}
+      />
+    ) : null}
+    {rollCallTarget && launcher.canStartRollCall ? (
+      <OfflineRollCallModal
+        visible
+        session={session}
+        classId={rollCallTarget.classId}
+        className={rollCallTarget.className}
+        date={rollCallTarget.date}
+        nfcAvailable={launcher.nfcAvailable}
+        qrAvailable={launcher.qrAvailable}
+        onLocalChange={() => void reloadLocalRollCallStatuses().catch(() => undefined)}
+        onClose={() => {
+          setRollCallTarget(null);
+          void reloadLocalRollCallStatuses().catch(() => undefined);
+          void loadPresences();
+        }}
+      />
+    ) : null}
+    {launcher.canVerifyCard ? (
+      <StudentCardVerifyModal
+        visible={cardVerifyOpen}
+        source={launcher.nfcAvailable ? "nfc" : "qr"}
+        onClose={() => setCardVerifyOpen(false)}
+      />
+    ) : null}
+    </>
+  );
+
   if (!selectedClass) {
     return (
       <>
@@ -853,6 +1112,7 @@ export default function TeacherAttendanceScreen({ navigation }: any) {
             <Text style={styles.scanButtonText}>{ENTRY_CONTROL_COPY.button}</Text>
           </TouchableOpacity>
         ) : null}
+        {cardActions}
         {nfcStatus}
         <Text style={styles.sectionTitle}>Mes classes</Text>
         <View testID="attendance-class-list" style={isTablet ? styles.classGridTablet : undefined}>
@@ -892,6 +1152,7 @@ export default function TeacherAttendanceScreen({ navigation }: any) {
         </View>
       </ScrollView>
       {canOpenEntryControl ? <StudentCardEntryControlModal visible={entryControlOpen} media={entryMedia} onClose={() => setEntryControlOpen(false)} /> : null}
+      {rollCallModals}
       </>
     );
   }
@@ -1015,100 +1276,8 @@ export default function TeacherAttendanceScreen({ navigation }: any) {
                 </TouchableOpacity>
               </View>
             )}
-            {actor.verify && (nfcControl === "ready" || canOpenQrScanner) ? (
-              <TouchableOpacity
-                testID="attendance-card-verify"
-                style={styles.scanButton}
-                onPress={() => {
-                  setScannerOpen(false);
-                  setNfcScannerOpen(false);
-                  setCardVerifyOpen(true);
-                }}
-                disabled={actionsLocked}
-                accessibilityRole="button"
-                accessibilityLabel={CARD_VERIFY_COPY.button}
-                accessibilityState={{ disabled: actionsLocked }}
-              >
-                <Ionicons name="shield-checkmark-outline" size={18} color="#0F172A" />
-                <Text style={styles.scanButtonText}>{CARD_VERIFY_COPY.button}</Text>
-              </TouchableOpacity>
-            ) : null}
-            {nfcControl === "ready" ? (
-              <TouchableOpacity
-                testID={USABILITY_TEST_IDS.attendanceScanNfc}
-                style={styles.scanButton}
-                onPress={() => {
-                  if (!scanAuthorReady.ok) {
-                    Alert.alert(
-                      STUDENT_CARD_NFC_COPY.button,
-                      authorDecision.status === "need_selection"
-                        ? ATTENDANCE_AUTHOR_COPY.needSelection
-                        : authorDecision.status === "blocked"
-                          ? authorDecision.message
-                          : ATTENDANCE_AUTHOR_COPY.needSelection,
-                    );
-                    return;
-                  }
-                  setScannerOpen(false);
-                  setNfcScannerOpen(true);
-                }}
-                disabled={actionsLocked}
-                accessibilityRole="button"
-                accessibilityLabel={STUDENT_CARD_NFC_COPY.button}
-                accessibilityState={{ disabled: actionsLocked }}
-              >
-                <Ionicons name="radio-outline" size={18} color="#0F172A" />
-                <Text style={styles.scanButtonText}>{STUDENT_CARD_NFC_COPY.button}</Text>
-              </TouchableOpacity>
-            ) : nfcStatus}
-            {canOpenQrScanner ? (
-              <TouchableOpacity
-                testID={USABILITY_TEST_IDS.attendanceScanQr}
-                style={styles.scanButton}
-                onPress={() => {
-                  if (!scanAuthorReady.ok) {
-                    Alert.alert(
-                      STUDENT_CARD_SCAN_COPY.button,
-                      authorDecision.status === "need_selection"
-                        ? ATTENDANCE_AUTHOR_COPY.needSelection
-                        : authorDecision.status === "blocked"
-                          ? authorDecision.message
-                          : ATTENDANCE_AUTHOR_COPY.needSelection,
-                    );
-                    return;
-                  }
-                  setNfcScannerOpen(false);
-                  setScannerOpen(true);
-                }}
-                disabled={actionsLocked}
-                accessibilityRole="button"
-                accessibilityLabel={STUDENT_CARD_SCAN_COPY.button}
-                accessibilityState={{ disabled: actionsLocked }}
-              >
-                <Ionicons name="qr-code-outline" size={18} color="#0F172A" />
-                <Text style={styles.scanButtonText}>{STUDENT_CARD_SCAN_COPY.button}</Text>
-              </TouchableOpacity>
-            ) : null}
-            {actor.teacher && (nfcControl === "ready" || canOpenQrScanner)
-              ? rollCallButton(
-                  "attendance-class-roll-call",
-                  classRollCall?.draft ? CLASS_ROLL_CALL_COPY.resume : CLASS_ROLL_CALL_COPY.start,
-                  openClassRollCall,
-                )
-              : null}
-            {directionRollCall
-              ? rollCallButton(
-                  "attendance-roll-call-direction-resume",
-                  `${COLLECTIVE_ROLL_CALL_COPY.resume} — ${COLLECTIVE_ROLL_CALL_COPY.directionTitle} (${directionRollCall.draft.entries.length})`,
-                  () => openRollCall(directionRollCall.source, "direction"),
-                )
-              : null}
-            {!directionRollCall && actor.direction && nfcControl === "ready"
-              ? rollCallButton("attendance-roll-call-direction-nfc", COLLECTIVE_ROLL_CALL_COPY.startDirectionNfc, () => openRollCall("nfc", "direction"))
-              : null}
-            {!directionRollCall && actor.direction && canOpenQrScanner
-              ? rollCallButton("attendance-roll-call-direction-qr", COLLECTIVE_ROLL_CALL_COPY.startDirectionQr, () => openRollCall("qr", "direction"))
-              : null}
+            {nfcControl === "ready" ? null : nfcStatus}
+            {cardActions}
             {canShowRollCallSupervisionOnAttendance(session) ? <StudentCardRollCallOverview date={isoAttendanceDate()} /> : null}
             {outboxUnavailable ? (
               <Text testID="attendance-outbox-unavailable" style={styles.unavailable}>
@@ -1123,7 +1292,7 @@ export default function TeacherAttendanceScreen({ navigation }: any) {
         </>
       }
       renderItem={({ item: student }) => {
-        const entry = attendance[student.id] ?? rollCallEntryFromPresence(undefined);
+        const entry = shownAttendance[student.id] ?? rollCallEntryFromPresence(undefined);
         const status = entry.status;
         const sourceLabel = outboxUnavailable
           ? ROLL_CALL_COPY.outboxUnavailable
@@ -1336,15 +1505,17 @@ export default function TeacherAttendanceScreen({ navigation }: any) {
         onAttendanceRecorded={(view) => applyQrScanToRollCall(view.studentId, view.studentCode)}
       />
     ) : null}
-    {actor.verify && (nfcControl === "ready" || canOpenQrScanner) ? (
-      <StudentCardVerifyModal
-        visible={cardVerifyOpen}
-        source={nfcControl === "ready" ? "nfc" : "qr"}
-        onClose={() => setCardVerifyOpen(false)}
-      />
-    ) : null}
+    {rollCallModals}
     </>
   );
+}
+
+/**
+ * NFC-ROLES-ACCESS-01 : drapeaux carte (sans donnée d'élève) chargés pour la saisie des présences
+ * OU le droit d'appel dédié (route GET /api/student-cards/capabilities, mêmes droits côté serveur).
+ */
+function canLoadCardCapabilities(session: Parameters<typeof canManagePresences>[0]) {
+  return canManagePresences(session) || rollCallActor(session).rollCall;
 }
 
 function StatPill({
@@ -1413,6 +1584,9 @@ function normalizeAttendanceDateKey(value?: string) {
 }
 
 const styles = StyleSheet.create({
+  offlineSyncModal: { flex: 1, padding: 16, paddingTop: 48, backgroundColor: "#F8FAFC" },
+  offlineSyncHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12 },
+  offlineSyncTitle: { fontSize: 20, fontWeight: "700", color: "#0F172A" },
   container: { flex: 1, backgroundColor: "#F8FAFC" },
   content: { padding: 20 },
   title: { fontSize: 32, fontWeight: "900", color: "#0F172A" },

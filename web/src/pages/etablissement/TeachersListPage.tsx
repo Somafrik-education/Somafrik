@@ -282,7 +282,7 @@ export function TeachersListPage() {
   }
 
   async function onRemoveCourse(assignmentId: string) {
-    if (removalSavingId || !assignmentId) return;
+    if (!permissionsReady || !assignmentPermissions.canRead || !assignmentPermissions.canDelete || removalSavingId || !assignmentId) return;
     setRemovalSavingId(assignmentId);
     setRemovalError(null);
     try {
@@ -745,7 +745,7 @@ export function TeachersListPage() {
 
       <Modal
         open={Boolean(removingFor)}
-        onClose={() => { if (!removalSavingId) setRemovingFor(null); }}
+        onClose={() => { if (!removalSavingId) { setConfirmingRemoval(null); setRemovingFor(null); } }}
         title={removingFor ? `Retirer un cours — ${removingFor.name || removingFor.lastName}` : "Retirer un cours"}
       >
         <div className="space-y-3">

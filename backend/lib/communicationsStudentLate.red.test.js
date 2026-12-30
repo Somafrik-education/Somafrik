@@ -90,27 +90,31 @@ async function withIsolatedPg(run) {
   try {
     await pool.query("DROP SCHEMA public CASCADE");
     await pool.query("CREATE SCHEMA public");
-    await pool.query(read("backend/db/schema.sql"));
+    const { initializeVirginTenantSchema } = require("../db/tenantIntegrityFinal");
+    const integrity = await initializeVirginTenantSchema(pool);
+    assert.equal(integrity.installed, true, "fixture vierge requise");
+    assert.equal(integrity.ready, true);
     await ensureClientsCanonicalBootstrap(pool, { info() {}, error() {} });
     await pool.query(read("backend/db/migrations/20260913_communication_student_late_outbox.sql"));
     return { skipped: false, ...(await run(pool)) };
   } finally {
     await pool.end();
     const drop = new Pool({ connectionString: withDatabaseName(DATABASE_URL, "postgres") });
-    await drop.query(
-      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`,
-      [dbName],
-    );
-    await drop.query(`DROP DATABASE IF EXISTS ${dbName}`);
-    await drop.end();
+    try {
+      const { waitForNoDatabaseSessions } = require("./pgTestLifecycle");
+      assert.equal(await waitForNoDatabaseSessions(drop, dbName), 0, "fixture encore connectée");
+      await drop.query(`DROP DATABASE IF EXISTS ${dbName}`);
+    } finally {
+      await drop.end();
+    }
   }
 }
 
 async function withRepo(pool, fn) {
   const { createPostgresRepository } = require("../db/repositoryFactory");
   const repo = createPostgresRepository(pool.options.connectionString);
-  await repo.init();
   try {
+    await repo.init();
     return await fn(repo);
   } finally {
     await repo.close();

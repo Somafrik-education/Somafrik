@@ -231,7 +231,32 @@ async function seed(pool) {
   );
   // CARTE-CYCLE-01 : titulaire explicite (élève) pour les établissements de test émetteurs de cartes.
   await pool.query("UPDATE school_settings SET student_card_holder_kind = 'eleve' WHERE school_id = ANY($1::uuid[])", [[schoolAId, schoolBId]]);
-  return { schoolAId, schoolBId };
+  // RBAC-PROFILS-01 / S2 (arbitrage CTO n°2) : l'Enseignant ne lit les cartes que des élèves
+  // de ses classes affectées, relues en base (teacher_assignments) ; jamais du JWT.
+  const yearA = await pool.query(
+    `INSERT INTO academic_years (school_id, name, is_current, status) VALUES ($1, '2026-2027', TRUE, 'open') RETURNING id`,
+    [schoolAId],
+  );
+  const classA = await pool.query(
+    `INSERT INTO classes (school_id, academic_year_id, class_code, name, status)
+     VALUES ($1, $2, 'CARDS-6A', '6e A cartes', 'active') RETURNING id`,
+    [schoolAId, yearA.rows[0].id],
+  );
+  const teacherRow = await pool.query(
+    `INSERT INTO teachers (school_id, user_id, teacher_code, status) VALUES ($1, $2, 'ENS-CARDS-A', 'active') RETURNING id`,
+    [schoolAId, USER_TEACHER],
+  );
+  const subjectA = await pool.query(
+    `INSERT INTO subjects (school_id, subject_code, name, coefficient, status)
+     VALUES ($1, 'MATH-CARDS-A', 'Mathématiques', 1, 'active') RETURNING id`,
+    [schoolAId],
+  );
+  await pool.query(
+    `INSERT INTO teacher_assignments (school_id, teacher_id, class_id, subject_id, academic_year_id, status)
+     VALUES ($1, $2, $3, $4, $5, 'active')`,
+    [schoolAId, teacherRow.rows[0].id, classA.rows[0].id, subjectA.rows[0].id, yearA.rows[0].id],
+  );
+  return { schoolAId, schoolBId, teacherClassId: classA.rows[0].id, teacherYearId: yearA.rows[0].id };
 }
 
 async function main() {
@@ -263,7 +288,8 @@ async function main() {
       ALTER TABLE schools ALTER COLUMN login_code DROP NOT NULL;
       ALTER TABLE schools DROP CONSTRAINT IF EXISTS schools_login_code_format_check;
     `);
-    const { schoolAId, schoolBId } = await seed(pool);
+    const fixture = await seed(pool);
+    const { schoolAId, schoolBId } = fixture;
 
     child = spawn(process.execPath, ["backend/server.js"], {
       cwd: ROOT,
@@ -380,8 +406,19 @@ async function main() {
     assert.equal(cards[0].token_hash, undefined);
     assert.equal(JSON.stringify(cards).includes(secret), false);
 
+    // Inscription de l'élève A dans la classe de l'Enseignant le temps de ce contrôle de
+    // lecture : les cas suivants (scan) exigent un élève sans inscription résolue.
+    const teacherEnrollment = await pool.query(
+      `INSERT INTO enrollments (school_id, student_id, class_id, academic_year_id, status)
+       VALUES ($1, $2, $3, $4, 'active') RETURNING id`,
+      [schoolAId, STUDENT_A, fixture.teacherClassId, fixture.teacherYearId],
+    );
     const teacherList = await request(`/students/${STUDENT_A}/cards`, { token: tokenTeacher });
     assert.equal(teacherList.status, 200, JSON.stringify(teacherList.data));
+    await pool.query(`DELETE FROM enrollments WHERE id = $1`, [teacherEnrollment.rows[0].id]);
+    // Arbitrage CTO n°2 : élève de l'établissement hors des classes de l'Enseignant ⇒ 404.
+    const teacherOutside = await request(`/students/${STUDENT_A2}/cards`, { token: tokenTeacher });
+    assert.equal(teacherOutside.status, 404, JSON.stringify(teacherOutside.data));
     const teacherIssue = await request("/student-cards", {
       method: "POST",
       token: tokenTeacher,
@@ -609,6 +646,7 @@ async function main() {
     // NFC-P0-RECOVERY-02 — GET /students/:id/cards materialises an expired reservation.
     const expStudent=randomUUID();
     await pool.query("INSERT INTO students(id,school_id,first_name,last_name,status) VALUES($1,$2,'Expired','Fixture','active')",[expStudent,schoolAId]);
+    await pool.query("INSERT INTO enrollments(school_id,student_id,class_id,academic_year_id,status) VALUES($1,$2,$3,$4,'active')",[schoolAId,expStudent,fixture.teacherClassId,fixture.teacherYearId]);
     const expBody={studentId:expStudent,medium:'nfc',nfc:{uid:'04A0B1C2D3E4F5',tagType:'NTAG216'},operationId:randomUUID()};
     const expIssue=await request('/student-cards',{method:'POST',token:tokenA,body:expBody});assert.equal(expIssue.status,201);
     const expRetry=await request(`/student-cards/${expIssue.data.id}/nfc-retry`,{method:'POST',token:tokenA,body:{...expBody.nfc,operationId:randomUUID()}});

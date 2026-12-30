@@ -1,0 +1,9 @@
+ÉCART S1-18 retrait concurrent de Utilisateurs:CREATE (UPDATE conservé) pendant une création d'enseignant : attendu 403 PRIVILEGE_ESCALATION, reçu 201 
+ÉCART S1-18 retrait concurrent de Utilisateurs:CREATE (UPDATE conservé) pendant une création d'enseignant : motif ACTOR_NOT_AUTHORIZED (reçu undefined)
+ÉCART S1-18 retrait concurrent de Utilisateurs:CREATE (UPDATE conservé) pendant une création d'enseignant : refus journalisé (survit au rollback)
+ÉCART S1-18 aucune écriture persistée dans users
+ÉCART S1-18 aucune écriture persistée dans user_roles
+ÉCART S1-18 aucune écriture persistée dans teachers
+ÉCART S1-18 aucun compte enseignant créé
+ÉCART S1-18 refus journalisé avec son motif, conservé après rollback
+rbacProfilsSecurity.http.pg.test.js: REPRO 8 écart(s)

@@ -25,7 +25,7 @@ export default function TeacherAssignmentRemovalControls({
 
   const remove = (assignment: TeacherAssignment) => {
     const id = String(assignment.id ?? "").trim();
-    if (!id || removingId) return;
+    if (!canRead || !canDelete || !id || removingId) return;
     Alert.alert(
       "Retirer cette affectation ?",
       `Retirer ${assignment.course || assignment.subject || "ce cours"} de la classe ${assignment.className} pour cet enseignant ? Le cours et les notes existantes seront conservés.`,

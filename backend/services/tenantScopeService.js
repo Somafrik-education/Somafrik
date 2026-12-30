@@ -27,7 +27,14 @@ class TenantScopeService {
       return rows;
     }
 
-    const roleScoped = this.filterByRoleOwnership(rows, principal);
+    // RBAC-PROFILS-01 / S2 (D5) : avec une portée d'opération (routes à portée), la
+    // propriété par rôle est décidée par les seuls rôles porteurs de la permission —
+    // jamais par le libellé du rôle primaire ni par les classes déclarées dans le JWT.
+    const { operationScopeOf } = require("../lib/operationScope");
+    const operationScope = operationScopeOf(principal);
+    const roleScoped = operationScope
+      ? this.filterByOperationScope(rows, principal, operationScope)
+      : this.filterByRoleOwnership(rows, principal);
 
     if (principal.role === "Admin Pays" && !hasEffectiveSchoolScope) {
       return roleScoped.filter((row) => {
@@ -154,6 +161,22 @@ class TenantScopeService {
 
   rowMatchesStudentScope(row = {}, studentIds = new Set()) {
     return studentMatchesLinkedKeys(row, studentIds);
+  }
+
+  filterByOperationScope(rows, principal, scope) {
+    if (!scope?.resolved) return [];
+    if (scope.establishment) return rows;
+    const { scopeCoversClass } = require("../lib/operationScope");
+    const linkedIds = scope.family || scope.self ? new Set(collectLinkedStudentKeys(principal)) : null;
+    return rows.filter((row) => {
+      if (scope.teacher && scopeCoversClass(scope, {
+        classCode: row.classCode ?? row.class_code,
+        classId: row.classId ?? row.class_id,
+      })) {
+        return true;
+      }
+      return Boolean(linkedIds && this.rowMatchesStudentScope(row, linkedIds));
+    });
   }
 
   filterByRoleOwnership(rows, principal) {

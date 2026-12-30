@@ -4,6 +4,7 @@ import { canManageEstablishmentSettings } from "../../lib/permissions";
 import { usePermissionContext } from "../../lib/usePermissionContext";
 import {
   getSchoolNotificationSettings,
+  patchFromDisplayedRules,
   patchSchoolNotificationSettings,
   type SchoolNotificationChannel,
   type SchoolNotificationEvent,
@@ -11,9 +12,11 @@ import {
   type SchoolNotificationRecipient,
   type SchoolNotificationSettings,
 } from "../../lib/schoolNotificationSettingsApi";
+import { isChannelAllowed } from "../../lib/schoolNotificationChannels";
 import {
   DashboardLayout,
   EmptyState,
+  Button,
   InlineAlert,
   SectionHeader,
   Switch,
@@ -29,6 +32,12 @@ const EVENT_ORDER: SchoolNotificationEvent[] = [
   "ANNOUNCEMENT_PUBLISHED",
   "TIMETABLE_CHANGED",
   "TEACHER_REPLACEMENT",
+  "PEDAGO_CHAPTER_STARTED",
+  "PEDAGO_CHAPTER_COMPLETED",
+  "PEDAGO_PROGRESS_SUBMITTED",
+  "PEDAGO_PROGRESS_VALIDATED",
+  "PEDAGO_CORRECTION_REQUESTED",
+  "PEDAGO_CHAPTER_REOPENED",
 ];
 
 const EVENT_LABELS: Record<SchoolNotificationEvent, string> = {
@@ -41,6 +50,12 @@ const EVENT_LABELS: Record<SchoolNotificationEvent, string> = {
   ANNOUNCEMENT_PUBLISHED: "Annonce publiée",
   TIMETABLE_CHANGED: "Emploi du temps modifié",
   TEACHER_REPLACEMENT: "Remplacement d'enseignant",
+  PEDAGO_CHAPTER_STARTED: "Chapitre commencé",
+  PEDAGO_CHAPTER_COMPLETED: "Chapitre terminé (déclaré)",
+  PEDAGO_PROGRESS_SUBMITTED: "Progression soumise pour validation",
+  PEDAGO_PROGRESS_VALIDATED: "Progression validée",
+  PEDAGO_CORRECTION_REQUESTED: "Correction de progression demandée",
+  PEDAGO_CHAPTER_REOPENED: "Chapitre rouvert",
 };
 
 const RECIPIENT_LABELS: Record<SchoolNotificationRecipient, string> = {
@@ -76,6 +91,7 @@ function rowsFromSettings(settings: SchoolNotificationSettings | null): GridRow[
 }
 
 function channelOf(rule: SchoolNotificationEventRule | undefined, recipient: SchoolNotificationRecipient, channel: SchoolNotificationChannel) {
+  if (!isChannelAllowed(rule, channel)) return false;
   return rule?.[recipient]?.[channel] ?? true;
 }
 
@@ -119,9 +135,24 @@ export function SettingsNotificationsPage() {
   }, [schoolCode]);
 
   const rows = useMemo(() => rowsFromSettings(settings), [settings]);
+  const unsaved = Boolean(settings) && settings?.configured === false;
+
+  async function saveDisplayedRules() {
+    if (!settings || !canEdit || savingKey || loading) return;
+    setSavingKey("all");
+    setError("");
+    try {
+      setSettings(await patchSchoolNotificationSettings(schoolCode, patchFromDisplayedRules(settings)));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "L’enregistrement des règles a été refusé.");
+    } finally {
+      setSavingKey("");
+    }
+  }
 
   async function toggle(event: SchoolNotificationEvent, recipient: SchoolNotificationRecipient, channel: SchoolNotificationChannel) {
     if (!settings || !canEdit || savingKey || loading) return;
+    if (!isChannelAllowed(settings.events[event], channel)) return;
     const previous = settings;
     const nextValue = !channelOf(settings.events[event], recipient, channel);
     const next: SchoolNotificationSettings = {
@@ -173,6 +204,20 @@ export function SettingsNotificationsPage() {
               <InlineAlert tone="danger">{error}</InlineAlert>
             ) : null}
 
+            {unsaved ? (
+              <InlineAlert tone="info" title="Règles par défaut non enregistrées">
+                Les règles ci-dessous sont les valeurs par défaut : aucune règle n’est encore enregistrée pour cet
+                établissement. L’étape « Communication » de la configuration guidée exige au moins une règle enregistrée.
+                {canEdit ? (
+                  <div className="mt-2">
+                    <Button type="button" onClick={() => void saveDisplayedRules()} disabled={Boolean(savingKey) || loading}>
+                      {savingKey === "all" ? "Enregistrement…" : "Enregistrer ces règles"}
+                    </Button>
+                  </div>
+                ) : null}
+              </InlineAlert>
+            ) : null}
+
             {loading && !settings ? (
               <div role="status" aria-live="polite" className="rounded-2xl border border-line bg-slate-50 px-4 py-10 text-center text-sm text-muted">
                 Chargement des règles de notification…
@@ -200,13 +245,15 @@ export function SettingsNotificationsPage() {
                           <td className="px-4 py-3 text-ink">{RECIPIENT_LABELS[row.recipient]}</td>
                           {CHANNELS.map((channel) => {
                             const checked = channelOf(rule, row.recipient, channel.key);
+                            const unavailable = !isChannelAllowed(rule, channel.key);
                             const label = `${EVENT_LABELS[row.event]} — ${RECIPIENT_LABELS[row.recipient]} — ${channel.label}`;
                             return (
                               <td key={channel.key} className="px-4 py-3">
                                 <Switch
                                   checked={checked}
                                   aria-label={label}
-                                  disabled={!canEdit || Boolean(savingKey) || loading}
+                                  disabled={unavailable || !canEdit || Boolean(savingKey) || loading}
+                                  title={unavailable ? "Canal non disponible pour cet événement" : undefined}
                                   onCheckedChange={() => void toggle(row.event, row.recipient, channel.key)}
                                 />
                               </td>

@@ -12,10 +12,17 @@
  * Deux autorisations distinctes (§6.2) :
  *  - garde R (relire son propre ACK), AVANT toute lecture d'idempotence ou du journal : JWT,
  *    utilisateur canonique actif, établissement relu en base et égal au `schoolId` du lot, rôle
- *    TEACHER actif relu en base ; échec → 403 ROLL_CALL_REPLAY_FORBIDDEN, indépendant de la session ;
+ *    TEACHER ou de responsable scolaire (NFC-ROLES-FINAL-01) actif relu en base ; échec → 403
+ *    ROLL_CALL_REPLAY_FORBIDDEN, indépendant de la session ;
  *  - garde W (nouvel enregistrement), seulement si aucun appel n'est enregistré pour la session :
- *    affectation, flags (maître, présences, support réellement utilisé), abonnement, fenêtre de date,
+ *    autorité d'appel (enseignant affecté, ou responsable scolaire dont le rôle accorde l'écriture
+ *    des présences — NFC-ROLES-FINAL-01), flags (maître, présences, support réellement utilisé), abonnement, fenêtre de date,
  *    cartes et inscriptions. Toute erreur W porte `sessionState: "not_recorded"`.
+ *
+ * NFC-APPEL-PARTIEL-01 — couverture (`complete`) : `true` = appel complet historique (tout inscrit
+ * couvert, sinon 409 ROSTER_CHANGED) ; `false` = appel partiel : seuls les élèves transmis sont
+ * écrits, chacun devant être inscrit (sinon 409 CARD_INVALID ou ROSTER_CHANGED) ; les autres restent
+ * « non pointés », jamais absents. Un lot partiel vide est refusé.
  *
  * Une réponse perdue ne provoque jamais une seconde écriture : la session est unique en base, l'ACK
  * est figé dans le journal (`ack_body`) et rejoué à l'identique, y compris au-delà des 24 h du cache.
@@ -33,15 +40,16 @@ const {
   verifyProof,
   computePayloadDigest,
 } = require("./rollCallOfflineProof");
-const { canonicalTimeZone, computePackWindow } = require("./rollCallOfflinePack");
+const { assertOfflineRollCallEnabled, canonicalTimeZone, computePackWindow } = require("./rollCallOfflinePack");
 const { getIdempotencyTx } = require("./idempotencyTxContext");
 const {
   ROLL_CALL_ERROR,
   ROSTER_ENROLLMENT_SQL,
+  isRollCallStaffKey,
   liveRollCallActor,
-  authorizeRollCallActor,
+  assertRollCallCapableActor,
   assertRollCallEnabled,
-  assertRollCallClass,
+  resolveClassRollCallAuthority,
   applyTeacherMarks,
   lockRollCallDay,
   rollCallCounts,
@@ -121,7 +129,10 @@ function readSyncBody(body, idempotencyKey) {
   assertExactKeys(body, BODY_KEYS, "Lot de synchronisation");
   if (body.contractVersion !== CONTRACT_VERSION) throw inputError("Version de contrat non prise en charge.");
   if (body.mode !== ROLL_CALL_MODE) throw inputError("Mode d'appel invalide.");
-  if (body.complete !== true) throw inputError("Seul un appel complet confirmé peut être synchronisé.");
+  // NFC-APPEL-PARTIEL-01 — `complete` décrit la COUVERTURE de la classe, pas la clôture (un lot
+  // n'existe qu'après clôture) : `true` = appel complet (contrat historique, corps figés existants),
+  // `false` = appel partiel (élèves non pointés laissés sans statut). Aucune autre valeur.
+  if (typeof body.complete !== "boolean") throw inputError("Couverture de l'appel invalide.");
   if (!Number.isSafeInteger(body.revision) || body.revision < 1) throw inputError("Révision invalide.");
   for (const key of ["operationId", "sessionId", "schoolId", "classId"]) {
     if (typeof body[key] !== "string" || !UUID.test(body[key])) throw inputError(`Identifiant invalide : ${key}.`);
@@ -146,6 +157,9 @@ function readSyncBody(body, idempotencyKey) {
     assertExactKeys(mark, MANUAL_KEYS, "Pointage manuel");
     if (typeof mark.studentId !== "string" || !UUID.test(mark.studentId)) throw inputError("Élève invalide dans le pointage manuel.");
     if (!MANUAL_STATUSES.includes(mark.status)) throw inputError("Statut de pointage manuel invalide.");
+  }
+  if (body.complete === false && body.scans.length === 0 && body.manual.length === 0) {
+    throw inputError("Appel vide : aucune présence ni aucun statut à enregistrer.");
   }
   if (!strictlySorted(body.scans, "scanId")) throw inputError("Scans non triés ou en double (scanId).");
   if (!strictlySorted(body.manual, "studentId")) throw inputError("Pointage manuel non trié ou en double (studentId).");
@@ -191,7 +205,10 @@ async function guardReplayAccess(repo, principal, scope, batch) {
     throw replayForbidden();
   }
   const keys = principalRoleKeys(actor);
-  if (!keys.has("TEACHER") || [...keys].some((key) => PLATFORM_ROLE_KEYS.has(key))) throw replayForbidden();
+  // NFC-ROLES-FINAL-01 / ACCESS-01 : rôle scolaire (rôle actif relu en base), jamais plateforme ni famille.
+  if (![...keys].some(isRollCallStaffKey) || [...keys].some((key) => PLATFORM_ROLE_KEYS.has(key))) {
+    throw replayForbidden();
+  }
   return { ...actor, canonicalUserId };
 }
 
@@ -366,14 +383,14 @@ async function insertJournal(repo, row) {
        teacher_id, justification, scanned_count, manual_count, created_count, corrected_count,
        unchanged_count, protected_count, validated_at, source, operation_id, payload_digest, ack_body
      )
-     VALUES ($1::uuid, $2::uuid, $3::uuid, $4::date, $5::uuid, 'teacher', $6::uuid, $7::text[], $8::uuid, NULL,
+     VALUES ($1::uuid, $2::uuid, $3::uuid, $4::date, $5::uuid, $19, $6::uuid, $7::text[], $8::uuid, NULL,
              $9, $10, $11, $12, $13, $14, $15::timestamptz, 'offline', $16::uuid, $17, $18::jsonb)
      ON CONFLICT (school_id, session_id) DO NOTHING
      RETURNING id`,
     [
       row.id, row.schoolId, row.classId, row.date, row.sessionId, row.authorUserId, row.authorRoleKeys, row.teacherId,
       row.scanned, row.manual, row.created, row.corrected, row.unchanged, row.protectedCount, row.validatedAt,
-      row.operationId, row.payloadDigest, JSON.stringify(row.ack),
+      row.operationId, row.payloadDigest, JSON.stringify(row.ack), row.mode,
     ],
   );
   // Impossible sous le verrou de session : toute absence de ligne annule la transaction.
@@ -387,10 +404,14 @@ async function insertJournal(repo, row) {
  */
 async function writeOfflineRollCall(repo, { batch, scope, principal, actor, auditMeta, deps }) {
   try {
-    authorizeRollCallActor(actor, "teacher");
+    assertRollCallCapableActor(actor);
     await assertRollCallEnabled(repo, scope.schoolId);
+    // PR3 : flag de l'appel hors connexion ; désactivé → 404 + not_recorded (garde W).
+    await assertOfflineRollCallEnabled(repo, scope.schoolId);
     await assertUsedMediaEnabled(repo, scope.schoolId, batch.scans);
-    const target = await assertRollCallClass(repo, scope, principal, batch.classId, "teacher");
+    // NFC-ROLES-FINAL-01 : enseignant affecté (attribution à l'enseignant) ou responsable scolaire
+    // autorisé (aucun enseignant attribué) ; rôles et droits du rôle relus en base, fail-closed.
+    const target = await resolveClassRollCallAuthority(repo, scope, principal, actor, batch.classId);
     const nowMs = typeof deps.nowMs === "function" ? deps.nowMs() : (deps.nowMs ?? Date.now());
     assertSyncWindow(await schoolTimeZone(repo, scope.schoolId), batch.date, nowMs);
     const context = { classId: batch.classId, date: batch.date, sessionId: batch.sessionId };
@@ -404,7 +425,7 @@ async function writeOfflineRollCall(repo, { batch, scope, principal, actor, audi
     const scansByStudent = await verifyScans(repo, { schoolId: scope.schoolId, batch, actorUserId: actor.canonicalUserId, enrolled });
     const wanted = buildWanted(scansByStudent, batch.manual);
     const { corrections, protectedRows, created, unchanged } = await applyTeacherMarks(repo, {
-      scope, principal, context, wanted, target, auditMeta, complete: true,
+      scope, principal, context, wanted, target, auditMeta, complete: batch.complete, requireSentEnrolled: true,
     });
     const counts = await rollCallCounts(repo, scope.schoolId, batch.classId, batch.date);
     const clock = await repo.one("SELECT clock_timestamp() AS now");
@@ -436,6 +457,8 @@ async function writeOfflineRollCall(repo, { batch, scope, principal, actor, audi
       authorUserId: actor.canonicalUserId,
       authorRoleKeys,
       teacherId: target.teacherId,
+      // Journal : « teacher » (enseignant affecté) ou « staff » (responsable scolaire, sans enseignant).
+      mode: target.authority === "staff" ? "staff" : "teacher",
       scanned: scansByStudent.size,
       manual: batch.manual.length,
       created,
@@ -456,6 +479,8 @@ async function writeOfflineRollCall(repo, { batch, scope, principal, actor, audi
       newValue: {
         mode: "teacher",
         source: "offline",
+        coverage: batch.complete ? "full" : "partial",
+        authority: target.authority,
         sessionId: batch.sessionId,
         operationId: batch.operationId,
         revision: batch.revision,

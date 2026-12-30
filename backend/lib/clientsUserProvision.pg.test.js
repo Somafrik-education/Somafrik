@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { Pool } = require("pg");
 const { USER_ROLES_SCHEMA_SQL } = require("../db/userRolesSchema");
+const { installCanonicalRbac, createLiveActor } = require("./delegationPgTestFixture");
 const { createClientsPgStore } = require("../db/clientsPgStore");
 const { createTxAdapter } = require("../db/txAdapter");
 const { CLIENTS_ERROR } = require("./clientsManagement");
@@ -92,7 +93,19 @@ async function main() {
 
     const repo = createRepo(pool);
     const store = createClientsPgStore(repo);
+    // RBAC-PROFILS-01 / S1 : D4 relit les rôles vivants de l'acteur ; une session
+    // porte toujours l'identifiant d'un compte réel.
+    await installCanonicalRbac(pool);
+    const superAdminId = await createLiveActor(pool, {
+      userCode: "USR-SUPER-PG", email: "super.provision.pg@test.local",
+      roleLabel: "Super Administrateur Somafrik", roleKey: "SUPER_ADMIN",
+    });
+    const countryAdminCdId = await createLiveActor(pool, {
+      userCode: "USR-PAYS-CD-PG", email: "pays.cd.provision.pg@test.local",
+      roleLabel: "Admin Pays", roleKey: "COUNTRY_ADMIN", profilePayload: { countryCode: "CD" },
+    });
     const superAdmin = {
+      sub: superAdminId,
       role: "Super Administrateur Somafrik",
       schoolCode: "*",
       identifier: "superadmin",
@@ -238,7 +251,7 @@ async function main() {
     assert.equal(leftoverMismatch.rowCount, 0);
 
     const countryAdminCd = {
-      sub: "admin-pays-cd",
+      sub: countryAdminCdId,
       role: "Admin Pays",
       countryCode: "CD",
       schoolCode: "*",

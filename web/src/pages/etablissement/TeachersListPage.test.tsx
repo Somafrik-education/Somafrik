@@ -647,12 +647,43 @@ describe("TeachersListPage (fiche métier, sans création d'identité)", () => {
     }]);
     renderPage();
     await screen.findByText("Ndiaye");
+    expect(screen.getAllByRole("button", { name: "Retirer un cours" })[0]).toBeDisabled();
     await user.click(screen.getAllByRole("button", { name: "Affecter un cours" })[0]);
     const section = await screen.findByRole("region", { name: "Affectations actuelles" });
     expect(await within(section).findByText("6ème A · Mathématiques")).toBeInTheDocument();
     expect(within(section).getByRole("button", { name: "Retirer" })).toBeDisabled();
     expect(within(section).getByText(/pas l'autorisation de les retirer/i)).toBeInTheDocument();
     expect(teacherAssignmentsApiMock.remove).not.toHaveBeenCalled();
+  });
+
+  it("confirme le retrait depuis la fenêtre dédiée sans confirmation native", async () => {
+    const user = userEvent.setup();
+    assignmentPermissions.canDelete = true;
+    teacherAssignmentsApiMock.list.mockResolvedValue([{
+      id: "asg-1",
+      teacherId: "CD-2026-0001-ENS-0001",
+      className: "6ème A",
+      course: "Mathématiques",
+      status: "active",
+    }]);
+    teacherAssignmentsApiMock.remove.mockResolvedValue({ id: "asg-1", deleted: true });
+    const browserConfirm = vi.spyOn(window, "confirm");
+    try {
+      renderPage();
+      await screen.findByText("Ndiaye");
+      await user.click(screen.getAllByRole("button", { name: "Retirer un cours" })[0]);
+      await user.click(await screen.findByRole("button", { name: "Retirer", exact: true }));
+      const confirmation = screen.getByRole("group", { name: "Confirmer le retrait du cours" });
+      expect(teacherAssignmentsApiMock.remove).not.toHaveBeenCalled();
+      await user.click(within(confirmation).getByRole("button", { name: "Annuler le retrait" }));
+      expect(teacherAssignmentsApiMock.remove).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "Retirer", exact: true }));
+      await user.click(screen.getByRole("button", { name: "Confirmer le retrait" }));
+      await waitFor(() => expect(teacherAssignmentsApiMock.remove).toHaveBeenCalledWith("asg-1"));
+      expect(browserConfirm).not.toHaveBeenCalled();
+    } finally {
+      browserConfirm.mockRestore();
+    }
   });
 
   it("n'affiche pas de vocabulaire technique dans la fenêtre d'affectation", async () => {

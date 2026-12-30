@@ -1,0 +1,310 @@
+{
+  "ok": true,
+  "runNonce": "a1de32473874",
+  "cases": 23,
+  "results": [
+    {
+      "id": "GUARD-1",
+      "label": "Identifiant de cluster absent",
+      "expected": {
+        "name": "BenchRefused",
+        "code": "CLUSTER_ID_REQUIRED"
+      },
+      "passed": true,
+      "observed": {
+        "name": "BenchRefused",
+        "code": "CLUSTER_ID_REQUIRED",
+        "reason": "RBAC_PROFILS_01_CLUSTER_ID (system_identifier du cluster jetable) absent ou invalide"
+      },
+      "connectionsOpened": 0
+    },
+    {
+      "id": "GUARD-2",
+      "label": "Hôte privé (10.0.0.5)",
+      "expected": {
+        "name": "UnsafeTestDatabaseError",
+        "reason": "hôte non local"
+      },
+      "passed": true,
+      "observed": {
+        "name": "UnsafeTestDatabaseError",
+        "reason": "hôte non local"
+      },
+      "connectionsOpened": 0
+    },
+    {
+      "id": "GUARD-3",
+      "label": "Hôte fournisseur (render.com)",
+      "expected": {
+        "name": "UnsafeTestDatabaseError",
+        "reason": "hôte de fournisseur distant"
+      },
+      "passed": true,
+      "observed": {
+        "name": "UnsafeTestDatabaseError",
+        "reason": "hôte de fournisseur distant"
+      },
+      "connectionsOpened": 0
+    },
+    {
+      "id": "GUARD-4",
+      "label": "Paramètre ?host= distant",
+      "expected": {
+        "name": "UnsafeTestDatabaseError",
+        "reason": "paramètre host non local"
+      },
+      "passed": true,
+      "observed": {
+        "name": "UnsafeTestDatabaseError",
+        "reason": "paramètre host non local"
+      },
+      "connectionsOpened": 0
+    },
+    {
+      "id": "GUARD-5",
+      "label": "NODE_ENV=production",
+      "expected": {
+        "name": "UnsafeTestDatabaseError",
+        "reason": "NODE_ENV=production"
+      },
+      "passed": true,
+      "observed": {
+        "name": "UnsafeTestDatabaseError",
+        "reason": "NODE_ENV=production"
+      },
+      "connectionsOpened": 0
+    },
+    {
+      "id": "GUARD-6",
+      "label": "Service Render (RENDER=true)",
+      "expected": {
+        "name": "UnsafeTestDatabaseError",
+        "reason": "service Render"
+      },
+      "passed": true,
+      "observed": {
+        "name": "UnsafeTestDatabaseError",
+        "reason": "service Render"
+      },
+      "connectionsOpened": 0
+    },
+    {
+      "id": "GUARD-7",
+      "label": "URL ne visant pas la base de maintenance",
+      "expected": {
+        "name": "BenchRefused",
+        "code": "MAINTENANCE_DB_REQUIRED"
+      },
+      "passed": true,
+      "observed": {
+        "name": "BenchRefused",
+        "code": "MAINTENANCE_DB_REQUIRED",
+        "reason": "DATABASE_URL doit viser la base de maintenance `postgres`"
+      },
+      "connectionsOpened": 0
+    },
+    {
+      "id": "GUARD-8",
+      "label": "Serveur non loopback (identité forgée)",
+      "expected": {
+        "name": "BenchRefused",
+        "code": "SERVER_NOT_LOOPBACK"
+      },
+      "passed": true,
+      "observed": {
+        "name": "BenchRefused",
+        "code": "SERVER_NOT_LOOPBACK",
+        "reason": "adresse serveur non loopback"
+      }
+    },
+    {
+      "id": "GUARD-9",
+      "label": "Serveur en réplication (identité forgée)",
+      "expected": {
+        "name": "BenchRefused",
+        "code": "SERVER_IS_REPLICA"
+      },
+      "passed": true,
+      "observed": {
+        "name": "BenchRefused",
+        "code": "SERVER_IS_REPLICA",
+        "reason": "serveur en réplication"
+      }
+    },
+    {
+      "id": "GUARD-10",
+      "label": "cluster_name d'un autre cluster (identité forgée)",
+      "expected": {
+        "name": "BenchRefused",
+        "code": "CLUSTER_NAME_MISMATCH"
+      },
+      "passed": true,
+      "observed": {
+        "name": "BenchRefused",
+        "code": "CLUSTER_NAME_MISMATCH",
+        "reason": "cluster_name différent de rbac_profils_01_disposable"
+      }
+    },
+    {
+      "id": "GUARD-11",
+      "label": "Cluster réel, identifiant déclaré erroné",
+      "expected": {
+        "name": "BenchRefused",
+        "code": "CLUSTER_ID_MISMATCH"
+      },
+      "passed": true,
+      "observed": {
+        "name": "BenchRefused",
+        "code": "CLUSTER_ID_MISMATCH",
+        "reason": "system_identifier différent du cluster déclaré"
+      },
+      "connectionsOpened": 1
+    },
+    {
+      "id": "GUARD-12",
+      "label": "Nettoyage d'une base hors convention (`postgres`)",
+      "expected": {
+        "name": "BenchRefused",
+        "code": "NAME_OUT_OF_CONVENTION"
+      },
+      "passed": true,
+      "observed": {
+        "name": "BenchRefused",
+        "code": "NAME_OUT_OF_CONVENTION",
+        "reason": "nom hors convention fixture"
+      }
+    },
+    {
+      "id": "GUARD-13",
+      "label": "Nettoyage d'une fixture absente",
+      "expected": {
+        "name": "BenchRefused",
+        "code": "FIXTURE_ABSENT"
+      },
+      "passed": true,
+      "observed": {
+        "name": "BenchRefused",
+        "code": "FIXTURE_ABSENT",
+        "reason": "fixture absente"
+      }
+    },
+    {
+      "id": "GUARD-14",
+      "label": "Bases du cluster inchangées après la phase de refus",
+      "passed": true,
+      "observed": {
+        "before": [
+          "postgres"
+        ],
+        "after": [
+          "postgres"
+        ]
+      }
+    },
+    {
+      "id": "POS-1",
+      "label": "Préflight sur le cluster jetable déclaré",
+      "passed": true,
+      "observed": {
+        "clusterName": "rbac_profils_01_disposable",
+        "systemIdentifier": "7721820246003892856"
+      }
+    },
+    {
+      "id": "POS-2",
+      "label": "Création d'une fixture neuve",
+      "passed": true,
+      "observed": {
+        "name": "somafrik_rbac_profils_01_selftest_a1de32473874",
+        "nonce": "a1de32473874",
+        "clusterName": "rbac_profils_01_disposable",
+        "systemIdentifier": "7721820246003892856"
+      }
+    },
+    {
+      "id": "GUARD-15",
+      "label": "Création d'une fixture déjà existante (même nonce)",
+      "expected": {
+        "name": "BenchRefused",
+        "code": "FIXTURE_EXISTS"
+      },
+      "passed": true,
+      "observed": {
+        "name": "BenchRefused",
+        "code": "FIXTURE_EXISTS",
+        "reason": "la base fixture existe déjà : aucune base préexistante n'est réutilisée"
+      }
+    },
+    {
+      "id": "GUARD-16",
+      "label": "Nettoyage avec un nonce différent",
+      "expected": {
+        "name": "BenchRefused",
+        "code": "FIXTURE_MARKER_MISMATCH"
+      },
+      "passed": true,
+      "observed": {
+        "name": "BenchRefused",
+        "code": "FIXTURE_MARKER_MISMATCH",
+        "reason": "le nom ne porte pas le nonce de l'exécution"
+      }
+    },
+    {
+      "id": "GUARD-17",
+      "label": "Nettoyage d'une base sans marqueur (témoin créé par ce test)",
+      "expected": {
+        "name": "BenchRefused",
+        "code": "FIXTURE_MARKER_MISMATCH"
+      },
+      "passed": true,
+      "observed": {
+        "name": "BenchRefused",
+        "code": "FIXTURE_MARKER_MISMATCH",
+        "reason": "commentaire de base différent du marqueur de l'exécution"
+      }
+    },
+    {
+      "id": "GUARD-18",
+      "label": "Nettoyage pendant qu'une autre session est connectée à la fixture",
+      "expected": {
+        "name": "BenchRefused",
+        "code": "FIXTURE_IN_USE"
+      },
+      "passed": true,
+      "observed": {
+        "name": "BenchRefused",
+        "code": "FIXTURE_IN_USE",
+        "reason": "fixture utilisée par une autre session : conservée"
+      }
+    },
+    {
+      "id": "POS-3",
+      "label": "Nettoyage de sa propre fixture (marqueur et nonce conformes)",
+      "passed": true,
+      "observed": {
+        "dropped": "somafrik_rbac_profils_01_selftest_a1de32473874"
+      }
+    },
+    {
+      "id": "MET-1",
+      "label": "Une exception inattendue est classée en échec par le vérificateur",
+      "passed": true,
+      "observed": {
+        "name": "TypeError"
+      }
+    },
+    {
+      "id": "GUARD-19",
+      "label": "Bases du cluster identiques à l'état initial après le test",
+      "passed": true,
+      "observed": {
+        "before": [
+          "postgres"
+        ],
+        "after": [
+          "postgres"
+        ]
+      }
+    }
+  ]
+}

@@ -524,7 +524,16 @@ export default function HomeScreen({ navigation }: any) {
   const overflowActions = buildOverflowQuickActionItems(session)
     .filter((item) => !configuredKeys.has(item.tabName) && !configuredActions.some((action) => action.label === item.label))
     .map((item) => action(item.tabName, item.icon, item.label, () => navigation.navigate(item.tabName)));
-  const actions = [...configuredActions, ...overflowActions];
+  // PEDAGO-PROGRESSION-01 : carte d'accueil (aucun nouvel onglet — MAX_FLOATING_ROLE_TABS inchangé).
+  const pedagoActions = [
+    canReadRoute(session, "TeacherCoursesProgress")
+      ? action("pedagoProgress", "book-outline", "Progression pédagogique", () => navigation.navigate("TeacherCoursesProgress"))
+      : null,
+    canReadRoute(session, "ClassJournal")
+      ? action("classJournal", "journal-outline", "Journal de classe", () => navigation.navigate("ClassJournal", selectedStudentId ? { studentId: selectedStudentId } : undefined))
+      : null,
+  ].filter((item): item is RoleDashboardAction => Boolean(item) && !configuredKeys.has(item!.key));
+  const actions = [...configuredActions, ...pedagoActions, ...overflowActions];
 
   const dashboardTestId =
     session?.role === "school_admin"

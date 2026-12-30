@@ -36,6 +36,14 @@ async function createSchoolAdmin(store, principal, auditMeta, { firstName, lastN
 }
 
 async function main() {
+  // RBAC-PROFILS-01 / S1 : D4 relit les rôles actifs des acteurs en base.
+  const { attachDelegationActors } = require("./delegationTestRepository");
+  const DELEGATION_ACTORS = [
+    { userId: "super", roleKey: "SUPER_ADMIN", schoolId: null },
+    { userId: "admin-pays", roleKey: "COUNTRY_ADMIN", schoolId: null },
+    { userId: "admin-school", roleKey: "SCHOOL_ADMIN", schoolId: "school-cd" },
+    { userId: "admin-cd", roleKey: "SCHOOL_ADMIN", schoolId: "school-cd" },
+  ];
   const superAdmin = {
     sub: "super",
     role: "Super Administrateur Somafrik",
@@ -58,7 +66,7 @@ async function main() {
   };
   const auditMeta = { ipAddress: "127.0.0.1", userAgent: "reassign-test" };
 
-  const store = buildStore();
+  const store = await attachDelegationActors(buildStore(), DELEGATION_ACTORS);
   const target = await createSchoolAdmin(store, superAdmin, auditMeta, {
     firstName: "Aline",
     lastName: "Ndayishimiye",
@@ -190,7 +198,7 @@ async function main() {
     { status: 409, code: CLIENTS_ERROR.ROLE_SCOPE_CONFLICT },
   );
 
-  const rollbackStore = buildStore();
+  const rollbackStore = await attachDelegationActors(buildStore(), DELEGATION_ACTORS);
   const rollbackUser = await createSchoolAdmin(rollbackStore, superAdmin, auditMeta, {
     firstName: "Rollback",
     lastName: "Case",

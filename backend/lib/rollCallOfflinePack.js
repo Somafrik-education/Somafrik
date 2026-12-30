@@ -10,7 +10,8 @@
  * aucun droit. Aucune écriture : ni présence, ni journal, ni audit de mutation.
  *
  * Autorisations relues à chaque appel (fail-closed) : établissement résolu en base, rôle TEACHER
- * actif relu en base, affectation active à la classe, flags maître + présences, au moins un support
+ * actif relu en base, affectation active à la classe, flags maître + présences + appel hors
+ * connexion (`studentCardOfflineRollCallEnabled`, PR3), au moins un support
  * (NFC ou QR) activé, gate d'abonnement `write_presence` et permission effective (route).
  *
  * Le pack ne contient jamais `token_hash`, secret de carte, `publicId`, UID NFC ni identifiant de
@@ -34,9 +35,10 @@ const {
 } = require("./rollCallOfflineProof");
 const {
   liveRollCallActor,
-  authorizeRollCallActor,
+  assertRollCallCapableActor,
   assertRollCallEnabled,
-  assertRollCallClass,
+  resolveClassRollCallAuthority,
+  listRollCallClasses,
 } = require("./studentCardRollCall");
 
 const PACK_VERSION = 1;
@@ -48,6 +50,7 @@ const OFFLINE_PACK_ERROR = Object.freeze({
   MEDIA_DISABLED: "ROLL_CALL_OFFLINE_MEDIA_DISABLED",
   TIMEZONE_INVALID: "ROLL_CALL_OFFLINE_TIMEZONE_INVALID",
   PACK_TOO_LARGE: "ROLL_CALL_PACK_TOO_LARGE",
+  OFFLINE_DISABLED: "ROLL_CALL_OFFLINE_DISABLED",
 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -275,6 +278,18 @@ async function enabledMedia(repo, schoolId) {
 }
 
 /**
+ * NFC-PRES-LOCAL-PR3 — flag établissement `studentCardOfflineRollCallEnabled` (false par défaut,
+ * sous le flag maître). Désactivé → 404 : ni pack émis, ni lot hors connexion enregistré.
+ */
+async function assertOfflineRollCallEnabled(repo, schoolId) {
+  const store = settingsStore(repo);
+  const settings = mapSettingsRow(typeof store.getSettings === "function" ? await store.getSettings(schoolId) : null);
+  if (!isStudentCardCapabilityEnabled(settings, "studentCardOfflineRollCallEnabled")) {
+    throw createHttpError(404, "Appel hors connexion désactivé pour cet établissement.", OFFLINE_PACK_ERROR.OFFLINE_DISABLED);
+  }
+}
+
+/**
  * Fuseau IANA canonique de l'établissement : vide → fuseau par défaut existant
  * (resolveSchoolTimeZone) ; renseigné mais invalide → refus, jamais de repli silencieux.
  */
@@ -336,10 +351,13 @@ async function issueOfflinePack(repo, query, scope, principal, deps) {
   const userId = String(principal?.sub ?? principal?.id ?? "").trim();
   if (!userId) throw createHttpError(401, "Session invalide.");
   const actor = await liveRollCallActor(repo, principal, scope.schoolId);
-  authorizeRollCallActor(actor, "teacher");
+  assertRollCallCapableActor(actor);
   await assertRollCallEnabled(repo, scope.schoolId);
+  await assertOfflineRollCallEnabled(repo, scope.schoolId);
   const media = await enabledMedia(repo, scope.schoolId);
-  await assertRollCallClass(repo, scope, principal, classId, "teacher");
+  // NFC-ROLES-FINAL-01 : même contrat que la synchronisation (enseignant affecté ou responsable
+  // scolaire autorisé), rôles et droits relus en base.
+  await resolveClassRollCallAuthority(repo, scope, principal, actor, classId);
   const signer = typeof deps.signer === "function" ? deps.signer() : deps.signer;
   const masterSecret = typeof deps.masterSecret === "function" ? deps.masterSecret() : deps.masterSecret;
   const timeZone = await schoolTimeZone(repo, scope.schoolId);
@@ -370,11 +388,24 @@ async function issueOfflinePack(repo, query, scope, principal, deps) {
   return { pack, signature: signer.signPack(pack), revocations: signer.signedRevocations(pack.issuedAt) };
 }
 
+/** NFC-ROLES-ACCESS-01 — classes autorisées pour l'appel (mêmes gardes que le pack, sans date). */
+async function listOfflineRollCallClasses(repo, scope, principal) {
+  const userId = String(principal?.sub ?? principal?.id ?? "").trim();
+  if (!userId) throw createHttpError(401, "Session invalide.");
+  const actor = await liveRollCallActor(repo, principal, scope.schoolId);
+  assertRollCallCapableActor(actor);
+  await assertRollCallEnabled(repo, scope.schoolId);
+  await assertOfflineRollCallEnabled(repo, scope.schoolId);
+  return listRollCallClasses(repo, scope, principal, actor);
+}
+
 module.exports = {
   PACK_VERSION,
+  listOfflineRollCallClasses,
   MATCH_KEY_LABEL,
   OFFLINE_PACK_ERROR,
   readPackQuery,
+  assertOfflineRollCallEnabled,
   canonicalTimeZone,
   wallTime,
   firstInstantAtOrAfterWall,

@@ -20,6 +20,10 @@ const FUNCTIONAL_MODULES = Object.freeze([
   { moduleKey: "teachers", moduleName: "Enseignants", appliesWeb: true, appliesMobile: true, displayOrder: 110 },
   { moduleKey: "assignments", moduleName: "Affectations", appliesWeb: true, appliesMobile: true, displayOrder: 120 },
   { moduleKey: "attendance", moduleName: "Présences", appliesWeb: true, appliesMobile: true, displayOrder: 130 },
+  // NFC-ROLES-ACCESS-01 : « Présences — Effectuer l'appel NFC/QR », indépendant de la consultation des
+  // classes et des élèves. CREATE = effectuer l'appel. Aucun droit par défaut (compatibilité : copie
+  // unique des titulaires existants, voir rollCallRbacCompat.js).
+  { moduleKey: "roll_call", moduleName: "Présences — Effectuer l'appel (NFC/QR)", appliesWeb: true, appliesMobile: true, displayOrder: 131 },
   // CARTE-PR3-A1 : passages au portail, distincts des présences en classe. Aucun droit par défaut.
   { moduleKey: "entry_control", moduleName: "Contrôle d'entrée", appliesWeb: true, appliesMobile: true, displayOrder: 135 },
   { moduleKey: "grades", moduleName: "Notes", appliesWeb: true, appliesMobile: true, displayOrder: 140 },
@@ -35,6 +39,11 @@ const FUNCTIONAL_MODULES = Object.freeze([
   { moduleKey: "school_settings", moduleName: "Paramètres Établissement", appliesWeb: true, appliesMobile: true, displayOrder: 230 },
   { moduleKey: "academic_years", moduleName: "Années Académiques", appliesWeb: true, appliesMobile: true, displayOrder: 240 },
   { moduleKey: "subjects", moduleName: "Matières", appliesWeb: true, appliesMobile: true, displayOrder: 250 },
+  // PEDAGO-PROGRESSION-01 : table des matières, progression et journal de classe. Aucun droit par
+  // défaut (aucun rôle seed ne porte ces jetons) : l'administration les attribue rôle par rôle.
+  { moduleKey: "pedagogical_progress", moduleName: "Progression pédagogique", appliesWeb: true, appliesMobile: true, displayOrder: 252 },
+  // Validation paramétrable : CREATE = valider / demander une correction, READ = file et décisions.
+  { moduleKey: "pedagogical_progress_validation", moduleName: "Progression pédagogique — Valider", appliesWeb: true, appliesMobile: true, displayOrder: 253 },
   { moduleKey: "exams", moduleName: "Examens", appliesWeb: true, appliesMobile: true, displayOrder: 260 },
   { moduleKey: "planning", moduleName: "Planning de cours", appliesWeb: true, appliesMobile: false, displayOrder: 270 },
   { moduleKey: "rooms", moduleName: "Salles", appliesWeb: true, appliesMobile: false, displayOrder: 280 },

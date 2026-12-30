@@ -313,10 +313,11 @@ async function main() {
     await assign(schoolB, teacherB, classB1, subjectB, yearB);
     await assign(schoolC, teacherC, classC1, subjectC, yearC);
     await pool.query(
-      `INSERT INTO school_settings (school_id, student_card_enabled, student_card_qr_enabled, student_card_nfc_enabled, student_card_attendance_enabled)
-       VALUES ($1, TRUE, TRUE, TRUE, TRUE), ($2, TRUE, TRUE, TRUE, TRUE), ($3, TRUE, TRUE, TRUE, TRUE)
+      `INSERT INTO school_settings (school_id, student_card_enabled, student_card_qr_enabled, student_card_nfc_enabled, student_card_attendance_enabled,
+                                    student_card_offline_roll_call_enabled)
+       VALUES ($1, TRUE, TRUE, TRUE, TRUE, TRUE), ($2, TRUE, TRUE, TRUE, TRUE, TRUE), ($3, TRUE, TRUE, TRUE, TRUE, TRUE)
        ON CONFLICT (school_id) DO UPDATE SET student_card_enabled = TRUE, student_card_qr_enabled = TRUE,
-         student_card_nfc_enabled = TRUE, student_card_attendance_enabled = TRUE`,
+         student_card_nfc_enabled = TRUE, student_card_attendance_enabled = TRUE, student_card_offline_roll_call_enabled = TRUE`,
       [schoolA, schoolB, schoolC],
     );
     await pool.query("UPDATE school_settings SET student_card_holder_kind = 'eleve' WHERE school_id = ANY($1::uuid[])", [[schoolA, schoolB, schoolC]]);
@@ -458,7 +459,12 @@ async function main() {
     assert.equal(p.mode, "teacher");
     assert.equal(p.classId, classA1);
     assert.equal(p.date, today);
-    assert.equal(p.timeZone, zone);
+    // Le service renvoie l'identifiant CANONIQUE (Intl.DateTimeFormat#resolvedOptions). Node canonicalise
+    // « Etc/GMT » en « UTC » : c'est la valeur que choisit afternoonZone() quand le test s'exécute pendant
+    // l'heure UTC 14. On compare donc à l'identifiant canonique, et on prouve l'équivalence des fenêtres.
+    const canonicalZone = new Intl.DateTimeFormat("en-US", { timeZone: zone }).resolvedOptions().timeZone;
+    assert.equal(p.timeZone, canonicalZone);
+    assert.deepEqual(computePackWindow(canonicalZone, today), computePackWindow(zone, today), "même fenêtre pour l'identifiant fourni et son canonique");
     const window = computePackWindow(zone, today);
     assert.equal(p.notBefore, isoSeconds(window.notBefore));
     assert.equal(p.expiresAt, isoSeconds(window.expiresAt));
@@ -528,9 +534,11 @@ async function main() {
       assert.equal(denied.status, 403, denied.text);
       assert.equal(denied.data?.code, "PLATFORM_PERSONAL_DATA_DENIED");
     }
+    // NFC-ROLES-FINAL-01 : responsable scolaire dont le rôle accorde déjà l'écriture des présences →
+    // pack de la classe de son établissement, sans affectation ni rôle TEACHER ; auteur = lui-même.
     const admin = await pack(tokenAdminA, { classId: classA1, date: today });
-    assert.equal(admin.status, 403, admin.text);
-    assert.equal(admin.data?.code, "ROLL_CALL_ROLE_FORBIDDEN", "direction : pas de pack enseignant");
+    assert.equal(admin.status, 200, admin.text);
+    assert.equal(admin.data.pack.actorUserId, USER.ADMIN_A, "pack lié au responsable, pas à un enseignant");
     const free = await pack(tokenTeacherFree, { classId: classA1, date: today });
     assert.equal(free.status, 403, free.text);
     assert.equal(free.data?.code, "ROLL_CALL_CLASS_FORBIDDEN", "enseignant non affecté");
@@ -558,21 +566,31 @@ async function main() {
     await pool.query("UPDATE teacher_assignments SET status = 'inactive' WHERE id = $1", [assignmentA1]);
     assert.equal((await pack(tokenTeacher, { classId: classA1, date: today })).data?.code, "ROLL_CALL_CLASS_FORBIDDEN", "affectation retirée");
     await pool.query("UPDATE teacher_assignments SET status = 'active' WHERE id = $1", [assignmentA1]);
-    // Permission effective absente (droits Présences retirés au rôle TEACHER).
-    await setRoleModuleGrant(pool, "TEACHER", "attendance", { create: false, read: true, update: false });
+    // NFC-ROLES-ACCESS-01 : le pack dépend du droit dédié « Appel NFC/QR », pas des droits Présences.
+    await setRoleModuleGrant(pool, "TEACHER", "roll_call", { create: false, read: true, update: false });
     const noPermission = await pack(tokenTeacher, { classId: classA1, date: today });
-    assert.equal(noPermission.status, 403, `permission absente : ${noPermission.text}`);
+    assert.equal(noPermission.status, 403, `droit d'appel absent : ${noPermission.text}`);
     assert.equal(noPermission.data?.code, "PERMISSION_DENIED");
+    await setRoleModuleGrant(pool, "TEACHER", "roll_call", { create: true, read: true, update: false });
+    assert.equal((await pack(tokenTeacher, { classId: classA1, date: today })).status, 200, "droit d'appel rétabli");
+    await setRoleModuleGrant(pool, "TEACHER", "attendance", { create: false, read: true, update: false });
+    assert.equal((await pack(tokenTeacher, { classId: classA1, date: today })).status, 200, "droits Présences retirés : le droit d'appel suffit");
     await setRoleModuleGrant(pool, "TEACHER", "attendance", { create: true, read: true, update: true });
-    assert.equal((await pack(tokenTeacher, { classId: classA1, date: today })).status, 200, "permission rétablie");
 
     // ---------- Flags ----------
     const setFlags = (flags) => pool.query(
       `UPDATE school_settings SET student_card_enabled = $2, student_card_attendance_enabled = $3,
-              student_card_nfc_enabled = $4, student_card_qr_enabled = $5 WHERE school_id = $1`,
-      [schoolA, flags.master, flags.attendance, flags.nfc, flags.qr],
+              student_card_nfc_enabled = $4, student_card_qr_enabled = $5,
+              student_card_offline_roll_call_enabled = $6 WHERE school_id = $1`,
+      [schoolA, flags.master, flags.attendance, flags.nfc, flags.qr, flags.offline ?? true],
     );
-    const all = { master: true, attendance: true, nfc: true, qr: true };
+    const all = { master: true, attendance: true, nfc: true, qr: true, offline: true };
+    // NFC-PRES-LOCAL-PR3 : flag de l'appel hors connexion coupé, tout le reste activé → aucun pack.
+    await setFlags({ ...all, offline: false });
+    const offlineOff = await pack(tokenTeacher, { classId: classA1, date: today });
+    assert.equal(offlineOff.status, 404, "flag appel hors connexion coupé");
+    assert.equal(offlineOff.data?.code, "ROLL_CALL_OFFLINE_DISABLED");
+    assert.equal(JSON.stringify(offlineOff.data).includes("students"), false, "aucune donnée d'élève sans flag");
     await setFlags({ ...all, master: false });
     assert.equal((await pack(tokenTeacher, { classId: classA1, date: today })).status, 404, "flag maître coupé");
     await setFlags({ ...all, attendance: false });

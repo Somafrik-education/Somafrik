@@ -1,13 +1,13 @@
 {
   "generatedBy": "scripts/mono-t1-route-inventory.js",
-  "total": 392,
+  "total": 416,
   "routes": [
     {
       "method": "POST",
       "path": "/api/auth/change-password",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 685,
+      "line": 702,
       "family": "A. Authentification et sessions",
       "authenticated": true,
       "middlewares": [
@@ -42,10 +42,12 @@
         "reason": "authentifiée sans requirePermission ni contrôle détecté (périmètre du compte lui-même attendu)"
       },
       "existingTests": [
+        "backend/lib/rbacProfilsAccountProtection.http.pg.test.js",
         "backend/lib/secAuth03RevokeOtherSessions.test.js",
         "backend/lib/secAuth03SessionBinding.http.pg.test.js"
       ],
       "existingHttpTests": [
+        "backend/lib/rbacProfilsAccountProtection.http.pg.test.js",
         "backend/lib/secAuth03SessionBinding.http.pg.test.js"
       ],
       "monoT1Tests": []
@@ -55,7 +57,7 @@
       "path": "/api/auth/effective-permissions",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 523,
+      "line": 540,
       "family": "A. Authentification et sessions",
       "authenticated": true,
       "middlewares": [
@@ -79,6 +81,9 @@
       },
       "existingTests": [
         "backend/lib/financeLiveRbac.http.pg.test.js",
+        "backend/lib/rbacProfilsAccountProtection.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js",
         "backend/lib/schoolDashboardKpis.liveRbac.http.pg.test.js",
         "backend/lib/secAuth03SessionBinding.http.pg.test.js",
         "backend/lib/secAuth04SessionBinding.http.pg.test.js",
@@ -89,6 +94,9 @@
       ],
       "existingHttpTests": [
         "backend/lib/financeLiveRbac.http.pg.test.js",
+        "backend/lib/rbacProfilsAccountProtection.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js",
         "backend/lib/schoolDashboardKpis.liveRbac.http.pg.test.js",
         "backend/lib/secAuth03SessionBinding.http.pg.test.js",
         "backend/lib/secAuth04SessionBinding.http.pg.test.js",
@@ -107,7 +115,7 @@
       "path": "/api/auth/logout",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 544,
+      "line": 561,
       "family": "A. Authentification et sessions",
       "authenticated": true,
       "middlewares": [
@@ -153,7 +161,7 @@
       "path": "/api/auth/refresh",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 505,
+      "line": 522,
       "family": "A. Authentification et sessions",
       "authenticated": false,
       "middlewares": [],
@@ -172,6 +180,7 @@
         "reason": "écriture sur un domaine critique"
       },
       "existingTests": [
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/secAuth03SessionBinding.http.pg.test.js",
         "backend/lib/secAuth04SessionBinding.http.pg.test.js",
         "backend/lib/secAuth05RoleRevocation.http.pg.test.js",
@@ -183,6 +192,7 @@
         "backend/scripts/verify-preprod-503.js"
       ],
       "existingHttpTests": [
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/secAuth03SessionBinding.http.pg.test.js",
         "backend/lib/secAuth04SessionBinding.http.pg.test.js",
         "backend/lib/secAuth05RoleRevocation.http.pg.test.js",
@@ -202,7 +212,7 @@
       "path": "/api/auth/revoke-all",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 550,
+      "line": 567,
       "family": "A. Authentification et sessions",
       "authenticated": true,
       "middlewares": [
@@ -243,7 +253,7 @@
       "path": "/api/backoffice/e2e/clear-login-lockout",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 356,
+      "line": 373,
       "family": "A. Authentification et sessions",
       "authenticated": false,
       "middlewares": [],
@@ -278,7 +288,7 @@
       "path": "/api/backoffice/login",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 418,
+      "line": 435,
       "family": "A. Authentification et sessions",
       "authenticated": false,
       "middlewares": [
@@ -300,6 +310,9 @@
       },
       "existingTests": [
         "backend/lib/postgresSeedUserRoles.pg.test.js",
+        "backend/lib/rbacProfilsAccountProtection.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js",
         "backend/lib/secAuth03SessionBinding.http.pg.test.js",
         "backend/lib/secAuth04SessionBinding.http.pg.test.js",
         "backend/lib/secAuth05RoleRevocation.http.pg.test.js",
@@ -314,6 +327,9 @@
       ],
       "existingHttpTests": [
         "backend/lib/postgresSeedUserRoles.pg.test.js",
+        "backend/lib/rbacProfilsAccountProtection.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js",
         "backend/lib/secAuth03SessionBinding.http.pg.test.js",
         "backend/lib/secAuth04SessionBinding.http.pg.test.js",
         "backend/lib/secAuth05RoleRevocation.http.pg.test.js",
@@ -336,7 +352,7 @@
       "path": "/api/identify",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 432,
+      "line": 449,
       "family": "A. Authentification et sessions",
       "authenticated": false,
       "middlewares": [
@@ -369,7 +385,7 @@
       "path": "/api/login",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 439,
+      "line": 456,
       "family": "A. Authentification et sessions",
       "authenticated": false,
       "middlewares": [
@@ -393,6 +409,8 @@
         "reason": "écriture sur un domaine critique"
       },
       "existingTests": [
+        "backend/db/tenantIntegrityFinal.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/secAuth03SessionBinding.http.pg.test.js",
         "backend/lib/secAuth04SessionBinding.http.pg.test.js",
         "backend/lib/secAuth05RoleRevocation.http.pg.test.js",
@@ -402,6 +420,8 @@
         "backend/scripts/verify-demo-entry-api.js"
       ],
       "existingHttpTests": [
+        "backend/db/tenantIntegrityFinal.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/secAuth03SessionBinding.http.pg.test.js",
         "backend/lib/secAuth04SessionBinding.http.pg.test.js",
         "backend/lib/secAuth05RoleRevocation.http.pg.test.js",
@@ -417,7 +437,7 @@
       "path": "/api/me/communication-preferences",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 637,
+      "line": 654,
       "family": "A. Authentification et sessions",
       "authenticated": true,
       "middlewares": [
@@ -448,7 +468,7 @@
       "path": "/api/me/communication-preferences",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 642,
+      "line": 659,
       "family": "A. Authentification et sessions",
       "authenticated": true,
       "middlewares": [
@@ -479,7 +499,7 @@
       "path": "/api/privacy/erasure-requests/self/execute",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 625,
+      "line": 642,
       "family": "A. Authentification et sessions",
       "authenticated": true,
       "middlewares": [
@@ -511,7 +531,7 @@
       "path": "/",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 266,
+      "line": 276,
       "family": "Autres",
       "authenticated": false,
       "middlewares": [],
@@ -538,7 +558,7 @@
       "path": "/^\\/verify\\/rc(\\/.*)?$/",
       "pathIsRegExp": true,
       "file": "backend/server.js",
-      "line": 610,
+      "line": 627,
       "family": "Autres",
       "authenticated": false,
       "middlewares": [],
@@ -567,7 +587,7 @@
       "path": "/api/health",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 335,
+      "line": 345,
       "family": "Autres",
       "authenticated": false,
       "middlewares": [],
@@ -576,10 +596,13 @@
       "requiredPermissions": [],
       "allowedRoles": null,
       "subscriptionFeatures": [],
-      "tenantSignals": [],
+      "tenantSignals": [
+        "scope/tenant"
+      ],
       "validationSignals": [],
       "handlerAuthz": [],
       "repositoryCalls": [
+        "getTenantIntegrityReadiness",
         "init"
       ],
       "errorStatuses": [
@@ -610,7 +633,7 @@
       "path": "/api/privacy/erasure-requests",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 620,
+      "line": 637,
       "family": "Autres",
       "authenticated": true,
       "middlewares": [
@@ -661,7 +684,7 @@
       "path": "/api/privacy/erasure-requests",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 556,
+      "line": 573,
       "family": "Autres",
       "authenticated": false,
       "middlewares": [
@@ -706,7 +729,7 @@
       "path": "/api/privacy/erasure-requests/:requestId/execute",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 631,
+      "line": 648,
       "family": "Autres",
       "authenticated": true,
       "middlewares": [
@@ -787,7 +810,7 @@
       "path": "/api/v2/notes",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 5039,
+      "line": 5142,
       "family": "Autres",
       "authenticated": true,
       "middlewares": [
@@ -823,10 +846,12 @@
       },
       "existingTests": [
         "backend/lib/paginatedSchoolReads.http.pg.test.js",
-        "backend/lib/paginatedSchoolReads.test.js"
+        "backend/lib/paginatedSchoolReads.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js"
       ],
       "existingHttpTests": [
-        "backend/lib/paginatedSchoolReads.http.pg.test.js"
+        "backend/lib/paginatedSchoolReads.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js"
       ],
       "monoT1Tests": []
     },
@@ -835,7 +860,7 @@
       "path": "/api/v2/payments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 5051,
+      "line": 5154,
       "family": "Autres",
       "authenticated": true,
       "middlewares": [
@@ -884,11 +909,801 @@
       "monoT1Tests": []
     },
     {
+      "method": "PATCH",
+      "path": "/api/v2/pedagogical-progress/chapters/:chapterId",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 90,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "PATCH /api/v2/pedagogical-progress/chapters/:chapterId"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:UPDATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/pedagogical-progress/chapters/:chapterId/archive",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 91,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "POST /api/v2/pedagogical-progress/chapters/:chapterId/archive"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:DELETE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/pedagogical-progress/chapters/:chapterId/complete",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 96,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "POST /api/v2/pedagogical-progress/chapters/:chapterId/complete"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:CREATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/pedagogical-progress/chapters/:chapterId/history",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 81,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "GET /api/v2/pedagogical-progress/chapters/:chapterId/history"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:READ"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "FAIBLE",
+        "reason": "lecture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/pedagogical-progress/chapters/:chapterId/progress",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 95,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "POST /api/v2/pedagogical-progress/chapters/:chapterId/progress"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:CREATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/pedagogical-progress/chapters/:chapterId/reopen",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 98,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "POST /api/v2/pedagogical-progress/chapters/:chapterId/reopen"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:UPDATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/pedagogical-progress/chapters/:chapterId/request-correction",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 102,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "POST /api/v2/pedagogical-progress/chapters/:chapterId/request-correction"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique — Valider:CREATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/pedagogical-progress/chapters/:chapterId/start",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 94,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "POST /api/v2/pedagogical-progress/chapters/:chapterId/start"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:CREATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/pedagogical-progress/chapters/:chapterId/submit",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 97,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "POST /api/v2/pedagogical-progress/chapters/:chapterId/submit"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:CREATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/pedagogical-progress/chapters/:chapterId/validate",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 101,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "POST /api/v2/pedagogical-progress/chapters/:chapterId/validate"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique — Valider:CREATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/pedagogical-progress/courses",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 79,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "GET /api/v2/pedagogical-progress/courses"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:READ"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "FAIBLE",
+        "reason": "lecture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/pedagogical-progress/courses/:schoolCourseId/program",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 80,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "GET /api/v2/pedagogical-progress/courses/:schoolCourseId/program"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:READ"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "FAIBLE",
+        "reason": "lecture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/pedagogical-progress/courses/:schoolCourseId/program",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 86,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "POST /api/v2/pedagogical-progress/courses/:schoolCourseId/program"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:CREATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/pedagogical-progress/journal",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 82,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "GET /api/v2/pedagogical-progress/journal"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:READ"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "FAIBLE",
+        "reason": "lecture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/pedagogical-progress/programs/:programId",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 87,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "PATCH /api/v2/pedagogical-progress/programs/:programId"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:UPDATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/pedagogical-progress/programs/:programId/chapters",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 88,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "POST /api/v2/pedagogical-progress/programs/:programId/chapters"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:CREATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/pedagogical-progress/programs/:programId/reorder",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 89,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "POST /api/v2/pedagogical-progress/programs/:programId/reorder"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:UPDATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/pedagogical-progress/settings",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 74,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "GET /api/v2/pedagogical-progress/settings"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Paramètres Établissement:READ"
+      ],
+      "allowedRoles": [
+        "PREFET_ETUDES",
+        "PROVISEUR",
+        "SCHOOL_ADMIN"
+      ],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "FAIBLE",
+        "reason": "lecture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/pedagogical-progress/settings/classes/:classId",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 76,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "PUT /api/v2/pedagogical-progress/settings/classes/:classId"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Paramètres Établissement:UPDATE"
+      ],
+      "allowedRoles": [
+        "SCHOOL_ADMIN"
+      ],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/pedagogical-progress/settings/school",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 75,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "PUT /api/v2/pedagogical-progress/settings/school"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Paramètres Établissement:UPDATE"
+      ],
+      "allowedRoles": [
+        "SCHOOL_ADMIN"
+      ],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "écriture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/pedagogical-progress/students/:studentId/journal",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 106,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "GET /api/v2/pedagogical-progress/students/:studentId/journal"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:READ"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "FAIBLE",
+        "reason": "lecture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/pedagogical-progress/students/:studentId/overview",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 105,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "GET /api/v2/pedagogical-progress/students/:studentId/overview"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique:READ"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "FAIBLE",
+        "reason": "lecture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/pedagogical-progress/validations",
+      "pathIsRegExp": false,
+      "file": "backend/lib/pedagogicalProgressRoutes.js",
+      "line": 83,
+      "family": "Autres",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "GET /api/v2/pedagogical-progress/validations"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Progression pédagogique — Valider:READ"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "FAIBLE",
+        "reason": "lecture hors domaines critiques"
+      },
+      "existingTests": [],
+      "existingHttpTests": [],
+      "monoT1Tests": []
+    },
+    {
       "method": "GET",
       "path": "/api/v2/presences",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 5022,
+      "line": 5125,
       "family": "Autres",
       "authenticated": true,
       "middlewares": [
@@ -940,7 +1755,7 @@
       "path": "/api/backoffice/contacts",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4104,
+      "line": 4207,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -986,7 +1801,7 @@
       "path": "/api/backoffice/contacts",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4109,
+      "line": 4212,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1027,7 +1842,7 @@
       "path": "/api/backoffice/contacts/:contactId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4114,
+      "line": 4217,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1068,7 +1883,7 @@
       "path": "/api/backoffice/contacts/:contactId/provision-account",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4119,
+      "line": 4222,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1100,8 +1915,12 @@
         "level": "ÉLEVÉ",
         "reason": "écriture sur un domaine critique"
       },
-      "existingTests": [],
-      "existingHttpTests": [],
+      "existingTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
+      "existingHttpTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
       "monoT1Tests": []
     },
     {
@@ -1109,7 +1928,7 @@
       "path": "/api/backoffice/establishment-roles",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2035,
+      "line": 2055,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1148,7 +1967,7 @@
       "path": "/api/backoffice/establishment-roles",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2043,
+      "line": 2063,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1187,7 +2006,7 @@
       "path": "/api/backoffice/establishment-roles/:roleId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2049,
+      "line": 2069,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1226,7 +2045,7 @@
       "path": "/api/backoffice/establishment-roles/:roleId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2055,
+      "line": 2075,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1265,7 +2084,7 @@
       "path": "/api/backoffice/rbac/catalog",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3883,
+      "line": 3986,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1303,7 +2122,7 @@
       "path": "/api/backoffice/rbac/history",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3977,
+      "line": 4080,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1339,7 +2158,7 @@
       "path": "/api/backoffice/rbac/permissions",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3888,
+      "line": 3991,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1368,8 +2187,14 @@
         "level": "MOYEN",
         "reason": "lecture de données d'un domaine critique"
       },
-      "existingTests": [],
-      "existingHttpTests": [],
+      "existingTests": [
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
+      "existingHttpTests": [
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
       "monoT1Tests": []
     },
     {
@@ -1377,7 +2202,7 @@
       "path": "/api/backoffice/rbac/permissions",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3898,
+      "line": 4001,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1406,8 +2231,14 @@
         "level": "ÉLEVÉ",
         "reason": "écriture sur un domaine critique"
       },
-      "existingTests": [],
-      "existingHttpTests": [],
+      "existingTests": [
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
+      "existingHttpTests": [
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
       "monoT1Tests": []
     },
     {
@@ -1415,7 +2246,7 @@
       "path": "/api/backoffice/rbac/permissions/effective",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3893,
+      "line": 3996,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1453,7 +2284,7 @@
       "path": "/api/backoffice/rbac/permissions/reset",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3908,
+      "line": 4011,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1480,8 +2311,12 @@
         "level": "ÉLEVÉ",
         "reason": "écriture sur un domaine critique"
       },
-      "existingTests": [],
-      "existingHttpTests": [],
+      "existingTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
+      "existingHttpTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
       "monoT1Tests": []
     },
     {
@@ -1489,7 +2324,7 @@
       "path": "/api/backoffice/rbac/role-display-labels",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3940,
+      "line": 4043,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1535,7 +2370,7 @@
       "path": "/api/backoffice/rbac/roles",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3919,
+      "line": 4022,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1565,8 +2400,14 @@
         "level": "ÉLEVÉ",
         "reason": "écriture sur un domaine critique"
       },
-      "existingTests": [],
-      "existingHttpTests": [],
+      "existingTests": [
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
+      "existingHttpTests": [
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
       "monoT1Tests": []
     },
     {
@@ -1574,7 +2415,7 @@
       "path": "/api/backoffice/rbac/roles/:roleId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3929,
+      "line": 4032,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1604,8 +2445,12 @@
         "level": "ÉLEVÉ",
         "reason": "écriture sur un domaine critique"
       },
-      "existingTests": [],
-      "existingHttpTests": [],
+      "existingTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
+      "existingHttpTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
       "monoT1Tests": []
     },
     {
@@ -1613,7 +2458,7 @@
       "path": "/api/backoffice/rbac/roles/:roleId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3966,
+      "line": 4069,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1641,8 +2486,12 @@
         "level": "ÉLEVÉ",
         "reason": "écriture sur un domaine critique"
       },
-      "existingTests": [],
-      "existingHttpTests": [],
+      "existingTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
+      "existingHttpTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
       "monoT1Tests": []
     },
     {
@@ -1650,7 +2499,7 @@
       "path": "/api/backoffice/rbac/roles/:roleId/display-label",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3945,
+      "line": 4048,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1688,7 +2537,7 @@
       "path": "/api/backoffice/rbac/roles/:roleId/display-label/reset",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3956,
+      "line": 4059,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1726,7 +2575,7 @@
       "path": "/api/backoffice/relations",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4127,
+      "line": 4230,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1772,7 +2621,7 @@
       "path": "/api/backoffice/relations",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4132,
+      "line": 4235,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1813,7 +2662,7 @@
       "path": "/api/backoffice/relations/:relationId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4139,
+      "line": 4242,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1854,7 +2703,7 @@
       "path": "/api/backoffice/relations/:relationId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4149,
+      "line": 4252,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1896,7 +2745,7 @@
       "path": "/api/backoffice/role-permissions",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3873,
+      "line": 3976,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1925,8 +2774,12 @@
         "level": "MOYEN",
         "reason": "lecture de données d'un domaine critique"
       },
-      "existingTests": [],
-      "existingHttpTests": [],
+      "existingTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
+      "existingHttpTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
       "monoT1Tests": []
     },
     {
@@ -1934,7 +2787,7 @@
       "path": "/api/backoffice/role-permissions",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3878,
+      "line": 3981,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -1961,8 +2814,12 @@
         "level": "ÉLEVÉ",
         "reason": "écriture sur un domaine critique"
       },
-      "existingTests": [],
-      "existingHttpTests": [],
+      "existingTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
+      "existingHttpTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
       "monoT1Tests": []
     },
     {
@@ -1970,7 +2827,7 @@
       "path": "/api/backoffice/users",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4032,
+      "line": 4135,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2010,6 +2867,7 @@
       },
       "existingTests": [
         "backend/lib/communicationsC2.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js",
         "backend/lib/tenantRevalidation.guard.test.js",
         "backend/lib/usersTenant.guard.test.js",
         "backend/lib/usersTenant.http.pg.test.js",
@@ -2019,6 +2877,7 @@
       ],
       "existingHttpTests": [
         "backend/lib/communicationsC2.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js",
         "backend/lib/usersTenant.http.pg.test.js",
         "backend/scripts/verify-demo-runtime-data.js"
       ],
@@ -2031,7 +2890,7 @@
       "path": "/api/backoffice/users",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4045,
+      "line": 4148,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2067,6 +2926,7 @@
       },
       "existingTests": [
         "backend/lib/communicationsC2.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js",
         "backend/lib/tenantRevalidation.guard.test.js",
         "backend/lib/usersTenant.guard.test.js",
         "backend/lib/usersTenant.http.pg.test.js",
@@ -2076,6 +2936,7 @@
       ],
       "existingHttpTests": [
         "backend/lib/communicationsC2.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js",
         "backend/lib/usersTenant.http.pg.test.js",
         "backend/scripts/verify-demo-runtime-data.js"
       ],
@@ -2088,7 +2949,7 @@
       "path": "/api/backoffice/users/:userId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4075,
+      "line": 4178,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2123,6 +2984,8 @@
         "reason": "écriture sur un domaine critique"
       },
       "existingTests": [
+        "backend/lib/rbacProfilsAccountProtection.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js",
         "backend/lib/studentRoleLock.test.js",
         "backend/lib/tenantRevalidation.guard.test.js",
         "backend/lib/usersTenant.guard.test.js",
@@ -2131,6 +2994,8 @@
         "backend/scripts/verify-users-tenant.js"
       ],
       "existingHttpTests": [
+        "backend/lib/rbacProfilsAccountProtection.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js",
         "backend/lib/usersTenant.http.pg.test.js"
       ],
       "monoT1Tests": [
@@ -2142,7 +3007,7 @@
       "path": "/api/backoffice/users/:userId/reassign-school",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4081,
+      "line": 4184,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2177,9 +3042,12 @@
         "reason": "écriture sur un domaine critique"
       },
       "existingTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js",
         "backend/lib/usersTenant.guard.test.js"
       ],
-      "existingHttpTests": [],
+      "existingHttpTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
       "monoT1Tests": []
     },
     {
@@ -2187,7 +3055,7 @@
       "path": "/api/backoffice/users/:userId/roles/grant",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4092,
+      "line": 4195,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2222,10 +3090,12 @@
         "reason": "écriture sur un domaine critique"
       },
       "existingTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js",
         "backend/lib/studentRoleLock.test.js",
         "backend/lib/usersTenant.http.pg.test.js"
       ],
       "existingHttpTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js",
         "backend/lib/usersTenant.http.pg.test.js"
       ],
       "monoT1Tests": [
@@ -2237,7 +3107,7 @@
       "path": "/api/backoffice/users/:userId/roles/revoke",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4098,
+      "line": 4201,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2271,8 +3141,12 @@
         "level": "ÉLEVÉ",
         "reason": "écriture sur un domaine critique"
       },
-      "existingTests": [],
-      "existingHttpTests": [],
+      "existingTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
+      "existingHttpTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
       "monoT1Tests": [
         "backend/lib/monoT1.usersRoles.http.pg.test.js"
       ]
@@ -2282,7 +3156,7 @@
       "path": "/api/backoffice/users/assignable-roles",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4040,
+      "line": 4143,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2319,6 +3193,7 @@
         "reason": "lecture de données d'un domaine critique"
       },
       "existingTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js",
         "backend/lib/tenantRevalidation.guard.test.js",
         "backend/lib/usersTenant.guard.test.js",
         "backend/lib/usersTenant.http.pg.test.js",
@@ -2326,6 +3201,7 @@
         "backend/scripts/verify-users-tenant.js"
       ],
       "existingHttpTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js",
         "backend/lib/usersTenant.http.pg.test.js"
       ],
       "monoT1Tests": [
@@ -2337,7 +3213,7 @@
       "path": "/api/backoffice/users/create-teacher",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4057,
+      "line": 4160,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2369,8 +3245,12 @@
         "level": "ÉLEVÉ",
         "reason": "écriture sur un domaine critique"
       },
-      "existingTests": [],
-      "existingHttpTests": [],
+      "existingTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
+      "existingHttpTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
       "monoT1Tests": []
     },
     {
@@ -2378,7 +3258,7 @@
       "path": "/api/backoffice/users/provision",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4051,
+      "line": 4154,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2413,11 +3293,14 @@
         "reason": "écriture sur un domaine critique"
       },
       "existingTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js",
         "backend/lib/tenantRevalidation.guard.test.js",
         "backend/lib/usersTenant.guard.test.js",
         "backend/scripts/verify-users-tenant.js"
       ],
-      "existingHttpTests": [],
+      "existingHttpTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
       "monoT1Tests": []
     },
     {
@@ -2425,7 +3308,7 @@
       "path": "/api/establishment-roles/assignable",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2061,
+      "line": 2081,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2456,6 +3339,7 @@
       "validationSignals": [],
       "handlerAuthz": [],
       "repositoryCalls": [
+        "getClientsStore",
         "listEstablishmentRoles"
       ],
       "errorStatuses": [],
@@ -2463,8 +3347,12 @@
         "level": "MOYEN",
         "reason": "lecture de données d'un domaine critique"
       },
-      "existingTests": [],
-      "existingHttpTests": [],
+      "existingTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
+      "existingHttpTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
       "monoT1Tests": []
     },
     {
@@ -2472,7 +3360,7 @@
       "path": "/api/users/:id/reset-password",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3450,
+      "line": 3522,
       "family": "B. Utilisateurs et rôles",
       "authenticated": true,
       "middlewares": [
@@ -2500,6 +3388,7 @@
       ],
       "repositoryCalls": [
         "createTxScope",
+        "getClientsStore",
         "listClientsUsers",
         "resolveEffectivePermissions",
         "withTransaction"
@@ -2517,12 +3406,14 @@
       "existingTests": [
         "backend/lib/admin04UsersClosure.test.js",
         "backend/lib/communicationsPasswordReset.red.test.js",
+        "backend/lib/rbacProfilsAccountProtection.http.pg.test.js",
         "backend/lib/secAuth05RoleRevocation.http.pg.test.js",
         "backend/lib/usersTenant.guard.test.js",
         "backend/lib/usersTenant.http.pg.test.js",
         "backend/scripts/verify-communications-c4.js"
       ],
       "existingHttpTests": [
+        "backend/lib/rbacProfilsAccountProtection.http.pg.test.js",
         "backend/lib/secAuth05RoleRevocation.http.pg.test.js",
         "backend/lib/usersTenant.http.pg.test.js"
       ],
@@ -2533,7 +3424,7 @@
       "path": "/api/classes/:classCode/students",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1061,
+      "line": 1081,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -2578,6 +3469,7 @@
         "backend/lib/enrollmentTenant.guard.test.js",
         "backend/lib/enrollmentTenant.http.pg.test.js",
         "backend/lib/parentAttendanceIsolation.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/studentAdministrativeNotes.http.pg.test.js",
         "backend/lib/studentGeneralCountersUpgrade.pg.test.js",
         "backend/lib/tenantRevalidation.guard.test.js",
@@ -2586,6 +3478,7 @@
       "existingHttpTests": [
         "backend/lib/enrollmentTenant.http.pg.test.js",
         "backend/lib/parentAttendanceIsolation.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/studentAdministrativeNotes.http.pg.test.js",
         "backend/lib/studentGeneralCountersUpgrade.pg.test.js"
       ],
@@ -2598,7 +3491,7 @@
       "path": "/api/classes/:classCode/students",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1087,
+      "line": 1107,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -2638,6 +3531,7 @@
         "backend/lib/enrollmentTenant.guard.test.js",
         "backend/lib/enrollmentTenant.http.pg.test.js",
         "backend/lib/parentAttendanceIsolation.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/studentAdministrativeNotes.http.pg.test.js",
         "backend/lib/studentGeneralCountersUpgrade.pg.test.js",
         "backend/lib/tenantRevalidation.guard.test.js",
@@ -2646,6 +3540,7 @@
       "existingHttpTests": [
         "backend/lib/enrollmentTenant.http.pg.test.js",
         "backend/lib/parentAttendanceIsolation.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/studentAdministrativeNotes.http.pg.test.js",
         "backend/lib/studentGeneralCountersUpgrade.pg.test.js"
       ],
@@ -2658,7 +3553,7 @@
       "path": "/api/parents/identity",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4158,
+      "line": 4261,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -2699,7 +3594,7 @@
       "path": "/api/parents/link",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4180,
+      "line": 4283,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -2731,8 +3626,12 @@
         "level": "ÉLEVÉ",
         "reason": "écriture sur un domaine critique"
       },
-      "existingTests": [],
-      "existingHttpTests": [],
+      "existingTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
+      "existingHttpTests": [
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
       "monoT1Tests": []
     },
     {
@@ -2740,7 +3639,7 @@
       "path": "/api/parents/relations",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4166,
+      "line": 4269,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -2800,7 +3699,7 @@
       "path": "/api/parents/relations/:relationId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4188,
+      "line": 4291,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -2842,7 +3741,7 @@
       "path": "/api/student-cards",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2427,
+      "line": 2489,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -2876,7 +3775,9 @@
       "existingTests": [
         "backend/lib/platformPersonalDataGuard.test.js",
         "backend/lib/rollCallOfflinePack.http.pg.test.js",
+        "backend/lib/rollCallOfflinePartial.http.pg.test.js",
         "backend/lib/rollCallOfflineSync.http.pg.test.js",
+        "backend/lib/rollCallRoles.http.pg.test.js",
         "backend/lib/studentAccessCards.attendance.pg.test.js",
         "backend/lib/studentAccessCards.finance.pg.test.js",
         "backend/lib/studentAccessCards.http.pg.test.js",
@@ -2890,7 +3791,9 @@
       ],
       "existingHttpTests": [
         "backend/lib/rollCallOfflinePack.http.pg.test.js",
+        "backend/lib/rollCallOfflinePartial.http.pg.test.js",
         "backend/lib/rollCallOfflineSync.http.pg.test.js",
+        "backend/lib/rollCallRoles.http.pg.test.js",
         "backend/lib/studentAccessCards.attendance.pg.test.js",
         "backend/lib/studentAccessCards.finance.pg.test.js",
         "backend/lib/studentAccessCards.http.pg.test.js",
@@ -2907,7 +3810,7 @@
       "path": "/api/student-cards/:id/lost",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2512,
+      "line": 2574,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -2958,7 +3861,7 @@
       "path": "/api/student-cards/:id/nfc-confirm",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2503,
+      "line": 2565,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3002,7 +3905,7 @@
       "path": "/api/student-cards/:id/nfc-provision",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2485,
+      "line": 2547,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3042,7 +3945,7 @@
       "path": "/api/student-cards/:id/nfc-provision/confirm",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2494,
+      "line": 2556,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3082,7 +3985,7 @@
       "path": "/api/student-cards/:id/nfc-recover",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2463,
+      "line": 2525,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3126,7 +4029,7 @@
       "path": "/api/student-cards/:id/nfc-reencode",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2453,
+      "line": 2515,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3170,7 +4073,7 @@
       "path": "/api/student-cards/:id/nfc-retry",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2443,
+      "line": 2505,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3214,7 +4117,7 @@
       "path": "/api/student-cards/:id/replace",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2604,
+      "line": 2666,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3280,7 +4183,7 @@
       "path": "/api/student-cards/:id/revoke",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2527,
+      "line": 2589,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3335,7 +4238,7 @@
       "path": "/api/student-cards/capabilities",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2542,
+      "line": 2604,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3347,6 +4250,7 @@
       ],
       "unknownPermissionKeys": [],
       "requiredPermissions": [
+        "Présences — Effectuer l'appel (NFC/QR):CREATE",
         "Présences:CREATE",
         "Présences:UPDATE"
       ],
@@ -3371,9 +4275,11 @@
       },
       "existingTests": [
         "backend/lib/platformPersonalDataGuard.test.js",
+        "backend/lib/rollCallRoles.http.pg.test.js",
         "backend/lib/studentAccessCards.scan.http.pg.test.js"
       ],
       "existingHttpTests": [
+        "backend/lib/rollCallRoles.http.pg.test.js",
         "backend/lib/studentAccessCards.scan.http.pg.test.js"
       ],
       "monoT1Tests": []
@@ -3383,7 +4289,7 @@
       "path": "/api/student-cards/entries",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2855,
+      "line": 2927,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3421,7 +4327,7 @@
       "path": "/api/student-cards/entry-scan",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2813,
+      "line": 2885,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3465,7 +4371,7 @@
       "path": "/api/student-cards/nfc-diagnose",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2474,
+      "line": 2536,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3507,10 +4413,10 @@
     },
     {
       "method": "GET",
-      "path": "/api/student-cards/roll-call/offline/v1/pack",
+      "path": "/api/student-cards/roll-call/offline/v1/classes",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2735,
+      "line": 2816,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3518,20 +4424,13 @@
         "<anonyme>"
       ],
       "permissionKeys": [
-        "GET /api/student-cards/roll-call/offline/v1/pack"
+        "GET /api/student-cards/roll-call/offline/v1/classes"
       ],
       "unknownPermissionKeys": [],
       "requiredPermissions": [
-        "Présences:CREATE",
-        "Présences:UPDATE"
+        "Présences — Effectuer l'appel (NFC/QR):CREATE"
       ],
-      "allowedRoles": [
-        "PREFET_ETUDES",
-        "PROVISEUR",
-        "SECRETARY",
-        "SUPERVISOR",
-        "TEACHER"
-      ],
+      "allowedRoles": [],
       "subscriptionFeatures": [],
       "tenantSignals": [],
       "validationSignals": [],
@@ -3543,10 +4442,50 @@
         "reason": "lecture de données d'un domaine critique"
       },
       "existingTests": [
-        "backend/lib/rollCallOfflinePack.http.pg.test.js"
+        "backend/lib/rollCallRoles.http.pg.test.js"
       ],
       "existingHttpTests": [
-        "backend/lib/rollCallOfflinePack.http.pg.test.js"
+        "backend/lib/rollCallRoles.http.pg.test.js"
+      ],
+      "monoT1Tests": []
+    },
+    {
+      "method": "GET",
+      "path": "/api/student-cards/roll-call/offline/v1/pack",
+      "pathIsRegExp": false,
+      "file": "backend/server.js",
+      "line": 2797,
+      "family": "C. Élèves et inscriptions",
+      "authenticated": true,
+      "middlewares": [
+        "requireAuth",
+        "<anonyme>"
+      ],
+      "permissionKeys": [
+        "GET /api/student-cards/roll-call/offline/v1/pack"
+      ],
+      "unknownPermissionKeys": [],
+      "requiredPermissions": [
+        "Présences — Effectuer l'appel (NFC/QR):CREATE"
+      ],
+      "allowedRoles": [],
+      "subscriptionFeatures": [],
+      "tenantSignals": [],
+      "validationSignals": [],
+      "handlerAuthz": [],
+      "repositoryCalls": [],
+      "errorStatuses": [],
+      "risk": {
+        "level": "MOYEN",
+        "reason": "lecture de données d'un domaine critique"
+      },
+      "existingTests": [
+        "backend/lib/rollCallOfflinePack.http.pg.test.js",
+        "backend/lib/rollCallRoles.http.pg.test.js"
+      ],
+      "existingHttpTests": [
+        "backend/lib/rollCallOfflinePack.http.pg.test.js",
+        "backend/lib/rollCallRoles.http.pg.test.js"
       ],
       "monoT1Tests": []
     },
@@ -3555,7 +4494,7 @@
       "path": "/api/student-cards/roll-call/offline/v1/sync",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2756,
+      "line": 2828,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3567,16 +4506,9 @@
       ],
       "unknownPermissionKeys": [],
       "requiredPermissions": [
-        "Présences:CREATE",
-        "Présences:UPDATE"
+        "Présences — Effectuer l'appel (NFC/QR):CREATE"
       ],
-      "allowedRoles": [
-        "PREFET_ETUDES",
-        "PROVISEUR",
-        "SECRETARY",
-        "SUPERVISOR",
-        "TEACHER"
-      ],
+      "allowedRoles": [],
       "subscriptionFeatures": [],
       "tenantSignals": [
         "assert*School/Tenant",
@@ -3595,10 +4527,14 @@
         "reason": "écriture sur un domaine critique"
       },
       "existingTests": [
-        "backend/lib/rollCallOfflineSync.http.pg.test.js"
+        "backend/lib/rollCallOfflinePartial.http.pg.test.js",
+        "backend/lib/rollCallOfflineSync.http.pg.test.js",
+        "backend/lib/rollCallRoles.http.pg.test.js"
       ],
       "existingHttpTests": [
-        "backend/lib/rollCallOfflineSync.http.pg.test.js"
+        "backend/lib/rollCallOfflinePartial.http.pg.test.js",
+        "backend/lib/rollCallOfflineSync.http.pg.test.js",
+        "backend/lib/rollCallRoles.http.pg.test.js"
       ],
       "monoT1Tests": []
     },
@@ -3607,7 +4543,7 @@
       "path": "/api/student-cards/roll-call/overview",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2723,
+      "line": 2785,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3656,7 +4592,7 @@
       "path": "/api/student-cards/roll-call/roster",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2684,
+      "line": 2746,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3705,7 +4641,7 @@
       "path": "/api/student-cards/roll-call/scan",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2670,
+      "line": 2732,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3754,7 +4690,7 @@
       "path": "/api/student-cards/roll-call/validate",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2698,
+      "line": 2760,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3803,7 +4739,7 @@
       "path": "/api/student-cards/scan",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2551,
+      "line": 2613,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3865,7 +4801,7 @@
       "path": "/api/student-cards/verify",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2291,
+      "line": 2338,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3920,7 +4856,7 @@
       "path": "/api/students",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2096,
+      "line": 2120,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -3967,6 +4903,8 @@
         "backend/lib/enrollmentTenant.http.pg.test.js",
         "backend/lib/financeLiveRbac.http.pg.test.js",
         "backend/lib/platformPersonalDataGuard.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rollCallRoles.http.pg.test.js",
         "backend/lib/schoolAccessRequestGuard.test.js",
         "backend/lib/secAuth04SessionBinding.http.pg.test.js",
         "backend/lib/secTenant01Attachment.http.pg.test.js",
@@ -3981,6 +4919,8 @@
       "existingHttpTests": [
         "backend/lib/enrollmentTenant.http.pg.test.js",
         "backend/lib/financeLiveRbac.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rollCallRoles.http.pg.test.js",
         "backend/lib/secAuth04SessionBinding.http.pg.test.js",
         "backend/lib/secTenant01Attachment.http.pg.test.js",
         "backend/lib/studentAdministrativeNotes.http.pg.test.js",
@@ -3999,7 +4939,7 @@
       "path": "/api/students/:id",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2985,
+      "line": 3057,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4043,6 +4983,7 @@
         "backend/lib/enrollmentTenant.guard.test.js",
         "backend/lib/enrollmentTenant.http.pg.test.js",
         "backend/lib/platformPersonalDataGuard.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/studentAdministrativeNotes.http.pg.test.js",
         "backend/lib/studentCardPhoto.http.pg.test.js",
         "backend/lib/studentEnrollmentC18.http.pg.test.js",
@@ -4052,6 +4993,7 @@
       ],
       "existingHttpTests": [
         "backend/lib/enrollmentTenant.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/studentAdministrativeNotes.http.pg.test.js",
         "backend/lib/studentCardPhoto.http.pg.test.js",
         "backend/lib/studentEnrollmentC18.http.pg.test.js"
@@ -4065,7 +5007,7 @@
       "path": "/api/students/:id",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2242,
+      "line": 2289,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4118,6 +5060,7 @@
         "backend/lib/enrollmentTenant.guard.test.js",
         "backend/lib/enrollmentTenant.http.pg.test.js",
         "backend/lib/platformPersonalDataGuard.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/studentAdministrativeNotes.http.pg.test.js",
         "backend/lib/studentCardPhoto.http.pg.test.js",
         "backend/lib/studentEnrollmentC18.http.pg.test.js",
@@ -4127,6 +5070,7 @@
       ],
       "existingHttpTests": [
         "backend/lib/enrollmentTenant.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/studentAdministrativeNotes.http.pg.test.js",
         "backend/lib/studentCardPhoto.http.pg.test.js",
         "backend/lib/studentEnrollmentC18.http.pg.test.js"
@@ -4140,7 +5084,7 @@
       "path": "/api/students/:id",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2947,
+      "line": 3019,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4184,6 +5128,7 @@
         "backend/lib/enrollmentTenant.guard.test.js",
         "backend/lib/enrollmentTenant.http.pg.test.js",
         "backend/lib/platformPersonalDataGuard.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/studentAdministrativeNotes.http.pg.test.js",
         "backend/lib/studentCardPhoto.http.pg.test.js",
         "backend/lib/studentEnrollmentC18.http.pg.test.js",
@@ -4193,6 +5138,7 @@
       ],
       "existingHttpTests": [
         "backend/lib/enrollmentTenant.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/studentAdministrativeNotes.http.pg.test.js",
         "backend/lib/studentCardPhoto.http.pg.test.js",
         "backend/lib/studentEnrollmentC18.http.pg.test.js"
@@ -4206,7 +5152,7 @@
       "path": "/api/students/:id/cards",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2415,
+      "line": 2469,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4237,7 +5183,9 @@
       ],
       "validationSignals": [],
       "handlerAuthz": [],
-      "repositoryCalls": [],
+      "repositoryCalls": [
+        "one"
+      ],
       "errorStatuses": [],
       "risk": {
         "level": "MOYEN",
@@ -4245,10 +5193,12 @@
       },
       "existingTests": [
         "backend/lib/platformPersonalDataGuard.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/studentAccessCards.http.pg.test.js",
         "backend/lib/studentCardBatchIssue.test.js"
       ],
       "existingHttpTests": [
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/studentAccessCards.http.pg.test.js"
       ],
       "monoT1Tests": []
@@ -4258,7 +5208,7 @@
       "path": "/api/students/:id/notes",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3018,
+      "line": 3090,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4307,7 +5257,7 @@
       "path": "/api/students/:id/payments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3286,
+      "line": 3358,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4358,7 +5308,7 @@
       "path": "/api/students/:id/presences",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3271,
+      "line": 3343,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4411,7 +5361,7 @@
       "path": "/api/students/:id/report",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3235,
+      "line": 3307,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4468,7 +5418,7 @@
       "path": "/api/students/:id/report.pdf",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3247,
+      "line": 3319,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4520,7 +5470,7 @@
       "path": "/api/students/:studentId/documents",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2133,
+      "line": 2170,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4560,9 +5510,11 @@
         "reason": "lecture de données d'un domaine critique"
       },
       "existingTests": [
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/studentCardPhoto.http.pg.test.js"
       ],
       "existingHttpTests": [
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/studentCardPhoto.http.pg.test.js"
       ],
       "monoT1Tests": []
@@ -4572,7 +5524,7 @@
       "path": "/api/students/:studentId/documents",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2145,
+      "line": 2184,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4581,26 +5533,19 @@
         "rawParser"
       ],
       "permissionKeys": [
-        "GET /api/students/:id"
+        "PATCH /api/students/:id"
       ],
       "unknownPermissionKeys": [],
       "requiredPermissions": [
         "ALL_PRIVILEGES",
-        "COUNTRY_PRIVILEGES",
         "Gérer élèves",
-        "Voir enfant",
-        "Voir élèves",
-        "Élèves:READ"
+        "Élèves:UPDATE"
       ],
       "allowedRoles": [
-        "PARENT",
         "PREFET_ETUDES",
         "PROVISEUR",
         "SCHOOL_ADMIN",
-        "SECRETARY",
-        "STUDENT",
-        "SUPERVISOR",
-        "TEACHER"
+        "SECRETARY"
       ],
       "subscriptionFeatures": [],
       "tenantSignals": [],
@@ -4613,9 +5558,11 @@
         "reason": "écriture sur un domaine critique"
       },
       "existingTests": [
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/studentCardPhoto.http.pg.test.js"
       ],
       "existingHttpTests": [
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/studentCardPhoto.http.pg.test.js"
       ],
       "monoT1Tests": []
@@ -4625,7 +5572,7 @@
       "path": "/api/students/:studentId/documents/:documentId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2189,
+      "line": 2234,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4633,26 +5580,19 @@
         "<anonyme>"
       ],
       "permissionKeys": [
-        "GET /api/students/:id"
+        "PATCH /api/students/:id"
       ],
       "unknownPermissionKeys": [],
       "requiredPermissions": [
         "ALL_PRIVILEGES",
-        "COUNTRY_PRIVILEGES",
         "Gérer élèves",
-        "Voir enfant",
-        "Voir élèves",
-        "Élèves:READ"
+        "Élèves:UPDATE"
       ],
       "allowedRoles": [
-        "PARENT",
         "PREFET_ETUDES",
         "PROVISEUR",
         "SCHOOL_ADMIN",
-        "SECRETARY",
-        "STUDENT",
-        "SUPERVISOR",
-        "TEACHER"
+        "SECRETARY"
       ],
       "subscriptionFeatures": [],
       "tenantSignals": [],
@@ -4677,7 +5617,7 @@
       "path": "/api/students/:studentId/documents/:documentId/file",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2206,
+      "line": 2252,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4727,7 +5667,7 @@
       "path": "/api/students/:studentId/documents/:documentId/verify",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2172,
+      "line": 2214,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4735,26 +5675,19 @@
         "<anonyme>"
       ],
       "permissionKeys": [
-        "GET /api/students/:id"
+        "PATCH /api/students/:id"
       ],
       "unknownPermissionKeys": [],
       "requiredPermissions": [
         "ALL_PRIVILEGES",
-        "COUNTRY_PRIVILEGES",
         "Gérer élèves",
-        "Voir enfant",
-        "Voir élèves",
-        "Élèves:READ"
+        "Élèves:UPDATE"
       ],
       "allowedRoles": [
-        "PARENT",
         "PREFET_ETUDES",
         "PROVISEUR",
         "SCHOOL_ADMIN",
-        "SECRETARY",
-        "STUDENT",
-        "SUPERVISOR",
-        "TEACHER"
+        "SECRETARY"
       ],
       "subscriptionFeatures": [],
       "tenantSignals": [],
@@ -4775,7 +5708,7 @@
       "path": "/api/students/:studentId/enrollments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2864,
+      "line": 2936,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4820,9 +5753,11 @@
       },
       "existingTests": [
         "backend/lib/enrollmentTenant.guard.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/studentEnrollmentC18.http.pg.test.js"
       ],
       "existingHttpTests": [
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/studentEnrollmentC18.http.pg.test.js"
       ],
       "monoT1Tests": []
@@ -4832,7 +5767,7 @@
       "path": "/api/students/:studentId/enrollments/:enrollmentId/assign-class",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2897,
+      "line": 2969,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4877,7 +5812,7 @@
       "path": "/api/students/:studentId/enrollments/:enrollmentId/close",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2931,
+      "line": 3003,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4922,7 +5857,7 @@
       "path": "/api/students/:studentId/enrollments/:enrollmentId/transfer",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2914,
+      "line": 2986,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -4967,7 +5902,7 @@
       "path": "/api/students/:studentId/enrollments/:enrollmentId/validate",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2882,
+      "line": 2954,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -5012,7 +5947,7 @@
       "path": "/api/students/:studentId/photo",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2227,
+      "line": 2274,
       "family": "C. Élèves et inscriptions",
       "authenticated": true,
       "middlewares": [
@@ -5064,7 +5999,7 @@
       "path": "/api/assignments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1376,
+      "line": 1396,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -5129,7 +6064,7 @@
       "path": "/api/assignments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1443,
+      "line": 1463,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -5187,7 +6122,7 @@
       "path": "/api/assignments/:assignmentId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1474,
+      "line": 1494,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -5229,10 +6164,12 @@
         "reason": "écriture sur un domaine critique"
       },
       "existingTests": [
-        "backend/lib/mobileSyncAssignments.http.pg.test.js"
+        "backend/lib/mobileSyncAssignments.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
       ],
       "existingHttpTests": [
-        "backend/lib/mobileSyncAssignments.http.pg.test.js"
+        "backend/lib/mobileSyncAssignments.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
       ],
       "monoT1Tests": []
     },
@@ -5241,7 +6178,7 @@
       "path": "/api/assignments/:assignmentId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1458,
+      "line": 1478,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -5284,10 +6221,12 @@
         "reason": "écriture sur un domaine critique"
       },
       "existingTests": [
-        "backend/lib/mobileSyncAssignments.http.pg.test.js"
+        "backend/lib/mobileSyncAssignments.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
       ],
       "existingHttpTests": [
-        "backend/lib/mobileSyncAssignments.http.pg.test.js"
+        "backend/lib/mobileSyncAssignments.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
       ],
       "monoT1Tests": []
     },
@@ -5296,7 +6235,7 @@
       "path": "/api/backoffice/report-cards",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2076,
+      "line": 2100,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -5344,7 +6283,7 @@
       "path": "/api/backoffice/report-cards",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2081,
+      "line": 2105,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -5387,7 +6326,7 @@
       "path": "/api/evaluation-types",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1679,
+      "line": 1699,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -5456,7 +6395,7 @@
       "path": "/api/evaluation-types",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1691,
+      "line": 1711,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -5512,7 +6451,7 @@
       "path": "/api/evaluation-types/:typeId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1705,
+      "line": 1725,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -5559,7 +6498,7 @@
       "path": "/api/evaluation-types/:typeId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1720,
+      "line": 1740,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -5606,7 +6545,7 @@
       "path": "/api/evaluations",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1328,
+      "line": 1348,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -5652,11 +6591,15 @@
         "backend/lib/courseSchedulesRbacLive.test.js",
         "backend/lib/evaluationClassResolution.http.pg.test.js",
         "backend/lib/notesEvaluationsRbacLive.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js",
         "backend/lib/routePermissionsCoverage.test.js",
         "backend/lib/subscriptionSuspendedAccess.http.pg.test.js"
       ],
       "existingHttpTests": [
         "backend/lib/evaluationClassResolution.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js",
         "backend/lib/subscriptionSuspendedAccess.http.pg.test.js"
       ],
       "monoT1Tests": [
@@ -5670,7 +6613,7 @@
       "path": "/api/evaluations",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1339,
+      "line": 1359,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -5709,11 +6652,15 @@
         "backend/lib/courseSchedulesRbacLive.test.js",
         "backend/lib/evaluationClassResolution.http.pg.test.js",
         "backend/lib/notesEvaluationsRbacLive.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js",
         "backend/lib/routePermissionsCoverage.test.js",
         "backend/lib/subscriptionSuspendedAccess.http.pg.test.js"
       ],
       "existingHttpTests": [
         "backend/lib/evaluationClassResolution.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js",
         "backend/lib/subscriptionSuspendedAccess.http.pg.test.js"
       ],
       "monoT1Tests": [
@@ -5727,7 +6674,7 @@
       "path": "/api/evaluations/:evaluationId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1357,
+      "line": 1377,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -5776,7 +6723,7 @@
       "path": "/api/exams",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1787,
+      "line": 1807,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -5826,7 +6773,7 @@
       "path": "/api/exams",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1792,
+      "line": 1812,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -5874,7 +6821,7 @@
       "path": "/api/exams/:examId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1798,
+      "line": 1818,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -5920,7 +6867,7 @@
       "path": "/api/exams/:examId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1803,
+      "line": 1823,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -5963,7 +6910,7 @@
       "path": "/api/exams/:examId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1821,
+      "line": 1841,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6007,7 +6954,7 @@
       "path": "/api/exams/:examId/cancel",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1815,
+      "line": 1835,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6050,7 +6997,7 @@
       "path": "/api/exams/:examId/validate",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1809,
+      "line": 1829,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6094,7 +7041,7 @@
       "path": "/api/notes",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3031,
+      "line": 3103,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6139,10 +7086,12 @@
         "backend/lib/prefetPresencesRbacLive.test.js",
         "backend/lib/presenceTenant.guard.test.js",
         "backend/lib/projectionSchoolScope.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/scripts/verify-demo-runtime-data.js",
         "backend/scripts/verify-presence-tenant.js"
       ],
       "existingHttpTests": [
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/scripts/verify-demo-runtime-data.js"
       ],
       "monoT1Tests": [
@@ -6154,7 +7103,7 @@
       "path": "/api/notes",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3108,
+      "line": 3180,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6201,10 +7150,12 @@
         "backend/lib/prefetPresencesRbacLive.test.js",
         "backend/lib/presenceTenant.guard.test.js",
         "backend/lib/projectionSchoolScope.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/scripts/verify-demo-runtime-data.js",
         "backend/scripts/verify-presence-tenant.js"
       ],
       "existingHttpTests": [
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/scripts/verify-demo-runtime-data.js"
       ],
       "monoT1Tests": [
@@ -6216,7 +7167,7 @@
       "path": "/api/presences",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3067,
+      "line": 3139,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6268,6 +7219,8 @@
         "backend/lib/presenceTenant.guard.test.js",
         "backend/lib/presenceTenant.http.pg.test.js",
         "backend/lib/projectionSchoolScope.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rollCallOfflinePartial.http.pg.test.js",
         "backend/lib/studentAccessCards.attendance.pg.test.js",
         "backend/lib/subscriptionSuspendedAccess.http.pg.test.js",
         "backend/scripts/verify-demo-runtime-data.js",
@@ -6279,6 +7232,8 @@
         "backend/lib/paginatedSchoolReads.http.pg.test.js",
         "backend/lib/parentAttendanceIsolation.http.pg.test.js",
         "backend/lib/presenceTenant.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rollCallOfflinePartial.http.pg.test.js",
         "backend/lib/studentAccessCards.attendance.pg.test.js",
         "backend/lib/subscriptionSuspendedAccess.http.pg.test.js",
         "backend/scripts/verify-demo-runtime-data.js"
@@ -6293,7 +7248,7 @@
       "path": "/api/presences",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3148,
+      "line": 3220,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6349,6 +7304,8 @@
         "backend/lib/presenceTenant.guard.test.js",
         "backend/lib/presenceTenant.http.pg.test.js",
         "backend/lib/projectionSchoolScope.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rollCallOfflinePartial.http.pg.test.js",
         "backend/lib/studentAccessCards.attendance.pg.test.js",
         "backend/lib/subscriptionSuspendedAccess.http.pg.test.js",
         "backend/scripts/verify-demo-runtime-data.js",
@@ -6360,6 +7317,8 @@
         "backend/lib/paginatedSchoolReads.http.pg.test.js",
         "backend/lib/parentAttendanceIsolation.http.pg.test.js",
         "backend/lib/presenceTenant.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rollCallOfflinePartial.http.pg.test.js",
         "backend/lib/studentAccessCards.attendance.pg.test.js",
         "backend/lib/subscriptionSuspendedAccess.http.pg.test.js",
         "backend/scripts/verify-demo-runtime-data.js"
@@ -6374,7 +7333,7 @@
       "path": "/api/report-card-templates",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1850,
+      "line": 1870,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6424,7 +7383,7 @@
       "path": "/api/report-card-templates",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1855,
+      "line": 1875,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -6468,7 +7427,7 @@
       "path": "/api/report-card-templates/:templateId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1861,
+      "line": 1881,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -8219,7 +9178,7 @@
       "path": "/api/report-cards",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1827,
+      "line": 1847,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -8273,7 +9232,7 @@
       "path": "/api/report-cards/:cardId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1844,
+      "line": 1864,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -8315,7 +9274,7 @@
       "path": "/api/report-cards/:cardId/publish",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1838,
+      "line": 1858,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -8357,7 +9316,7 @@
       "path": "/api/report-cards/generate",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1832,
+      "line": 1852,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -8399,7 +9358,7 @@
       "path": "/api/v2/exams",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4992,
+      "line": 5095,
       "family": "D. Notes et présences",
       "authenticated": true,
       "middlewares": [
@@ -8451,7 +9410,7 @@
       "path": "/api/backoffice/finance/unpaid",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4724,
+      "line": 4827,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -8506,7 +9465,7 @@
       "path": "/api/backoffice/finance/unpaid/:studentId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4736,
+      "line": 4839,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -8553,7 +9512,7 @@
       "path": "/api/backoffice/finance/unpaid/:studentId/reminders",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4742,
+      "line": 4845,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -8604,7 +9563,7 @@
       "path": "/api/backoffice/finance/unpaid/:studentId/reminders",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4749,
+      "line": 4852,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -8651,7 +9610,7 @@
       "path": "/api/finance/catalog",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3641,
+      "line": 3744,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -8705,7 +9664,7 @@
       "path": "/api/finance/fee-grids",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3724,
+      "line": 3827,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -8765,7 +9724,7 @@
       "path": "/api/finance/fee-grids",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3730,
+      "line": 3833,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -8816,7 +9775,7 @@
       "path": "/api/finance/fee-grids/:gridId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3736,
+      "line": 3839,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -8871,7 +9830,7 @@
       "path": "/api/finance/fee-grids/:gridId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3747,
+      "line": 3850,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -8916,7 +9875,7 @@
       "path": "/api/finance/fee-grids/:gridId/activate",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3753,
+      "line": 3856,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -8961,7 +9920,7 @@
       "path": "/api/finance/fee-grids/:gridId/apply",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3765,
+      "line": 3868,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9006,7 +9965,7 @@
       "path": "/api/finance/fee-grids/:gridId/deactivate",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3759,
+      "line": 3862,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9051,7 +10010,7 @@
       "path": "/api/finance/payment-methods",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3646,
+      "line": 3749,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9102,7 +10061,7 @@
       "path": "/api/finance/payment-methods",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3651,
+      "line": 3754,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9144,7 +10103,7 @@
       "path": "/api/finance/payment-statuses",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3657,
+      "line": 3760,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9197,7 +10156,7 @@
       "path": "/api/finance/payment-statuses",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3663,
+      "line": 3766,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9243,7 +10202,7 @@
       "path": "/api/finance/payment-statuses/:statusId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3671,
+      "line": 3774,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9299,7 +10258,7 @@
       "path": "/api/finance/payment-student-options",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3636,
+      "line": 3739,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9353,7 +10312,7 @@
       "path": "/api/finance/reconcile-payment-allocations",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3789,
+      "line": 3892,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9394,7 +10353,7 @@
       "path": "/api/finance/student-fees",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3779,
+      "line": 3882,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9456,7 +10415,7 @@
       "path": "/api/finance/student-fees/:obligationId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3799,
+      "line": 3902,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9510,7 +10469,7 @@
       "path": "/api/finance/student-fees/:obligationId/adjust",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3805,
+      "line": 3908,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9553,7 +10512,7 @@
       "path": "/api/payments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3579,
+      "line": 3682,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9623,7 +10582,7 @@
       "path": "/api/payments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3596,
+      "line": 3699,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9687,7 +10646,7 @@
       "path": "/api/payments/:paymentId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3611,
+      "line": 3714,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9746,7 +10705,7 @@
       "path": "/api/payments/:paymentId/cancel",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3617,
+      "line": 3720,
       "family": "E. Finance",
       "authenticated": true,
       "middlewares": [
@@ -9798,7 +10757,7 @@
       "path": "/api/backoffice/announcements",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4330,
+      "line": 4433,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -9858,7 +10817,7 @@
       "path": "/api/backoffice/announcements",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4335,
+      "line": 4438,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -9915,7 +10874,7 @@
       "path": "/api/backoffice/announcements/:announcementId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4366,
+      "line": 4469,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -9968,7 +10927,7 @@
       "path": "/api/backoffice/announcements/:announcementId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4381,
+      "line": 4484,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10018,7 +10977,7 @@
       "path": "/api/backoffice/announcements/:announcementId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4386,
+      "line": 4489,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10068,7 +11027,7 @@
       "path": "/api/backoffice/announcements/:announcementId/read",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4371,
+      "line": 4474,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10119,7 +11078,7 @@
       "path": "/api/backoffice/announcements/attachments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4348,
+      "line": 4451,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10164,7 +11123,7 @@
       "path": "/api/backoffice/announcements/audience-options",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4325,
+      "line": 4428,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10212,7 +11171,7 @@
       "path": "/api/backoffice/announcements/unread-count",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4320,
+      "line": 4423,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10263,7 +11222,7 @@
       "path": "/api/backoffice/communications/attachments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4295,
+      "line": 4398,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10311,7 +11270,7 @@
       "path": "/api/backoffice/communications/attachments/:attachmentId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4313,
+      "line": 4416,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10362,7 +11321,7 @@
       "path": "/api/backoffice/communications/deliveries/health",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4476,
+      "line": 4579,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10412,7 +11371,7 @@
       "path": "/api/backoffice/conversations",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4245,
+      "line": 4348,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10467,7 +11426,7 @@
       "path": "/api/backoffice/conversations",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4250,
+      "line": 4353,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10520,7 +11479,7 @@
       "path": "/api/backoffice/conversations/:conversationId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4267,
+      "line": 4370,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10575,7 +11534,7 @@
       "path": "/api/backoffice/conversations/:conversationId/messages",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4272,
+      "line": 4375,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10628,7 +11587,7 @@
       "path": "/api/backoffice/conversations/:conversationId/messages",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4277,
+      "line": 4380,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10679,7 +11638,7 @@
       "path": "/api/backoffice/internal-notifications",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4488,
+      "line": 4591,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10731,7 +11690,7 @@
       "path": "/api/backoffice/internal-notifications",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4493,
+      "line": 4596,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10780,7 +11739,7 @@
       "path": "/api/backoffice/internal-notifications/:notificationId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4537,
+      "line": 4640,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10831,7 +11790,7 @@
       "path": "/api/backoffice/internal-notifications/:notificationId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4551,
+      "line": 4654,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10882,7 +11841,7 @@
       "path": "/api/backoffice/internal-notifications/:notificationId/read",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4544,
+      "line": 4647,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10933,7 +11892,7 @@
       "path": "/api/backoffice/internal-notifications/attachments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4504,
+      "line": 4607,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -10978,7 +11937,7 @@
       "path": "/api/backoffice/internal-notifications/attachments/:attachmentId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4523,
+      "line": 4626,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11025,7 +11984,7 @@
       "path": "/api/backoffice/internal-notifications/unread-count",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4471,
+      "line": 4574,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11076,7 +12035,7 @@
       "path": "/api/backoffice/messages",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4213,
+      "line": 4316,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11137,7 +12096,7 @@
       "path": "/api/backoffice/messages",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4218,
+      "line": 4321,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11196,7 +12155,7 @@
       "path": "/api/backoffice/messages/:messageId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4208,
+      "line": 4311,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11253,7 +12212,7 @@
       "path": "/api/backoffice/messages/:messageId/read",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4235,
+      "line": 4338,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11308,7 +12267,7 @@
       "path": "/api/backoffice/messages/recipients",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4203,
+      "line": 4306,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11359,7 +12318,7 @@
       "path": "/api/backoffice/messages/unread-count",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4198,
+      "line": 4301,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11412,7 +12371,7 @@
       "path": "/api/backoffice/notifications",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3832,
+      "line": 3935,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11460,7 +12419,7 @@
       "path": "/api/backoffice/notifications",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3861,
+      "line": 3964,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11506,7 +12465,7 @@
       "path": "/api/backoffice/notifications/:notificationId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3867,
+      "line": 3970,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11546,7 +12505,7 @@
       "path": "/api/backoffice/platform-announcements",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4401,
+      "line": 4504,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11598,7 +12557,7 @@
       "path": "/api/backoffice/platform-announcements",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4406,
+      "line": 4509,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11641,7 +12600,7 @@
       "path": "/api/backoffice/platform-announcements/:announcementId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4448,
+      "line": 4551,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11692,7 +12651,7 @@
       "path": "/api/backoffice/platform-announcements/:announcementId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4462,
+      "line": 4565,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11730,7 +12689,7 @@
       "path": "/api/backoffice/platform-announcements/:announcementId/read",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4453,
+      "line": 4556,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11781,7 +12740,7 @@
       "path": "/api/backoffice/platform-announcements/attachments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4423,
+      "line": 4526,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11820,7 +12779,7 @@
       "path": "/api/backoffice/platform-announcements/attachments/:attachmentId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4441,
+      "line": 4544,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11867,7 +12826,7 @@
       "path": "/api/backoffice/platform-announcements/unread-count",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4396,
+      "line": 4499,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11918,7 +12877,7 @@
       "path": "/api/mobile/push-devices",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 651,
+      "line": 668,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11955,7 +12914,7 @@
       "path": "/api/mobile/push-devices/current",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 661,
+      "line": 678,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -11990,7 +12949,7 @@
       "path": "/api/mobile/push-devices/test",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 669,
+      "line": 686,
       "family": "F. Communication",
       "authenticated": true,
       "middlewares": [
@@ -12029,7 +12988,7 @@
       "path": "/api/academic-config",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1489,
+      "line": 1509,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -12089,7 +13048,7 @@
       "path": "/api/academic-config",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1535,
+      "line": 1555,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -12141,7 +13100,7 @@
       "path": "/api/academic-periods",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1602,
+      "line": 1622,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -12188,7 +13147,7 @@
       "path": "/api/backoffice/bulletin-design/preview",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4785,
+      "line": 4888,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -12226,7 +13185,7 @@
       "path": "/api/backoffice/education-class-groups",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1954,
+      "line": 1974,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -12272,7 +13231,7 @@
       "path": "/api/backoffice/education-class-groups",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1967,
+      "line": 1987,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -12311,7 +13270,7 @@
       "path": "/api/backoffice/education-class-groups/:groupId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1973,
+      "line": 1993,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -12350,7 +13309,7 @@
       "path": "/api/backoffice/education-class-groups/:groupId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1979,
+      "line": 1999,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -12389,7 +13348,7 @@
       "path": "/api/backoffice/education-levels",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1890,
+      "line": 1910,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -12435,7 +13394,7 @@
       "path": "/api/backoffice/education-levels",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1903,
+      "line": 1923,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -12474,7 +13433,7 @@
       "path": "/api/backoffice/education-levels/:levelId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1909,
+      "line": 1929,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -12513,7 +13472,7 @@
       "path": "/api/backoffice/education-levels/:levelId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1915,
+      "line": 1935,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -12552,7 +13511,7 @@
       "path": "/api/backoffice/education-reference/labels",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1985,
+      "line": 2005,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -12591,7 +13550,7 @@
       "path": "/api/backoffice/education-streams",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1921,
+      "line": 1941,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -12637,7 +13596,7 @@
       "path": "/api/backoffice/education-streams",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1936,
+      "line": 1956,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -12676,7 +13635,7 @@
       "path": "/api/backoffice/education-streams/:streamId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1942,
+      "line": 1962,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -12715,7 +13674,7 @@
       "path": "/api/backoffice/education-streams/:streamId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1948,
+      "line": 1968,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -12754,7 +13713,7 @@
       "path": "/api/backoffice/import/students/validate",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4627,
+      "line": 4730,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -12799,7 +13758,7 @@
       "path": "/api/backoffice/planning-exams",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2066,
+      "line": 2090,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -12846,7 +13805,7 @@
       "path": "/api/backoffice/planning-exams",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2071,
+      "line": 2095,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -12890,7 +13849,7 @@
       "path": "/api/backoffice/state",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4775,
+      "line": 4878,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -12923,7 +13882,7 @@
       "path": "/api/backoffice/state",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4780,
+      "line": 4883,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -12956,7 +13915,7 @@
       "path": "/api/classes",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 791,
+      "line": 811,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13010,14 +13969,20 @@
         "reason": "lecture hors domaines critiques"
       },
       "existingTests": [
+        "backend/db/tenantIntegrityFinal.pg.test.js",
         "backend/lib/parentAttendanceIsolation.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rollCallRoles.http.pg.test.js",
         "backend/lib/secTenant02SchoolIdentity.http.pg.test.js",
         "backend/lib/subscriptionAccessState.http.pg.test.js",
         "backend/scripts/verify-demo-entry-api.js",
         "backend/scripts/verify-demo-runtime-data.js"
       ],
       "existingHttpTests": [
+        "backend/db/tenantIntegrityFinal.pg.test.js",
         "backend/lib/parentAttendanceIsolation.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rollCallRoles.http.pg.test.js",
         "backend/lib/secTenant02SchoolIdentity.http.pg.test.js",
         "backend/lib/subscriptionAccessState.http.pg.test.js",
         "backend/scripts/verify-demo-entry-api.js",
@@ -13030,7 +13995,7 @@
       "path": "/api/classes",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 908,
+      "line": 928,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13075,14 +14040,20 @@
         "reason": "écriture hors domaines critiques"
       },
       "existingTests": [
+        "backend/db/tenantIntegrityFinal.pg.test.js",
         "backend/lib/parentAttendanceIsolation.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rollCallRoles.http.pg.test.js",
         "backend/lib/secTenant02SchoolIdentity.http.pg.test.js",
         "backend/lib/subscriptionAccessState.http.pg.test.js",
         "backend/scripts/verify-demo-entry-api.js",
         "backend/scripts/verify-demo-runtime-data.js"
       ],
       "existingHttpTests": [
+        "backend/db/tenantIntegrityFinal.pg.test.js",
         "backend/lib/parentAttendanceIsolation.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
+        "backend/lib/rollCallRoles.http.pg.test.js",
         "backend/lib/secTenant02SchoolIdentity.http.pg.test.js",
         "backend/lib/subscriptionAccessState.http.pg.test.js",
         "backend/scripts/verify-demo-entry-api.js",
@@ -13095,7 +14066,7 @@
       "path": "/api/classes/:classCode",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 924,
+      "line": 944,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13148,7 +14119,7 @@
       "path": "/api/classes/:classCode/head-teacher",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 990,
+      "line": 1010,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13203,7 +14174,7 @@
       "path": "/api/classes/:classCode/head-teacher",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 964,
+      "line": 984,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13258,7 +14229,7 @@
       "path": "/api/classes/:classCode/head-teacher/candidates",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 941,
+      "line": 961,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13315,7 +14286,7 @@
       "path": "/api/classes/:classCode/student-cards/batches",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2328,
+      "line": 2382,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13360,7 +14331,7 @@
       "path": "/api/classes/:classCode/student-cards/batches/:batchId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2345,
+      "line": 2399,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13405,7 +14376,7 @@
       "path": "/api/classes/:classCode/student-cards/batches/:batchId/abort",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2398,
+      "line": 2452,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13450,7 +14421,7 @@
       "path": "/api/classes/:classCode/student-cards/batches/:batchId/activate",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2380,
+      "line": 2434,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13495,7 +14466,7 @@
       "path": "/api/classes/:classCode/student-cards/batches/:batchId/receipt",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2362,
+      "line": 2416,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13540,7 +14511,7 @@
       "path": "/api/classes/:classCode/student-cards/preflight",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2315,
+      "line": 2362,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13575,8 +14546,12 @@
         "level": "FAIBLE",
         "reason": "lecture hors domaines critiques"
       },
-      "existingTests": [],
-      "existingHttpTests": [],
+      "existingTests": [
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js"
+      ],
+      "existingHttpTests": [
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js"
+      ],
       "monoT1Tests": []
     },
     {
@@ -13584,7 +14559,7 @@
       "path": "/api/course-schedule-replacements",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1280,
+      "line": 1300,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13627,7 +14602,7 @@
       "path": "/api/course-schedule-replacements",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1286,
+      "line": 1306,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13669,7 +14644,7 @@
       "path": "/api/course-schedule-replacements/:replacementId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1317,
+      "line": 1337,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13711,7 +14686,7 @@
       "path": "/api/course-schedule-replacements/:replacementId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1305,
+      "line": 1325,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13753,7 +14728,7 @@
       "path": "/api/course-schedule-replacements/options",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1274,
+      "line": 1294,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13795,7 +14770,7 @@
       "path": "/api/course-schedules",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1142,
+      "line": 1162,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13839,6 +14814,7 @@
         "backend/lib/planningTenant.guard.test.js",
         "backend/lib/planningTenant.http.pg.test.js",
         "backend/lib/projectionSchoolScope.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/routePermissionsCoverage.test.js",
         "backend/scripts/verify-demo-runtime-data.js",
         "backend/scripts/verify-planning-tenant.js"
@@ -13846,6 +14822,7 @@
       "existingHttpTests": [
         "backend/lib/mobileSyncCourseSchedules.http.pg.test.js",
         "backend/lib/planningTenant.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/scripts/verify-demo-runtime-data.js"
       ],
       "monoT1Tests": []
@@ -13855,7 +14832,7 @@
       "path": "/api/course-schedules",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1184,
+      "line": 1204,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13896,6 +14873,7 @@
         "backend/lib/planningTenant.guard.test.js",
         "backend/lib/planningTenant.http.pg.test.js",
         "backend/lib/projectionSchoolScope.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/routePermissionsCoverage.test.js",
         "backend/scripts/verify-demo-runtime-data.js",
         "backend/scripts/verify-planning-tenant.js"
@@ -13903,6 +14881,7 @@
       "existingHttpTests": [
         "backend/lib/mobileSyncCourseSchedules.http.pg.test.js",
         "backend/lib/planningTenant.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/scripts/verify-demo-runtime-data.js"
       ],
       "monoT1Tests": []
@@ -13912,7 +14891,7 @@
       "path": "/api/course-schedules/:scheduleId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1219,
+      "line": 1239,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -13965,7 +14944,7 @@
       "path": "/api/course-schedules/:scheduleId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1205,
+      "line": 1225,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14016,7 +14995,7 @@
       "path": "/api/courses",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1111,
+      "line": 1131,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14072,7 +15051,7 @@
       "path": "/api/courses",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1157,
+      "line": 1177,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14124,7 +15103,7 @@
       "path": "/api/courses/:courseId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1174,
+      "line": 1194,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14169,7 +15148,7 @@
       "path": "/api/courses/:courseId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1163,
+      "line": 1183,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14214,7 +15193,7 @@
       "path": "/api/education-reference/catalog",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1991,
+      "line": 2011,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14267,7 +15246,7 @@
       "path": "/api/education-reference/school-activation",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1999,
+      "line": 2019,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14315,7 +15294,7 @@
       "path": "/api/mobile-sync/l1/assignments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 854,
+      "line": 874,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14364,7 +15343,7 @@
       "path": "/api/mobile-sync/l1/classes",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 818,
+      "line": 838,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14425,7 +15404,7 @@
       "path": "/api/mobile-sync/l1/course-schedules",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 890,
+      "line": 910,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14472,7 +15451,7 @@
       "path": "/api/mobile-sync/l1/school-courses",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 872,
+      "line": 892,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14521,7 +15500,7 @@
       "path": "/api/mobile-sync/l1/students",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 836,
+      "line": 856,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14563,11 +15542,13 @@
       },
       "existingTests": [
         "backend/lib/dRevalidation.http.pg.test.js",
-        "backend/lib/mobileSyncStudents.http.pg.test.js"
+        "backend/lib/mobileSyncStudents.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js"
       ],
       "existingHttpTests": [
         "backend/lib/dRevalidation.http.pg.test.js",
-        "backend/lib/mobileSyncStudents.http.pg.test.js"
+        "backend/lib/mobileSyncStudents.http.pg.test.js",
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js"
       ],
       "monoT1Tests": []
     },
@@ -14576,7 +15557,7 @@
       "path": "/api/school-documents",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1867,
+      "line": 1887,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14628,7 +15609,7 @@
       "path": "/api/school-documents",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1872,
+      "line": 1892,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14675,7 +15656,7 @@
       "path": "/api/school-documents/:documentId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1878,
+      "line": 1898,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14717,7 +15698,7 @@
       "path": "/api/school-documents/:documentId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1884,
+      "line": 1904,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14759,7 +15740,7 @@
       "path": "/api/school-rooms",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1238,
+      "line": 1258,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14802,7 +15783,7 @@
       "path": "/api/school-rooms",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1244,
+      "line": 1264,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14844,7 +15825,7 @@
       "path": "/api/school-rooms/:roomId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1263,
+      "line": 1283,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14886,7 +15867,7 @@
       "path": "/api/school-rooms/:roomId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1251,
+      "line": 1271,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14928,7 +15909,7 @@
       "path": "/api/school-settings",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1578,
+      "line": 1598,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -14980,7 +15961,7 @@
       "path": "/api/school-settings",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1588,
+      "line": 1608,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15027,7 +16008,7 @@
       "path": "/api/teachers",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3296,
+      "line": 3368,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15094,7 +16075,7 @@
       "path": "/api/teachers",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3357,
+      "line": 3429,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15146,7 +16127,7 @@
       "path": "/api/teachers/:teacherCode",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3399,
+      "line": 3471,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15189,8 +16170,14 @@
         "level": "MOYEN",
         "reason": "écriture hors domaines critiques"
       },
-      "existingTests": [],
-      "existingHttpTests": [],
+      "existingTests": [
+        "backend/lib/rbacProfilsAccountProtection.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
+      "existingHttpTests": [
+        "backend/lib/rbacProfilsAccountProtection.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
       "monoT1Tests": []
     },
     {
@@ -15198,7 +16185,7 @@
       "path": "/api/teachers/:teacherCode",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3328,
+      "line": 3400,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15244,8 +16231,14 @@
         "level": "FAIBLE",
         "reason": "lecture hors domaines critiques"
       },
-      "existingTests": [],
-      "existingHttpTests": [],
+      "existingTests": [
+        "backend/lib/rbacProfilsAccountProtection.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
+      "existingHttpTests": [
+        "backend/lib/rbacProfilsAccountProtection.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
       "monoT1Tests": []
     },
     {
@@ -15253,7 +16246,7 @@
       "path": "/api/teachers/:teacherCode",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3364,
+      "line": 3436,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15295,8 +16288,14 @@
         "level": "MOYEN",
         "reason": "écriture hors domaines critiques"
       },
-      "existingTests": [],
-      "existingHttpTests": [],
+      "existingTests": [
+        "backend/lib/rbacProfilsAccountProtection.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
+      "existingHttpTests": [
+        "backend/lib/rbacProfilsAccountProtection.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
+      ],
       "monoT1Tests": []
     },
     {
@@ -15304,7 +16303,7 @@
       "path": "/api/v2/academic-years",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4940,
+      "line": 5043,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15358,7 +16357,7 @@
       "path": "/api/v2/academic-years",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4952,
+      "line": 5055,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15409,7 +16408,7 @@
       "path": "/api/v2/academic-years/:id",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4974,
+      "line": 5077,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15449,11 +16448,13 @@
         "backend/lib/academicYearTenant.guard.test.js",
         "backend/lib/academicYearTenant.http.pg.test.js",
         "backend/lib/academicYearsRbacLive.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js",
         "backend/lib/tenantRevalidation.guard.test.js",
         "backend/scripts/verify-academic-year-tenant.js"
       ],
       "existingHttpTests": [
-        "backend/lib/academicYearTenant.http.pg.test.js"
+        "backend/lib/academicYearTenant.http.pg.test.js",
+        "backend/lib/rbacProfilsSecurity.http.pg.test.js"
       ],
       "monoT1Tests": []
     },
@@ -15462,7 +16463,7 @@
       "path": "/api/v2/documents",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4998,
+      "line": 5101,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15513,7 +16514,7 @@
       "path": "/api/v2/reports/advanced",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 5063,
+      "line": 5166,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15565,7 +16566,7 @@
       "path": "/api/v2/school-setup/guided",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4901,
+      "line": 5004,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15606,7 +16607,7 @@
       "path": "/api/v2/school-setup/guided/complete",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4930,
+      "line": 5033,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15647,7 +16648,7 @@
       "path": "/api/v2/school-setup/guided/steps/:stepKey/complete",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4915,
+      "line": 5018,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15686,7 +16687,7 @@
       "path": "/api/v2/school-setup/status",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4888,
+      "line": 4991,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15731,7 +16732,7 @@
       "path": "/api/v2/subjects",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4829,
+      "line": 4932,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15800,7 +16801,7 @@
       "path": "/api/v2/subjects",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4856,
+      "line": 4959,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15857,7 +16858,7 @@
       "path": "/api/v2/subjects/:code",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4868,
+      "line": 4971,
       "family": "G. Pédagogie, planning et référentiels",
       "authenticated": true,
       "middlewares": [
@@ -15910,7 +16911,7 @@
       "path": "/api/audit",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4817,
+      "line": 4920,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -15954,7 +16955,7 @@
       "path": "/api/backoffice/countries",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3812,
+      "line": 3915,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16006,7 +17007,7 @@
       "path": "/api/backoffice/countries",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3837,
+      "line": 3940,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16054,7 +17055,7 @@
       "path": "/api/backoffice/countries/:code",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3843,
+      "line": 3946,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16093,7 +17094,7 @@
       "path": "/api/backoffice/dashboard-chart-config",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3983,
+      "line": 4086,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16131,7 +17132,7 @@
       "path": "/api/backoffice/dashboard-chart-config",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3988,
+      "line": 4091,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16169,7 +17170,7 @@
       "path": "/api/backoffice/establishment-documents",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2086,
+      "line": 2110,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16218,7 +17219,7 @@
       "path": "/api/backoffice/establishment-documents",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2091,
+      "line": 2115,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16261,7 +17262,7 @@
       "path": "/api/backoffice/establishments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4576,
+      "line": 4679,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16305,7 +17306,7 @@
       "path": "/api/backoffice/establishments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4593,
+      "line": 4696,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16352,7 +17353,7 @@
       "path": "/api/backoffice/establishments/:code",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4713,
+      "line": 4816,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16399,7 +17400,7 @@
       "path": "/api/backoffice/establishments/:code",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4587,
+      "line": 4690,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16449,7 +17450,7 @@
       "path": "/api/backoffice/establishments/:code",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4635,
+      "line": 4738,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16500,7 +17501,7 @@
       "path": "/api/backoffice/establishments/:code/activate",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4693,
+      "line": 4796,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16545,7 +17546,7 @@
       "path": "/api/backoffice/establishments/:code/logo",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4673,
+      "line": 4776,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16590,7 +17591,7 @@
       "path": "/api/backoffice/establishments/:code/logo",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4646,
+      "line": 4749,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16636,7 +17637,7 @@
       "path": "/api/backoffice/establishments/:code/subscription",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4582,
+      "line": 4685,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16680,7 +17681,7 @@
       "path": "/api/backoffice/establishments/:code/suspend",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4703,
+      "line": 4806,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16729,7 +17730,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/academic-config",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1497,
+      "line": 1517,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16781,7 +17782,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/academic-config",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1504,
+      "line": 1524,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16833,7 +17834,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/academic-periods",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1665,
+      "line": 1685,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16880,7 +17881,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/education-reference/catalog",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2008,
+      "line": 2028,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16932,7 +17933,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/education-reference/school-activation",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 2020,
+      "line": 2040,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -16978,7 +17979,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/evaluation-types",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1734,
+      "line": 1754,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17030,7 +18031,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/evaluation-types",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1745,
+      "line": 1765,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17077,7 +18078,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/evaluation-types/:typeId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1759,
+      "line": 1779,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17124,7 +18125,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/evaluation-types/:typeId/archive",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1774,
+      "line": 1794,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17171,7 +18172,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/notification-settings",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1639,
+      "line": 1659,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17222,7 +18223,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/notification-settings",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1649,
+      "line": 1669,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17269,7 +18270,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/notification-settings",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1657,
+      "line": 1677,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17316,7 +18317,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/school-settings",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1616,
+      "line": 1636,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17367,7 +18368,7 @@
       "path": "/api/backoffice/establishments/:schoolCode/school-settings",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1625,
+      "line": 1645,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17414,7 +18415,7 @@
       "path": "/api/backoffice/establishments/import",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4606,
+      "line": 4709,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17457,7 +18458,7 @@
       "path": "/api/backoffice/platform-compliance",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3827,
+      "line": 3930,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17496,7 +18497,7 @@
       "path": "/api/backoffice/subscription-access",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4558,
+      "line": 4661,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17551,7 +18552,7 @@
       "path": "/api/backoffice/subscription-discounts",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4018,
+      "line": 4121,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17592,7 +18593,7 @@
       "path": "/api/backoffice/subscription-discounts/:discountId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4024,
+      "line": 4127,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17633,7 +18634,7 @@
       "path": "/api/backoffice/subscription-offers",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3994,
+      "line": 4097,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17672,7 +18673,7 @@
       "path": "/api/backoffice/subscription-offers/:offerId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4000,
+      "line": 4103,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17711,7 +18712,7 @@
       "path": "/api/backoffice/subscription-payments",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4006,
+      "line": 4109,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17752,7 +18753,7 @@
       "path": "/api/backoffice/subscription-payments/:paymentId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 4012,
+      "line": 4115,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17793,7 +18794,7 @@
       "path": "/api/backoffice/subscriptions",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3817,
+      "line": 3920,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17836,7 +18837,7 @@
       "path": "/api/backoffice/subscriptions",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3849,
+      "line": 3952,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17877,7 +18878,7 @@
       "path": "/api/backoffice/subscriptions/:subscriptionId",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3855,
+      "line": 3958,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17922,7 +18923,7 @@
       "path": "/api/backoffice/trial-requests",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 3822,
+      "line": 3925,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17960,7 +18961,7 @@
       "path": "/api/dashboard/school-activities",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 768,
+      "line": 785,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -17993,7 +18994,7 @@
       "path": "/api/dashboard/school-kpis",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 777,
+      "line": 794,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18014,9 +19015,11 @@
         "reason": "authentifiée sans requirePermission ni contrôle détecté (périmètre du compte lui-même attendu)"
       },
       "existingTests": [
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/schoolDashboardKpis.liveRbac.http.pg.test.js"
       ],
       "existingHttpTests": [
+        "backend/lib/rbacProfilsMultiroleScope.http.pg.test.js",
         "backend/lib/schoolDashboardKpis.liveRbac.http.pg.test.js"
       ],
       "monoT1Tests": []
@@ -18026,7 +19029,7 @@
       "path": "/api/data-export",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 1566,
+      "line": 1586,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18072,7 +19075,7 @@
       "path": "/api/mvp/dashboard",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 5084,
+      "line": 5187,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18112,7 +19115,7 @@
       "path": "/api/mvp/readiness",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 5072,
+      "line": 5175,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18146,7 +19149,7 @@
       "path": "/api/mvp/snapshot",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 5078,
+      "line": 5181,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": true,
       "middlewares": [
@@ -18177,7 +19180,7 @@
       "path": "/api/public/trial-requests",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 584,
+      "line": 601,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": false,
       "middlewares": [
@@ -18214,7 +19217,7 @@
       "path": "/api/schools/:code",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 390,
+      "line": 407,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": false,
       "middlewares": [],
@@ -18235,9 +19238,11 @@
         "reason": "lecture hors domaines critiques"
       },
       "existingTests": [
+        "backend/db/tenantIntegrityFinal.pg.test.js",
         "backend/scripts/verify-runtime-bootstrap.js"
       ],
       "existingHttpTests": [
+        "backend/db/tenantIntegrityFinal.pg.test.js",
         "backend/scripts/verify-runtime-bootstrap.js"
       ],
       "monoT1Tests": [
@@ -18249,7 +19254,7 @@
       "path": "/api/schools/:code/logo",
       "pathIsRegExp": false,
       "file": "backend/server.js",
-      "line": 404,
+      "line": 421,
       "family": "H. Plateforme, établissements et abonnements",
       "authenticated": false,
       "middlewares": [],

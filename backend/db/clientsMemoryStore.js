@@ -288,10 +288,51 @@ function createClientsMemoryStore(seed = {}) {
       async lockUserById(id) {
         return this.getUserById(id);
       },
+      // RBAC-PROFILS-01 / S1 (D4) — mêmes primitives que le store PostgreSQL.
+      // Mémoire : exécution séquentielle, verrous sans objet.
+      async lockUsersForDelegation() {
+        return [];
+      },
+      async getDelegationActorState(id) {
+        const row = tables.users.find((user) => user.id === id);
+        if (row) {
+          return { id: row.id, status: row.status, school_id: row.school_id, profile_payload: row.profile_payload };
+        }
+        // Mode démo mémoire : les comptes amorcés vivent dans le dépôt racine
+        // (même source que la connexion). Aucun compte trouvé ⇒ null (refus).
+        const seeded = typeof store.findSeedActorAccount === "function" ? store.findSeedActorAccount(id) : null;
+        return seeded ?? null;
+      },
+      async lockDelegationRbacScopes() {
+        return undefined;
+      },
+      async listDelegationCatalogRows() {
+        const rolesStore = resolveEstablishmentRolesStore();
+        if (!rolesStore || typeof rolesStore.listRoles !== "function") return [];
+        const roles = await rolesStore.listRoles({ includeArchived: true });
+        return (roles ?? []).map((role) => ({
+          id: role.id,
+          role_code: role.roleCode ?? role.role_code,
+          role_name: role.roleName ?? role.role_name,
+          status: role.status,
+          school_assignable: role.schoolAssignable ?? role.school_assignable,
+        }));
+      },
+      delegationRepository() {
+        return store?.rootRepository || seed.rootRepository || null;
+      },
       async listActiveUserRoleKeys(userId) {
         return tables.userRoles
           .filter((row) => row.user_id === userId && row.status === "active" && !row.revoked_at)
           .map((row) => row.role_key);
+      },
+      /** RBAC-PROFILS-01 / S1-BIS : rôles actifs avec leur établissement (null = plateforme). */
+      async listActiveUserRoleScopes(userId) {
+        const uid = String(userId ?? "").trim();
+        if (!uid) return [];
+        return tables.userRoles
+          .filter((row) => String(row.user_id ?? "") === uid && row.status === "active" && !row.revoked_at)
+          .map((row) => ({ role_key: row.role_key, school_id: row.school_id ? String(row.school_id) : null }));
       },
       /** SEC-AUTH-05 — le compte a-t-il au moins un enregistrement user_roles (actif ou retiré) ? */
       async userHasRoleHistory(userId) {
@@ -1252,6 +1293,9 @@ function createClientsMemoryStore(seed = {}) {
   const txApi = bind();
   store = {
     bind,
+    async recordAuditDetached(entry) {
+      auditLog.push({ ...entry });
+    },
     getEstablishmentRolesStore: resolveEstablishmentRolesStore,
     getSchoolByCode: (code) => txApi.getSchoolByCode(code),
     getSchoolById: (id) => txApi.getSchoolById(id),
