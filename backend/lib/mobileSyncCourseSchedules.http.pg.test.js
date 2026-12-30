@@ -5,6 +5,7 @@
  * CourseSchedules L1 + régression GET /api/course-schedules (SELECT partagé).
  */
 const assert = require("node:assert/strict");
+const { declareCatalogRoles } = require("./rbacCatalogTestFixture");
 const { spawn } = require("node:child_process");
 const path = require("node:path");
 const { Pool } = require("pg");
@@ -331,6 +332,8 @@ async function main() {
     await grantRolePlanningRead(repo.pool, "TEACHER");
     await grantRolePlanningRead(repo.pool, "CUSTOM_ROLE");
     const fixture = await seedHttpFixture(repo.pool);
+    // RBAC-PROFILS-01 / S3 (S3-FIX-04) : rôles personnalisés déclarés au catalogue, comme par l'API.
+    await declareCatalogRoles(repo.pool, ["CUSTOM_ROLE"]);
 
     child = spawn(process.execPath, ["backend/server.js"], {
       cwd: ROOT,

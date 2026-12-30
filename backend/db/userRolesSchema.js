@@ -88,25 +88,27 @@ AS $$
 $$;
 `;
 
-function staticLabelMapSql(legacyExpr) {
+function staticLabelMapSql(legacyExpr, nullKeys = []) {
   const value = `upper(btrim(${legacyExpr}))`;
+  const archived = new Set(nullKeys);
+  // S3-FIX-03 : un libellé dont le rôle natif est archivé ne se résout plus (NULL).
   return `
-    WHEN ${value} = 'SUPER ADMINISTRATEUR SOMAFRIK' THEN 'SUPER_ADMIN'
-    WHEN ${value} = 'SUPER ADMINISTRATEUR OKAFRIK' THEN 'SUPER_ADMIN'
-    WHEN ${value} = 'ADMIN PAYS' THEN 'COUNTRY_ADMIN'
-    WHEN ${value} = 'ADMIN SCHOOL' THEN 'SCHOOL_ADMIN'
-    WHEN ${value} = 'PROVISEUR' THEN 'PROVISEUR'
-    WHEN ${value} = 'DIRECTEUR' THEN 'PRINCIPAL'
-    WHEN ${value} = 'PRÉFET DES ÉTUDES' THEN 'PREFET_ETUDES'
-    WHEN ${value} = 'PREFET DES ETUDES' THEN 'PREFET_ETUDES'
-    WHEN ${value} = 'ENSEIGNANT' THEN 'TEACHER'
-    WHEN ${value} = 'SECRÉTAIRE' THEN 'SECRETARY'
-    WHEN ${value} = 'SECRETAIRE' THEN 'SECRETARY'
-    WHEN ${value} = 'COMPTABLE' THEN 'ACCOUNTANT'
-    WHEN ${value} = 'PARENT' THEN 'PARENT'
-    WHEN ${value} = 'ÉLÈVE / ÉTUDIANT' THEN 'STUDENT'
-    WHEN ${value} = 'ELEVE / ETUDIANT' THEN 'STUDENT'
-    WHEN ${value} = 'SURVEILLANT' THEN 'SUPERVISOR'
+    WHEN ${value} = 'SUPER ADMINISTRATEUR SOMAFRIK' THEN ${archived.has('SUPER_ADMIN') ? "NULL" : "'SUPER_ADMIN'"}
+    WHEN ${value} = 'SUPER ADMINISTRATEUR OKAFRIK' THEN ${archived.has('SUPER_ADMIN') ? "NULL" : "'SUPER_ADMIN'"}
+    WHEN ${value} = 'ADMIN PAYS' THEN ${archived.has('COUNTRY_ADMIN') ? "NULL" : "'COUNTRY_ADMIN'"}
+    WHEN ${value} = 'ADMIN SCHOOL' THEN ${archived.has('SCHOOL_ADMIN') ? "NULL" : "'SCHOOL_ADMIN'"}
+    WHEN ${value} = 'PROVISEUR' THEN ${archived.has('PROVISEUR') ? "NULL" : "'PROVISEUR'"}
+    WHEN ${value} = 'DIRECTEUR' THEN ${archived.has('PRINCIPAL') ? "NULL" : "'PRINCIPAL'"}
+    WHEN ${value} = 'PRÉFET DES ÉTUDES' THEN ${archived.has('PREFET_ETUDES') ? "NULL" : "'PREFET_ETUDES'"}
+    WHEN ${value} = 'PREFET DES ETUDES' THEN ${archived.has('PREFET_ETUDES') ? "NULL" : "'PREFET_ETUDES'"}
+    WHEN ${value} = 'ENSEIGNANT' THEN ${archived.has('TEACHER') ? "NULL" : "'TEACHER'"}
+    WHEN ${value} = 'SECRÉTAIRE' THEN ${archived.has('SECRETARY') ? "NULL" : "'SECRETARY'"}
+    WHEN ${value} = 'SECRETAIRE' THEN ${archived.has('SECRETARY') ? "NULL" : "'SECRETARY'"}
+    WHEN ${value} = 'COMPTABLE' THEN ${archived.has('ACCOUNTANT') ? "NULL" : "'ACCOUNTANT'"}
+    WHEN ${value} = 'PARENT' THEN ${archived.has('PARENT') ? "NULL" : "'PARENT'"}
+    WHEN ${value} = 'ÉLÈVE / ÉTUDIANT' THEN ${archived.has('STUDENT') ? "NULL" : "'STUDENT'"}
+    WHEN ${value} = 'ELEVE / ETUDIANT' THEN ${archived.has('STUDENT') ? "NULL" : "'STUDENT'"}
+    WHEN ${value} = 'SURVEILLANT' THEN ${archived.has('SUPERVISOR') ? "NULL" : "'SUPERVISOR'"}
 `;
 }
 
@@ -199,42 +201,65 @@ const NATIVE_ROLE_CATALOG_NAMES = Object.freeze({
 const PROTECTED_ROLE_KEYS_SQL = "'SUPER_ADMIN', 'COUNTRY_ADMIN', 'SCHOOL_ADMIN'";
 
 /**
- * RBAC-PROFILS-01 / S3 (S3-FIX-03) — vrai si la clé résolue désigne au catalogue uniquement
- * des entrées archivées (par sa clé ou, pour un rôle natif, par son nom canonique). Les rôles
- * système protégés ne sont jamais archivables : jamais concernés.
+ * RBAC-PROFILS-01 / S3 (S3-FIX-03) — clés natives dont toutes les entrées du catalogue (par
+ * clé ou nom canonique) sont archivées. Sous-requête non corrélée : calculée une fois par
+ * instruction. Les rôles système protégés, jamais archivables, n'y figurent jamais. Une clé
+ * personnalisée n'est résolue que depuis une entrée active (catalogRoleCodeSql) : non concernée.
  */
-function catalogArchivedRoleKeySql(keyExpr) {
-  const nameCase = `CASE ${keyExpr} ${Object.entries(NATIVE_ROLE_CATALOG_NAMES)
-    .map(([key, name]) => `WHEN '${key}' THEN '${name.replace(/'/g, "''")}'`)
-    .join(" ")} END`;
-  const wanted = `somafrik_normalize_role_code(${keyExpr}), somafrik_normalize_role_code(${nameCase})`;
-  const designates = `(somafrik_normalize_role_code(er.role_code) IN (${wanted})
-          OR somafrik_normalize_role_code(er.role_name) IN (${wanted}))`;
+function archivedNativeRoleKeysSql() {
+  const natives = Object.entries(NATIVE_ROLE_CATALOG_NAMES)
+    .map(([key, name]) => `('${key}', '${name.replace(/'/g, "''")}')`)
+    .join(", ");
+  const designates = `(somafrik_normalize_role_code(er.role_code) IN (somafrik_normalize_role_code(native.role_key), somafrik_normalize_role_code(native.role_name))
+          OR somafrik_normalize_role_code(er.role_name) IN (somafrik_normalize_role_code(native.role_key), somafrik_normalize_role_code(native.role_name)))`;
   return `(
-    ${keyExpr} NOT IN (${PROTECTED_ROLE_KEYS_SQL})
-    AND EXISTS (SELECT 1 FROM establishment_roles er WHERE lower(btrim(er.status)) <> 'active' AND ${designates})
-    AND NOT EXISTS (SELECT 1 FROM establishment_roles er WHERE lower(btrim(er.status)) = 'active' AND ${designates})
+    SELECT native.role_key
+    FROM (VALUES ${natives}) AS native(role_key, role_name)
+    WHERE native.role_key NOT IN (${PROTECTED_ROLE_KEYS_SQL})
+      AND EXISTS (SELECT 1 FROM establishment_roles er WHERE lower(btrim(er.status)) <> 'active' AND ${designates})
+      AND NOT EXISTS (SELECT 1 FROM establishment_roles er WHERE lower(btrim(er.status)) = 'active' AND ${designates})
   )`;
 }
 
+/** Liste des clés natives archivées (validée contre la liste blanche ; jamais un rôle protégé). */
+function archivedNativeKeyList(keys) {
+  const protectedKeys = new Set(["SUPER_ADMIN", "COUNTRY_ADMIN", "SCHOOL_ADMIN"]);
+  return [...new Set((keys || []).map((key) => String(key ?? "").trim().toUpperCase()))]
+    .filter((key) => Object.prototype.hasOwnProperty.call(NATIVE_ROLE_CATALOG_NAMES, key) && !protectedKeys.has(key))
+    .sort();
+}
+
+/** Requête autonome : clés natives archivées (lue une fois au démarrage, avant le backfill). */
+const ARCHIVED_NATIVE_ROLE_KEYS_SQL = `SELECT role_key FROM ${archivedNativeRoleKeysSql()} AS archived_native(role_key) ORDER BY role_key`;
+
 /**
  * Clé canonique d'un rôle hérité (users.role, secondaryRoles). S3-FIX-03 : catalogue présent,
- * une clé désignant seulement des entrées archivées (rôle natif compris, résolu avant le
- * catalogue) devient NULL : aucun backfill, aucun seed ne recrée une affectation archivée.
+ * une clé native (résolue avant le catalogue) dont toutes les entrées sont archivées devient
+ * NULL : aucun backfill, aucun seed ne recrée une affectation archivée.
+ *
+ * `archivedNativeRoleKeys` : liste lue une fois au démarrage (ARCHIVED_NATIVE_ROLE_KEYS_SQL),
+ * injectée comme constante (aucun coût par ligne). Absente (appel sans lecture préalable) :
+ * repli sûr sur la sous-requête équivalente, évaluée par la base.
  */
-function mapLegacyRoleKeySql(legacyExpr, catalogAvailable) {
+function mapLegacyRoleKeySql(legacyExpr, catalogAvailable, { archivedNativeRoleKeys } = {}) {
   const catalogElse = catalogAvailable ? catalogRoleCodeSql(legacyExpr) : "NULL";
-  const resolved = `CASE
-    WHEN upper(btrim(${legacyExpr})) IN (${KNOWN_ROLE_KEYS_SQL}) THEN upper(btrim(${legacyExpr}))
-    ${staticLabelMapSql(legacyExpr)}
-    ELSE ${catalogElse}
-  END`;
-  if (!catalogAvailable) return resolved;
-  return `(
-    SELECT CASE WHEN legacy_map.role_key IS NOT NULL AND ${catalogArchivedRoleKeySql("legacy_map.role_key")} THEN NULL
-                ELSE legacy_map.role_key END
+  if (catalogAvailable && !Array.isArray(archivedNativeRoleKeys)) {
+    const resolved = mapLegacyRoleKeySql(legacyExpr, true, { archivedNativeRoleKeys: [] });
+    return `(
+    SELECT CASE WHEN legacy_map.role_key IN ${archivedNativeRoleKeysSql()} THEN NULL ELSE legacy_map.role_key END
     FROM (SELECT (${resolved}) AS role_key) AS legacy_map
   )`;
+  }
+  const archived = catalogAvailable ? archivedNativeKeyList(archivedNativeRoleKeys) : [];
+  const knownKey = `upper(btrim(${legacyExpr}))`;
+  const knownBranch = archived.length
+    ? `CASE WHEN ${knownKey} IN (${archived.map((key) => `'${key}'`).join(", ")}) THEN NULL ELSE ${knownKey} END`
+    : knownKey;
+  return `CASE
+    WHEN ${knownKey} IN (${KNOWN_ROLE_KEYS_SQL}) THEN ${knownBranch}
+    ${staticLabelMapSql(legacyExpr, archived)}
+    ELSE ${catalogElse}
+  END`;
 }
 
 function inventoryUnknownUsersRoleSql(catalogAvailable) {
@@ -314,8 +339,8 @@ function notExplicitlyRevokedSql(userIdExpr, schoolIdExpr, roleKeyExpr) {
   )`;
 }
 
-function backfillFromUsersRoleSql(catalogAvailable) {
-  const mappedRole = mapLegacyRoleKeySql("u.role", catalogAvailable);
+function backfillFromUsersRoleSql(catalogAvailable, { archivedNativeRoleKeys } = {}) {
+  const mappedRole = mapLegacyRoleKeySql("u.role", catalogAvailable, { archivedNativeRoleKeys });
   return `
 INSERT INTO user_roles (user_id, school_id, role_key, granted_at, status)
 SELECT
@@ -341,8 +366,8 @@ ON CONFLICT DO NOTHING
  * Un libellé non canonique (ex. rôle démo sans correspondance catalogue) est ignoré,
  * jamais deviné. school_id = users.school_id (NULL pour un rôle plateforme).
  */
-function seedDeterministicUserRolesSql(catalogAvailable, { scopeSql = null } = {}) {
-  const mappedRole = mapLegacyRoleKeySql("u.role", catalogAvailable);
+function seedDeterministicUserRolesSql(catalogAvailable, { scopeSql = null, archivedNativeRoleKeys } = {}) {
+  const mappedRole = mapLegacyRoleKeySql("u.role", catalogAvailable, { archivedNativeRoleKeys });
   // #1219 : le seed démo borne l'écriture aux comptes dont il est la source (provenance).
   const scope = scopeSql ? `\n  AND ${scopeSql}` : "";
   return `
@@ -361,8 +386,8 @@ ON CONFLICT DO NOTHING
 `;
 }
 
-function missingMappedUserRolesSql(catalogAvailable, { scopeSql = null } = {}) {
-  const mappedRole = mapLegacyRoleKeySql("u.role", catalogAvailable);
+function missingMappedUserRolesSql(catalogAvailable, { scopeSql = null, archivedNativeRoleKeys } = {}) {
+  const mappedRole = mapLegacyRoleKeySql("u.role", catalogAvailable, { archivedNativeRoleKeys });
   const scope = scopeSql ? `\n  AND ${scopeSql}` : "";
   return `
 SELECT u.id::text AS user_id, u.user_code, u.role, (${mappedRole}) AS role_key
@@ -386,8 +411,8 @@ LIMIT 50
 `;
 }
 
-function backfillFromSecondaryRolesSql(catalogAvailable) {
-  const mappedRole = mapLegacyRoleKeySql("elem", catalogAvailable);
+function backfillFromSecondaryRolesSql(catalogAvailable, { archivedNativeRoleKeys } = {}) {
+  const mappedRole = mapLegacyRoleKeySql("elem", catalogAvailable, { archivedNativeRoleKeys });
   return `
 INSERT INTO user_roles (user_id, school_id, role_key, granted_at, status)
 SELECT
@@ -421,6 +446,7 @@ const BACKFILL_FROM_USERS_ROLE_SQL = backfillFromUsersRoleSql(false);
 const BACKFILL_FROM_SECONDARY_ROLES_SQL = backfillFromSecondaryRolesSql(false);
 
 module.exports = {
+  ARCHIVED_NATIVE_ROLE_KEYS_SQL,
   USER_ROLES_ACTIVE_NORMALIZED_KEY_INDEX_SQL,
   USER_ROLES_PRELOCK_SCHEMA_SQL,
   STUDENT_ROLE_LOCK_TRIGGER_SQL,

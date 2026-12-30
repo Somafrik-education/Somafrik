@@ -11,6 +11,7 @@ const path = require("node:path");
 const { Pool } = require("pg");
 const { prepareDelegationPgFixture } = require("./delegationPgTestFixture");
 const { createClientsPgStore } = require("../db/clientsPgStore");
+const { createEstablishmentRolesPgStore } = require("../db/establishmentRolesPgStore");
 const { PostgresRepository } = require("../db/postgresRepository");
 const { createTxAdapter } = require("../db/txAdapter");
 const { USER_ROLES_SCHEMA_SQL } = require("../db/userRolesSchema");
@@ -70,6 +71,11 @@ function createRepository(pool) {
     },
     createTransactionalClientsStore(tx) {
       return createClientsPgStore(this.createTxScope(tx));
+    },
+    // RBAC-PROFILS-01 / S3 (S3-FIX-02) : catalogue réel, comme le dépôt du serveur (sans
+    // catalogue, le moteur ne confère aucun droit aux rôles archivables).
+    getEstablishmentRolesStore() {
+      return createEstablishmentRolesPgStore(this);
     },
   };
   return repo;

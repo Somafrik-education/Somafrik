@@ -275,19 +275,27 @@ test("S3-R4 démarrage : rôle hérité désignant seulement des entrées archiv
 
 test("S3-FIX-03 démarrage : la clé résolue (rôle natif compris) d'un rôle archivé n'est jamais recréée", () => {
   const schema = require("../db/userRolesSchema");
-  const withCatalog = schema.backfillFromUsersRoleSql(true);
-  // Rôle natif résolu AVANT le catalogue, puis neutralisé s'il ne désigne que des entrées archivées.
-  assert.match(withCatalog, /FROM \(SELECT \(CASE[\s\S]*'PROVISEUR'[\s\S]*\) AS role_key\) AS legacy_map/);
-  assert.match(withCatalog, /lower\(btrim\(er\.status\)\) <> 'active'/);
-  assert.match(withCatalog, /WHEN 'PROVISEUR' THEN 'Proviseur'/);
-  assert.match(withCatalog, /NOT IN \('SUPER_ADMIN', 'COUNTRY_ADMIN', 'SCHOOL_ADMIN'\)/, "rôles protégés jamais neutralisés");
-  assert.match(schema.backfillFromSecondaryRolesSql(true), /AS legacy_map/, "rôles secondaires : même règle");
+  const archivedNativeRoleKeys = ["PROVISEUR", "SCHOOL_ADMIN", "INCONNU'; DROP TABLE users; --"];
+  const withList = schema.backfillFromUsersRoleSql(true, { archivedNativeRoleKeys });
+  // Clé et libellé natifs archivés → NULL ; rôle protégé et valeur hors liste blanche ignorés.
+  assert.match(withList, /THEN CASE WHEN upper\(btrim\(u\.role\)\) IN \('PROVISEUR'\) THEN NULL/);
+  assert.match(withList, /= 'PROVISEUR' THEN NULL/);
+  assert.match(withList, /= 'ADMIN SCHOOL' THEN 'SCHOOL_ADMIN'/, "rôle protégé jamais neutralisé");
+  assert.doesNotMatch(withList, /DROP TABLE|INCONNU/, "liste blanche : aucune valeur injectée");
+  assert.match(withList, /= 'ENSEIGNANT' THEN 'TEACHER'/, "rôle natif actif inchangé");
+  assert.match(schema.backfillFromSecondaryRolesSql(true, { archivedNativeRoleKeys }), /= 'PROVISEUR' THEN NULL/, "secondaires");
   // Seed déterministe (SECURITY-TENANT-01) : même résolution, périmètre scopeSql inchangé.
-  const seeded = schema.seedDeterministicUserRolesSql(true, { scopeSql: "u.id = ANY($1)" });
-  assert.match(seeded, /AS legacy_map/);
+  const seeded = schema.seedDeterministicUserRolesSql(true, { scopeSql: "u.id = ANY($1)", archivedNativeRoleKeys });
+  assert.match(seeded, /= 'PROVISEUR' THEN NULL/);
   assert.match(seeded, /AND u\.id = ANY\(\$1\)\nON CONFLICT DO NOTHING/);
+  assert.match(schema.missingMappedUserRolesSql(true, { archivedNativeRoleKeys }), /= 'PROVISEUR' THEN NULL/);
+  // Lecture unique au démarrage : sous-requête autonome, protégés exclus.
+  assert.match(schema.ARCHIVED_NATIVE_ROLE_KEYS_SQL, /native\.role_key NOT IN \('SUPER_ADMIN', 'COUNTRY_ADMIN', 'SCHOOL_ADMIN'\)/);
+  assert.match(schema.ARCHIVED_NATIVE_ROLE_KEYS_SQL, /\('PROVISEUR', 'Proviseur'\)/);
+  // Appel sans liste : repli sûr évalué par la base.
+  assert.match(schema.backfillFromUsersRoleSql(true), /legacy_map\.role_key IN \(\s*SELECT native\.role_key/);
   // Sans catalogue : résolution inchangée (aucune référence au catalogue).
   assert.doesNotMatch(schema.backfillFromUsersRoleSql(false), /establishment_roles|legacy_map/);
   // Affectation révoquée : jamais recréée (garde existante conservée).
-  assert.match(withCatalog, /ur_revoked\.status = 'revoked'/);
+  assert.match(withList, /ur_revoked\.status = 'revoked'/);
 });
