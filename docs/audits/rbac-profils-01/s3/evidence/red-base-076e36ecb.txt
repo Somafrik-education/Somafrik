@@ -1,6 +1,6 @@
-Banc S3 (rbacProfilsRoleArchive.http.pg.test.js, version finale) rejoué en mode relevé (RBAC_PROFILS_S3_REPRO=1)
-sur la base develop 076e36ecb (seul le fichier du banc copié dans un arbre détaché ; aucun autre fichier).
-Le redémarrage (groupe D) échoue sur la base : le banc s'arrête là (index et groupe E non atteints).
+Banc S3 final (rbacProfilsRoleArchive.http.pg.test.js) en mode relevé (RBAC_PROFILS_S3_REPRO=1) sur develop 076e36ecb
+(seul le fichier du banc copié dans un arbre détaché). Le redémarrage (groupe D) échoue : le banc s'arrête là
+(groupes D-H, E et F non atteints).
 
 RBAC-PROFILS-01 S3 REPRO : 24 écart(s)
   ✗ A-1 archivage d'un rôle attribué (route RBAC) : attendu 409 ROLE_HAS_ACTIVE_ASSIGNMENTS, reçu 200 

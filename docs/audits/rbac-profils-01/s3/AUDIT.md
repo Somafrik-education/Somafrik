@@ -32,6 +32,12 @@ Déjà correct sur la base, conservé et verrouillé par le banc :
   viennent des grants (`role_module_permissions`), que l'archivage ne touche pas (et ne doit pas toucher : aucune
   cascade).
 - **CR-S3-3** : l'inventaire du démarrage ne reconnaît que les entrées **actives** du catalogue.
+- **CR-S3-4** (revue CTO, S3-FIX-01/02) : le moteur conférait des droits à toute clé non écartée, y compris une
+  clé **sans entrée** au catalogue ou désignée par **plusieurs** entrées actives, et, catalogue illisible, à tous
+  les rôles natifs (archivés compris).
+- **CR-S3-5** (revue CTO, S3-FIX-03) : au démarrage, `mapLegacyRoleKeySql` résout un rôle **natif** (clé ou
+  libellé) **avant** de consulter le catalogue : un rôle natif archivé était recréé en affectation active depuis
+  `users.role` ou `secondaryRoles` (reproduit : Proviseur, rôle principal et secondaire).
 
 ## 3. Correctifs
 
@@ -39,9 +45,9 @@ Déjà correct sur la base, conservé et verrouillé par le banc :
 |---|---|
 | Garde d'archivage transactionnelle : verrou `FOR UPDATE` de l'entrée, comptage dans PostgreSQL des affectations actives de clé équivalente (`somafrik_normalize_role_code`), tous établissements ; 409 `ROLE_HAS_ACTIVE_ASSIGNMENTS` (comptages seulement, aucun identifiant) ; refus audité (`ROLE_ARCHIVE_REFUSED`) hors transaction ; fail-closed 503 `ROLE_ASSIGNMENTS_UNAVAILABLE` (table, fonction, lecture, résultat incohérent, store sans garde). Aucune cascade. | `establishmentRolesService.js`, `establishmentRolesPgStore.js`, `establishmentRolesManagement.js`, `functionalRbacManagement.js` |
 | Index partiel `idx_user_roles_active_normalized_key` (migration idempotente, exécutée au démarrage après la fonction de normalisation). | `migrations/20261230_user_roles_active_normalized_key_index.sql`, `userRolesSchema.js`, `postgresRepository.js` |
-| Moteur : rôle archivé (au moins une entrée, aucune active) écarté à chaque requête ; rôles protégés jamais écartés ; rôle sans entrée inchangé ; catalogue illisible → rôles personnalisés écartés, natifs conservés. Propage à la portée S2 (`permissionsOfRole` : rôle écarté ⇒ aucune permission). | `roleArchiveGuard.js`, `functionalRbacService.js` |
+| Moteur (S3-R2, **S3-FIX-01/02**) : seul confère des droits un rôle système protégé ou un rôle reconnu par **exactement une** entrée active du catalogue ; archivé, inconnu, ambigu : aucun droit ; catalogue illisible (dépôt sans catalogue, méthode absente, erreur, réponse invalide) : rôles protégés seuls. Relu à chaque requête ; propagé à la portée S2. | `roleArchiveGuard.js` (`catalogRoleState`, `recognizedRoleKeys`), `functionalRbacService.js` |
 | Mode mémoire : même règle (affectations relues dans le magasin des comptes ; source absente → 503). | `establishmentRolesMemoryStore.js`, `fallbackRepository.js` |
-| Démarrage : rôle hérité ne désignant que des entrées archivées → ni blocage, ni backfill ; ambiguïté réelle toujours refusée. Seed déterministe (`scopeSql`, SECURITY-TENANT-01) non modifié. | `userRolesSchema.js` |
+| Démarrage : rôle hérité ne désignant que des entrées archivées → ni blocage, ni backfill ; ambiguïté réelle toujours refusée. **S3-FIX-03** : clés natives archivées lues une fois (`ARCHIVED_NATIVE_ROLE_KEYS_SQL`) et neutralisées (NULL) dans la résolution de `users.role`, `secondaryRoles` et du seed déterministe (constantes, liste blanche, jamais un rôle protégé ; repli sûr par sous-requête si appelé sans liste). Périmètre `scopeSql` (SECURITY-TENANT-01) inchangé ; affectations révoquées : garde existante. | `userRolesSchema.js`, `postgresRepository.js` |
 | Révocation d'un rôle archivé encore attribué (état antérieur à S3) : dérogation S1 ciblée, **arbitrage CTO du 30/12/2026** (voir §5). | `delegationGuard.js` |
 
 Contrat de test aligné sur D2 : `userRolesMigration.pg.test.js` affirmait le blocage du démarrage pour un rôle
@@ -80,13 +86,34 @@ contrat existant, la question a été soumise au CTO, qui a retenu la **dérogat
 Banc : révocation par l'Admin School habilité (200) ; refus pour l'Admin School d'un autre établissement, un
 compte sans droit de révocation, un rôle non détenu, sans aucune écriture. Bancs S1 et S1-BIS inchangés et verts.
 
-## 6. Points restant à arbitrer
+## 6. Revue CTO indépendante — S3-FIX-01..04
 
-1. **D2 « clé inconnue ⇒ aucun droit »** : le mandat S3 vise les rôles **archivés** ; S3 n'écarte pas une clé
-   personnalisée **sans aucune entrée** au catalogue (comportement de la base, justifié en S2 §6 : aucune voie
-   d'attribution applicative). L'appliquer retirerait les droits d'éventuels rôles historiques non catalogués :
-   à arbitrer (C1 ou décision dédiée), avec un inventaire de production hors mandat.
-2. **États historiques en production** : la base actuelle permettait d'archiver un rôle attribué (constat 1). Un
-   tel état perd ses droits dès le déploiement de S3 (règle du mandat) et devient révocable (§5). Si ce rôle est
-   le seul rôle d'un compte, ce compte n'a plus de droit tant qu'un autre rôle ne lui est pas attribué.
-   Inventaire de production hors mandat.
+| Point | Décision / constat | Correctif |
+|---|---|---|
+| S3-FIX-01 (P0) | D2 tranché : rôle inconnu ou ambigu ⇒ aucun droit (la règle provisoire de S2 ne devient pas permanente). | Moteur (§3). |
+| S3-FIX-02 (P0) | Catalogue illisible : aucun droit aux rôles archivables ; rôles protégés : contrat testé. | Moteur (§3). |
+| S3-FIX-03 (P0) | Rôle natif archivé recréé au démarrage (reproduit). | Démarrage (§3). |
+| S3-FIX-04 (P0) | Échecs CI de `6bab29ab2` : aucune régression du moteur ; **fixtures non conformes** (voir ci-dessous). | Fixtures. |
+
+Causes S3-FIX-04, par fichier (preuve : CI de `6bab29ab2`, rejeu local) :
+
+| Fichier | Cause démontrée | Correction |
+|---|---|---|
+| `financeLiveRbac.http` (Finance F6), `financeReadiness.http`, `paginatedSchoolReads.http`, `schoolDashboardKpis.liveRbac.http`, `mobileSync{Classes,Assignments,Students,SchoolCourses,CourseSchedules}.http` | Rôles personnalisés (`F6_PAY`, `NAMED_ONLY`, `F8_PAY`, `PERF_PR3_STAFF`, `PERF_PR3_NONE`, `PERF_PR2_KPI`, `CUSTOM_ROLE`) attribués en SQL **sans entrée au catalogue** : état impossible par l'API (`assertGrantableRole` → `assertEstablishmentRoleAssignable`, sinon 400 `ROLE_UNKNOWN`) ; depuis D2, « rôle inconnu ». | Rôles déclarés comme par `POST /backoffice/rbac/roles` (`declareCatalogRoles` : `insertRole`, permissions de catalogue = jetons des droits déjà posés, aucun de plus). |
+| `createTeacherIdentityFromUsers.pg` (LOT 3 parity), `userRoleLifecycle.pg` (Risk-targeted), `secRbacRevoke01.pg` | Dépôt de test sans catalogue (`getEstablishmentRolesStore` absent ; sans `createTxScope`, repli `{query, one, all}` de `delegationRepository`) : la garde S1 voit des rôles sans droit (`TARGET_UNRESOLVED`). En production, `PostgresRepository` fournit les deux. | `getEstablishmentRolesStore` et, à défaut, `createTxScope` du serveur. |
+
+Présence et unicité : catalogue canonique amorcé par `repo.init()` (rôles système requis, réconciliation qui
+refuse toute ambiguïté) + une entrée par rôle personnalisé déclaré (idempotente, refusée si le code existe déjà).
+Un rôle non reconnu ou ambigu n'ayant aucun droit, les assertions positives (200 / 201 avec droits) de chaque
+fixture prouvent la reconnaissance unique de ses rôles légitimes. Aucune assertion 200 / 201
+remplacée ; aucun code du moteur modifié pour S3-FIX-04.
+
+## 7. Points restant ouverts
+
+1. **États historiques en production** : la base actuelle permettait d'archiver un rôle attribué (constat 1), et
+   une clé personnalisée sans entrée au catalogue n'avait pas de voie applicative mais peut exister en données.
+   Dès le déploiement, ces rôles ne confèrent plus de droit (D2) ; un archivé reste révocable (§5). Un compte dont
+   c'était le seul rôle n'a plus de droit tant qu'un rôle reconnu ne lui est pas attribué. Réconciliation : C1,
+   sans rétablissement automatique de permissions ; inventaire de production hors mandat.
+2. Démarrage : la liste des rôles natifs archivés est lue juste avant le backfill, hors transaction commune ; un
+   archivage concurrent de ce même instant ne peut concerner qu'un rôle sans affectation active (S3-R1).

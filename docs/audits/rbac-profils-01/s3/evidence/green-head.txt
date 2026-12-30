@@ -1,7 +1,9 @@
-Banc S3 rejoué sur le code de c1ff1e633 (branche fix/rbac-profils-01-s3-role-archive), mode relevé puis mode strict.
+Banc S3 final sur le HEAD final (mode relevé puis mode strict).
 
 RBAC-PROFILS-01 S3 REPRO : 0 écart(s)
-  ✓ 9 groupe(s) sans écart bloquant
+  ✓ 10 groupe(s) sans écart bloquant
 pass 1
 fail 0
 mode strict : pass 1 / fail 0
+
+Rejeu local des 12 fichiers en échec dans la CI de 6bab29ab2, après correction des fixtures : tous verts.

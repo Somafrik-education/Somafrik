@@ -1,71 +1,101 @@
 # RBAC-PROFILS-01 — S3 — Preuves
 
-## 1. Banc S3 — `backend/lib/rbacProfilsRoleArchive.http.pg.test.js`
+HEAD de preuve : branche `fix/rbac-profils-01-s3-role-archive`, synchronisée avec `develop` `f11730ac8`.
+Toutes les exécutions PostgreSQL : clusters jetables locaux (identifiant système vérifié, loopback strict, bases
+fixtures marquées puis supprimées). Aucune intervention Supabase, Render, préproduction ou production.
 
-Cluster PostgreSQL jetable local (identifiant système vérifié, loopback strict, base fixture marquée puis
-supprimée) ; serveur réel démarré puis **redémarré** sur la même base ; aucun SKIP.
+## 1. RED / GREEN — banc S3 `backend/lib/rbacProfilsRoleArchive.http.pg.test.js`
 
-| Exécution | Code | Résultat |
-|---|---|---|
-| RED (mode relevé) | base `develop` `076e36ecb`, banc final | **24 écarts**, démarrage impossible au groupe D — `evidence/red-base-076e36ecb.txt` |
-| GREEN | `c1ff1e633` | 0 écart, 9 groupes ; mode strict PASS — `evidence/green-head.txt` |
+Serveur réel démarré puis **redémarré** sur la même base ; aucun SKIP. Le RED est obtenu en copiant le seul
+fichier du banc final dans un arbre détaché sur le commit visé.
 
-Le RED est obtenu en copiant le seul fichier du banc dans un arbre de travail détaché sur la base, sans autre
-modification. Écarts de la base, par groupe :
+| Exécution | Code | Résultat | Fichier |
+|---|---|---|---|
+| RED — S3 initial | `develop` `076e36ecb` | **24 écarts**, démarrage impossible (groupe D) ; D-H, E, F non atteints | `evidence/red-base-076e36ecb.txt` |
+| RED — S3-FIX-01..03 | ancien HEAD S3 `292579e87` | **9 écarts** : D-H (Proviseur archivé recréé ×3, S3-FIX-03), F-1 rôle inconnu (×2, S3-FIX-01), F-2 rôle ambigu (×2, S3-FIX-01), F-3 catalogue illisible : Enseignant 28 droits (S3-FIX-02) | `evidence/red-s3-292579e87.txt` |
+| RED — S3-FIX-04 | CI GitHub de `6bab29ab2` | finance-f6, Risk-targeted, LOT 3 parity, shards PostgreSQL 1–3 : 12 fichiers en échec (fixtures non conformes, §3) | `evidence/red-ci-6bab29ab2.txt` |
+| GREEN | HEAD final | 0 écart, 10 groupes ; mode strict PASS | `evidence/green-head.txt` |
 
-| Groupe | Écarts | Nature |
-|---|---|---|
-| A (garde, isolation, protégés, clés équivalentes) | 16 | rôle attribué archivé (personnalisé, dans un autre établissement, Enseignant, clé équivalente) ; affectation ensuite irrévocable |
-| B (révocation, session) | 5 | révocation impossible après archivage ; permissions effectives d'un rôle archivé conservées |
-| C (concurrence) | 2 | C-2 : archivage pendant un octroi non validé → rôle archivé et attribué |
-| D (redémarrage) | 1 | `USER_ROLES_MIGRATION_AMBIGUOUS` : le serveur ne démarre plus ; le banc s'arrête (index et groupe E non atteints) |
-
-Déjà corrects sur la base et conservés : octroi d'un rôle archivé refusé ; octroi pendant un archivage refusé
-(garde S1) ; C-3 et C-4 ; rôles protégés ; droits retirés à la révocation.
+Groupes du banc : A (garde d'archivage, deux routes, isolation, rôles protégés, clés équivalentes), B
+(révocation puis archivage, aucune cascade, session ouverte), C (concurrence : deux transactions dans les deux
+sens, 6 courses HTTP, rôle natif), D (redémarrage réel, index, D-H comptes historiques), E (révocation d'un état
+historique, dérogation S1 arbitrée), F (rôle inconnu, ambigu, catalogue illisible, avec contrôles positifs).
 
 ## 2. Tests unitaires — `backend/lib/rbacProfilsS3RoleArchive.test.js`
 
-10 / 10 sur HEAD. Sur la base, le fichier ne se charge pas (module `roleArchiveGuard` absent) : la preuve RED
-probante est celle du banc.
+12 / 12 sur HEAD (sur la base, le fichier ne se charge pas : module `roleArchiveGuard` absent). Couvre : garde
+d'archivage (409, 200, 503), comptage fail-closed, mode mémoire, états du catalogue (actif, archivé, inconnu,
+ambigu, protégé ; Parent, Élève), catalogue illisible (5 formes), démarrage (inventaire, backfill, seed ; liste
+blanche ; rôles protégés jamais neutralisés ; périmètre `scopeSql` inchangé ; repli sans liste).
 
-Fixtures adaptées, sans changement d'assertion (le seul changement d'assertion, RC-06 / C-BOOT-1, est décrit
-au §4) :
+## 3. S3-FIX-04 — causes des échecs CI de `6bab29ab2`
 
-- `establishmentRoles.pg.test.js` : fonction de normalisation installée comme au démarrage (sans elle,
-  l'archivage est refusé en 503, par conception) ;
-- `functionalRbacAdmin02.test.js` : catalogue mémoire de test doté d'une source d'affectations vide explicite
-  (sans source, refus 503).
+Aucune régression du moteur. Les échecs proviennent de fixtures qui produisaient des états impossibles par
+l'API, que D2 (S3-FIX-01/02) ne laisse plus passer :
 
-## 3. Non-régression
+| Fichier (job CI) | Refus observé | Cause démontrée | Correction de fixture |
+|---|---|---|---|
+| `financeLiveRbac.http` (finance-f6, shard 2) | 403 `PERMISSION_DENIED` « scénario 1 avant revoke » | rôle `F6_PAY` (et `NAMED_ONLY`) attribué en SQL sans entrée au catalogue | `declareCatalogRoles` |
+| `financeReadiness.http` (shard 3) | 403 « live grant avant revoke » | `F8_PAY` sans entrée | idem |
+| `paginatedSchoolReads.http` (shard 2) | 403 | `PERF_PR3_STAFF`, `PERF_PR3_NONE` sans entrée | idem |
+| `schoolDashboardKpis.liveRbac.http` (shard 3) | 403 « avant retrait » | `PERF_PR2_KPI` sans entrée | idem |
+| `mobileSync{Classes,Assignments}.http` (shard 2), `mobileSync{Students,SchoolCourses,CourseSchedules}.http` (shard 3) | 403 « CUSTOM_ROLE 200 vide » | `CUSTOM_ROLE` sans entrée | idem |
+| `createTeacherIdentityFromUsers.pg` (LOT 3 parity, shard 1) | 403 `PRIVILEGE_ESCALATION` `TARGET_UNRESOLVED` (TEACHER) | dépôt de test sans `getEstablishmentRolesStore` : le moteur ne lit aucun catalogue | `getEstablishmentRolesStore` |
+| `userRoleLifecycle.pg` (Risk-targeted, shard 2), `secRbacRevoke01.pg` (shard 2, 5 tests) | 403 `TARGET_UNRESOLVED` (SECRETARY, ACCOUNTANT) | dépôt sans catalogue ni `createTxScope` : `delegationRepository()` retombe sur `{query, one, all}` | `getEstablishmentRolesStore` + `createTxScope` du serveur |
+
+Non-conformité démontrée : par l'API, l'affectation d'un rôle personnalisé exige une entrée active au catalogue
+(`assertGrantableRole` → `assertEstablishmentRoleAssignable`, sinon 400 `ROLE_UNKNOWN`) ; le dépôt du serveur
+(`PostgresRepository`) fournit `getEstablishmentRolesStore` et `createTxScope`. `declareCatalogRoles` crée le rôle
+comme `POST /backoffice/rbac/roles` (`insertRole`), avec pour permissions de catalogue les jetons des droits déjà
+posés, aucun de plus (un rôle sans droit reste sans droit). Aucune assertion 200 / 201 remplacée.
+
+Rejeu local des 12 fichiers après correction : tous verts (`pg --select`, cluster jetable).
+
+## 4. Assertions de tests existants modifiées (liste exhaustive)
+
+| Fichier | Avant | Après | Motif |
+|---|---|---|---|
+| `userRolesMigration.pg.test.js` | rôle archivé dans `users.role` ⇒ démarrage refusé | démarrage réussi **et** aucune affectation créée | défaut RC-06 / C-BOOT-1 ; autorisé par le CTO |
+| `userRolesSchema.test.js` (ordre prelock → backfill → trigger) | motif source `backfillFromUsersRoleSql(catalogAvailable)` | `backfillFromUsersRoleSql(catalogAvailable` | l'appel porte désormais la liste des rôles natifs archivés ; ordre vérifié inchangé |
+
+Fixtures complétées sans changement d'assertion : `establishmentRoles.pg`, `functionalRbacAdmin02`,
+`notesEvaluationsRbacLive`, `courseSchedulesRbacLive`, `prefetPresencesRbacAudit`, `prefetPresencesRbacLive`,
+`planningRbacCanonical`, `criticalParityRbacCanonical`, `functionalRbac` (catalogue canonique actif,
+`rbacCatalogTestFixture`), et les 12 fichiers du §3.
+
+## 5. Démarrage — coût de S3-FIX-03
+
+Micro-banc local (60 000 comptes historiques, catalogue de 41 entrées, meilleur de 3, même cluster) :
+
+| Requête | `develop` | S3 (liste injectée) |
+|---|---|---|
+| backfill `users.role` | 15,1 – 16,2 s | 23,9 s |
+| backfill `secondaryRoles` | 1,1 – 1,2 s | 1,5 s |
+| seed déterministe | 22,9 – 26,3 s | 24,2 s |
+
+Une première version (sous-requête corrélée) coûtait ×3 ; la version finale lit les rôles natifs archivés une
+fois et les injecte comme constantes. L'écart restant sur `users.role` est signalé (mesure sur machine partagée).
+
+## 6. Non-régression
 
 | Vérification | Résultat |
 |---|---|
-| Banc S1 `rbacProfilsSecurity.http.pg.test.js` (après la dérogation S1) | 22 groupes OK |
+| Banc S1 `rbacProfilsSecurity.http.pg.test.js` | 22 groupes OK |
 | Banc S1-BIS `rbacProfilsAccountProtection.http.pg.test.js` | 13 groupes OK |
-| Banc S2 `rbacProfilsMultiroleScope.http.pg.test.js` | PASS |
-| Tests unitaires de la délégation et du catalogue (`delegationGuard`, `monoT2.a5r5FallbackDelegation`, `functionalRbacAdmin02`, `userRolesSchema`, S3) | 42 / 42 |
-| `verify:establishment-roles-data`, `verify:functional-rbac`, `verify:user-role-lifecycle`, `verify:teacher-account-creation`, `verify:users-login-identity`, `verify:platform-personal-data-deny`, `verify:teachers-lifecycle`, `verify:finance-rbac` | exit 0 |
-| Scripts sur API réelle : `verify-rbac-s1-4`, `verify-sanitize-user-responses`, `verify-rbac-admin-01`, `verify-functional-rbac`, `verify-establishment-roles-management`, `verify-notes-p1-teacher-runtime` | exit 0 |
-| `verify:planning-rbac-reconcile` | exit 1 **sur la base comme sur HEAD** (`TENANT_INTEGRITY_NOT_READY` au démarrage du script) : préexistant |
+| Banc S2 `rbacProfilsMultiroleScope.http.pg.test.js` (contrats Parent, Élève, rôles protégés) | PASS |
+| Banc S3 | 0 écart, strict PASS |
+| `verify:functional-rbac`, `establishment-roles-data`, `user-role-lifecycle`, `teacher-account-creation`, `users-login-identity`, `platform-personal-data-deny`, `teachers-lifecycle`, `finance-rbac`, `teacher-login-scope`, `presences-roster` | exit 0 |
+| `test:lot3-parity` | exit 0 |
 
-## 4. Baselines backend (cluster jetable vérifié)
+## 7. Baselines backend
 
 | Baseline | PASS | FAIL | SKIP |
 |---|---|---|---|
-| Unitaire | 3085 | 1 | 4 |
-| PostgreSQL, exécution complète (188 fichiers) sur `c1ff1e633` | 649 | 1 | 0 |
-| PostgreSQL, rejeu ciblé après mise en conformité C-BOOT-1 (`userRolesMigration`, `establishmentRoles`, `systemRolesReconciliation`, `userRoleLifecycle`, banc S3) | 5 | 0 | 0 |
+| Unitaire | 3093 | 0 | 4 |
+| PostgreSQL complète (188 fichiers, `aaae04f66`) | 650 | 0 | 0 |
 
-L'échec PostgreSQL de l'exécution complète est `userRolesMigration.pg.test.js` : il affirmait qu'un rôle
-d'établissement archivé dans `users.role` **bloque** le démarrage (`USER_ROLES_MIGRATION_AMBIGUOUS`), c'est-à-dire
-le défaut RC-06 (P0) du PR0, que D2 / C-BOOT-1 demande de corriger (« démarrage OK sans réaccord »). L'assertion
-est remplacée par une assertion plus forte : démarrage réussi **et** aucune affectation créée pour ce compte. Les
-refus d'ambiguïté réelle qui l'entourent (rôle inconnu, catalogue ambigu) sont inchangés. Seul ce fichier de test
-a changé depuis l'exécution complète.
-
-L'échec unitaire est `schoolSetupGuided.regression.test.js` (page Web de paramétrage, modifiée par #1184) : il
-échoue à l'identique sur `develop` `076e36ecb`, sans lien avec S3. Les 4 SKIP sont préexistants.
-
-La baseline PostgreSQL inclut SECURITY-TENANT-01 et les bancs S1, S1-BIS, S2 et S3.
+Les 4 SKIP sont préexistants. L'échec unitaire `schoolSetupGuided` relevé précédemment est corrigé sur `develop`
+(#1242), intégré par la synchronisation. La baseline PostgreSQL inclut SECURITY-TENANT-01 et les bancs S1,
+S1-BIS, S2 et S3.
 
 Contrôle des preuves : aucun jeton, mot de passe, empreinte ni identifiant réel.
