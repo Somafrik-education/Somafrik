@@ -18,6 +18,7 @@ export type RollCallClassList<T extends RollCallClassListItem = RollCallClassLis
 
 /** Erreur d'une réponse arrivée sous une identité qui n'est plus la courante : à ignorer. */
 export const ROLL_CALL_STALE_SCOPE = "RC_CLASSES_STALE_SCOPE";
+export const ROLL_CALL_CLASS_LIST_TTL_MS = 12 * 60 * 60 * 1000;
 
 export function isStaleRollCallScope(error: unknown): boolean {
   return (error as { code?: unknown } | null)?.code === ROLL_CALL_STALE_SCOPE;
@@ -46,12 +47,29 @@ export function findAuthorizedRollCallClass(
  *   pas de résultat ;
  * - requêtes concurrentes d'une même clé : seule la plus récente met le cache à jour, une
  *   réponse plus ancienne arrivée après ne l'écrase pas ;
- * - hors connexion : dernière liste de CETTE clé uniquement (mémoire du processus).
+ * - hors connexion : dernière liste non expirée de CETTE clé uniquement (mémoire du processus) ;
+ * - tout refus HTTP 4xx purge la liste et invalide les requêtes antérieures encore en vol.
  */
-export function createScopedRollCallClassLoader<T extends RollCallClassListItem>(fetchClasses: () => Promise<{ classes: T[] }>) {
-  const lastLists = new Map<string, T[]>();
+export function createScopedRollCallClassLoader<T extends RollCallClassListItem>(
+  fetchClasses: () => Promise<{ classes: T[] }>,
+  now: () => number = Date.now,
+) {
+  const lastLists = new Map<string, { classes: T[]; at: number }>();
+  const lastRefusal = new Map<string, number>();
   const latestRequest = new Map<string, number>();
   let sequence = 0;
+
+  function freshCached(scopeKey: string): T[] | undefined {
+    if (!scopeKey) return undefined;
+    const entry = lastLists.get(scopeKey);
+    if (!entry) return undefined;
+    const age = now() - entry.at;
+    if (!Number.isFinite(age) || age < 0 || age > ROLL_CALL_CLASS_LIST_TTL_MS) {
+      lastLists.delete(scopeKey);
+      return undefined;
+    }
+    return entry.classes;
+  }
 
   async function load(scopeKey: string, currentScope: () => string): Promise<RollCallClassList<T>> {
     // Clé vide (identité non résolue) : lecture serveur seule, jamais de cache (comportement d'avant).
@@ -63,19 +81,31 @@ export function createScopedRollCallClassLoader<T extends RollCallClassListItem>
       classes = (await fetchClasses()).classes;
     } catch (error) {
       if (currentScope() !== scopeKey) throw staleScope();
-      const cached = scopeKey ? lastLists.get(scopeKey) : undefined;
+      const status = (error as { status?: unknown } | null)?.status;
+      if (typeof status === "number" && status >= 400 && status < 500) {
+        if (scopeKey) {
+          lastLists.delete(scopeKey);
+          lastRefusal.set(scopeKey, Math.max(request, lastRefusal.get(scopeKey) ?? 0));
+        }
+        throw error;
+      }
+      if (request < (lastRefusal.get(scopeKey) ?? 0)) throw staleScope();
+      // Seules les erreurs de transport ou 5xx permettent un repli hors connexion.
+      if (typeof status === "number" && status !== 0 && !(status >= 500 && status < 600)) throw error;
+      const cached = freshCached(scopeKey);
       if (cached) return { classes: cached, cached: true };
       throw error;
     }
     if (currentScope() !== scopeKey) throw staleScope();
-    if (scopeKey && latestRequest.get(scopeKey) === request) lastLists.set(scopeKey, classes);
+    if (request < (lastRefusal.get(scopeKey) ?? 0)) throw staleScope();
+    if (scopeKey && latestRequest.get(scopeKey) === request) lastLists.set(scopeKey, { classes, at: now() });
     return { classes, cached: false };
   }
 
   return {
     load,
     /** Lecture du cache (tests / diagnostic) — jamais d'une autre clé. */
-    cachedFor: (scopeKey: string): T[] | undefined => (scopeKey ? lastLists.get(scopeKey) : undefined),
+    cachedFor: freshCached,
   };
 }
 
