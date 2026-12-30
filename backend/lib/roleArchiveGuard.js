@@ -21,7 +21,9 @@
  * Correspondance entre une clé de rôle et les entrées du catalogue : clé canonique
  * (toRoleKey) ou code normalisé (normalizeRoleCode, aligné sur somafrik_normalize_role_code)
  * du code ou du nom de l'entrée. Un rôle n'est « archivé » que si au moins une entrée lui
- * correspond et qu'aucune n'est active ; un rôle sans entrée garde le comportement existant.
+ * correspond et qu'aucune n'est active. Moteur de droits (S3-FIX-01, arbitrage CTO D2) : seul
+ * un rôle reconnu par exactement une entrée active, ou un rôle système protégé, confère des
+ * droits ; inconnu, ambigu ou archivé : aucun ; catalogue illisible : rôles protégés seuls.
  */
 
 const { toRoleKey, toRoleLabel } = require("./userRoleLifecycle");
@@ -65,29 +67,57 @@ function isArchivedRoleKey(entries, roleKey) {
   return matches.length > 0 && matches.every((entry) => entryStatus(entry) !== "active");
 }
 
+/** Entrées actives distinctes qui désignent `roleKey`. */
+function activeCatalogEntriesForRoleKey(entries, roleKey) {
+  return catalogEntriesForRoleKey(entries, roleKey).filter((entry) => entryStatus(entry) === "active");
+}
+
 /**
- * S3-R2 — rôles à écarter du calcul des droits. Catalogue illisible : rôles personnalisés
- * (dont les droits dépendent du catalogue) écartés, rôles natifs conservés.
+ * RBAC-PROFILS-01 / S3 (S3-FIX-01, D2 tranché par le CTO) — état d'un rôle dans le catalogue :
+ *   - "protected" : rôle système protégé (contrat propre, jamais archivable) ;
+ *   - "active"    : exactement une entrée active le désigne ;
+ *   - "archived"  : au moins une entrée, aucune active ;
+ *   - "ambiguous" : plusieurs entrées actives ;
+ *   - "unknown"   : aucune entrée.
+ * Seuls "protected" et "active" confèrent des droits.
  */
-async function withoutArchivedRoleKeys(repo, roleKeys, { isKnownRoleKey } = {}) {
+function catalogRoleState(entries, roleKey) {
+  if (isProtectedRoleKey(roleKey)) return "protected";
+  const matches = catalogEntriesForRoleKey(entries, roleKey);
+  if (!matches.length) return "unknown";
+  const active = matches.filter((entry) => entryStatus(entry) === "active");
+  if (active.length === 1) return "active";
+  return active.length ? "ambiguous" : "archived";
+}
+
+/**
+ * S3-R2 / S3-FIX-01 / S3-FIX-02 — rôles conservés pour le calcul des droits : rôle système
+ * protégé, ou rôle reconnu par exactement une entrée active du catalogue. Rôle archivé, inconnu
+ * ou ambigu : aucun droit. Catalogue impossible à lire (dépôt sans catalogue, méthode absente,
+ * erreur, réponse invalide) : seuls les rôles système protégés sont conservés (ils ne sont pas
+ * archivables) ; aucun rôle archivable n'obtient de droit sans vérification.
+ */
+async function recognizedRoleKeys(repo, roleKeys) {
   const keys = Array.isArray(roleKeys) ? roleKeys : [];
   if (!keys.length) return keys;
-  const store = typeof repo?.getEstablishmentRolesStore === "function" ? repo.getEstablishmentRolesStore() : null;
-  if (!store || typeof store.listRoleCatalogStates !== "function") return keys;
-  let entries;
+  let entries = null;
   try {
-    entries = await store.listRoleCatalogStates();
+    const store = typeof repo?.getEstablishmentRolesStore === "function" ? repo.getEstablishmentRolesStore() : null;
+    if (store && typeof store.listRoleCatalogStates === "function") entries = await store.listRoleCatalogStates();
   } catch {
     entries = null;
   }
-  if (!Array.isArray(entries)) {
-    return keys.filter((roleKey) => isProtectedRoleKey(roleKey) || (isKnownRoleKey ? isKnownRoleKey(upperKey(roleKey)) : false));
-  }
-  return keys.filter((roleKey) => !isArchivedRoleKey(entries, roleKey));
+  if (!Array.isArray(entries)) return keys.filter((roleKey) => isProtectedRoleKey(roleKey));
+  return keys.filter((roleKey) => {
+    const state = catalogRoleState(entries, roleKey);
+    return state === "protected" || state === "active";
+  });
 }
 
 module.exports = {
+  activeCatalogEntriesForRoleKey,
   catalogEntriesForRoleKey,
+  catalogRoleState,
   isArchivedRoleKey,
-  withoutArchivedRoleKeys,
+  recognizedRoleKeys,
 };

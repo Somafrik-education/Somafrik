@@ -1,6 +1,7 @@
 "use strict";
 
 const { test } = require("node:test");
+const { canonicalCatalogStatesReader } = require("./rbacCatalogTestFixture");
 const assert = require("node:assert/strict");
 const {
   resolveEffectivePermissionSet,
@@ -429,6 +430,8 @@ test("OCC TEST C : aucun élargissement RBAC (ACCOUNTANT / PREFET / TEACHER)", a
   const repo = {
     getFunctionalRbacStore: () => store,
     getEstablishmentRolesStore: () => ({
+      // S3-FIX-02 : catalogue canonique actif (sans catalogue, aucun droit).
+      listRoleCatalogStates: canonicalCatalogStatesReader(),
       getPermissionsMap: async () => ({
         ACCOUNTANT: ["Paiements:READ", "Paiements:CREATE", "Paiements:UPDATE"],
         TEACHER: ["Notes:READ", "Notes:CREATE", "Présences:READ"],
@@ -533,6 +536,8 @@ test("backfill conserve Élèves:READ pour SCHOOL_ADMIN malgré catalogue platef
     getFunctionalRbacStore: () => rbac,
     getPlatformRolePermissionsMap: async () => require("../data").rolePermissions,
     getEstablishmentRolesStore: () => ({
+      // S3-FIX-02 : catalogue canonique actif (sans catalogue, aucun droit).
+      listRoleCatalogStates: canonicalCatalogStatesReader(),
       getPermissionsMap: async () => ({
         "Admin School": [],
         SCHOOL_ADMIN: [],
@@ -681,6 +686,8 @@ test("live CRUD : Impayés:READ reste propre au Comptable, pas à la Secrétaire
     getFunctionalRbacStore: () => rbac,
     getPlatformRolePermissionsMap: async () => require("../data").rolePermissionsForLiveRbac(),
     getEstablishmentRolesStore: () => ({
+      // S3-FIX-02 : catalogue canonique actif (sans catalogue, aucun droit).
+      listRoleCatalogStates: canonicalCatalogStatesReader(),
       getPermissionsMap: async () => ({}),
       getRoleByNameOrCode: async () => ({ id: "existing" }),
       insertRole: async () => {},
@@ -712,6 +719,8 @@ test("catalogue établissement vide : fail-closed même si grants backfill exist
   const repo = {
     getFunctionalRbacStore: () => rbac,
     getEstablishmentRolesStore: () => ({
+      // S3-FIX-02 : catalogue canonique actif (sans catalogue, aucun droit).
+      listRoleCatalogStates: canonicalCatalogStatesReader(),
       getPermissionsMap: async () => ({
         Secrétaire: [],
         secretaire: [],
@@ -738,6 +747,8 @@ test("catalogue plateforme vide n'efface pas SCHOOL_ADMIN", async () => {
   const repo = {
     getFunctionalRbacStore: () => rbac,
     getEstablishmentRolesStore: () => ({
+      // S3-FIX-02 : catalogue canonique actif (sans catalogue, aucun droit).
+      listRoleCatalogStates: canonicalCatalogStatesReader(),
       getPermissionsMap: async () => ({
         "Admin School": [],
         SCHOOL_ADMIN: [],
@@ -801,6 +812,8 @@ test("backfill modules manquants : SCHOOL_ADMIN Affectations:CREATE sans écrase
     getFunctionalRbacStore: () => rbac,
     getPlatformRolePermissionsMap: async () => require("../data").rolePermissionsForLiveRbac(),
     getEstablishmentRolesStore: () => ({
+      // S3-FIX-02 : catalogue canonique actif (sans catalogue, aucun droit).
+      listRoleCatalogStates: canonicalCatalogStatesReader(),
       getPermissionsMap: async () => ({
         "Admin School": [],
         SCHOOL_ADMIN: [],

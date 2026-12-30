@@ -6,6 +6,7 @@
  */
 
 const { test } = require("node:test");
+const { canonicalCatalogStatesReader } = require("./rbacCatalogTestFixture");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("path");
@@ -74,6 +75,8 @@ function buildRepo(listActiveUserRoleKeys = async () => ["PREFET_ETUDES"]) {
     recordAudit: async () => true,
     listActiveUserRoleKeys,
     getEstablishmentRolesStore: () => ({
+      // S3-FIX-02 : catalogue canonique actif (sans catalogue, aucun droit).
+      listRoleCatalogStates: canonicalCatalogStatesReader(),
       getPermissionsMap: async () => ({}),
     }),
   };

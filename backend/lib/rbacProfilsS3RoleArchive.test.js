@@ -17,9 +17,9 @@ const { createEstablishmentRolesMemoryStore } = require("../db/establishmentRole
 const { archiveRole } = require("./establishmentRolesService");
 const {
   isArchivedRoleKey,
-  withoutArchivedRoleKeys,
+  recognizedRoleKeys,
+  catalogRoleState,
 } = require("./roleArchiveGuard");
-const { isKnownRoleKey } = require("./userRoleLifecycle");
 
 const ROLE = { roleCode: "delegue_de_classe", roleName: "Délégué de classe" };
 const SUPER = { role: "Super Administrateur Somafrik", roleKeys: ["SUPER_ADMIN"], sub: "u-super" };
@@ -209,21 +209,50 @@ test("S3-R2 rôle archivé : écarté (personnalisé ou natif) ; actif, absent o
   assert.equal(isArchivedRoleKey(CATALOG, "SCHOOL_ADMIN"), false, "rôle système protégé jamais écarté");
 });
 
-test("S3-R2 moteur : catalogue relu ; illisible → rôles personnalisés écartés, natifs conservés", async () => {
+test("S3-FIX-01 état catalogue : actif, archivé, inconnu, ambigu, protégé", () => {
+  const catalog = [
+    ...CATALOG,
+    { roleCode: "agent_jumeau", roleName: "Agent Jumeau", status: "active" },
+    { roleCode: "AGENT_JUMEAU", roleName: "Agent jumeau bis", status: "active" },
+    { roleCode: "PARENT", roleName: "Parent", status: "active" },
+    { roleCode: "STUDENT", roleName: "Élève / Étudiant", status: "active" },
+  ];
+  assert.equal(catalogRoleState(catalog, "ACCOUNTANT"), "active");
+  assert.equal(catalogRoleState(catalog, "AGENT_DOUBLE"), "active", "une seule entrée active, l'archivée ne compte pas");
+  assert.equal(catalogRoleState(catalog, "PARENT"), "active");
+  assert.equal(catalogRoleState(catalog, "STUDENT"), "active");
+  assert.equal(catalogRoleState(catalog, "TEACHER"), "archived");
+  assert.equal(catalogRoleState(catalog, "AGENT_ARCHIVÉ"), "archived");
+  assert.equal(catalogRoleState(catalog, "ROLE_SANS_ENTREE"), "unknown");
+  assert.equal(catalogRoleState(catalog, "SECRETARY"), "unknown", "rôle natif absent du catalogue : inconnu");
+  assert.equal(catalogRoleState(catalog, "AGENT_JUMEAU"), "ambiguous");
+  assert.equal(catalogRoleState(catalog, "SCHOOL_ADMIN"), "protected", "protégé : contrat propre, même archivé en base");
+  assert.equal(catalogRoleState([], "SUPER_ADMIN"), "protected");
+});
+
+test("S3-FIX-01/02 moteur : seuls les rôles reconnus ou protégés ; catalogue illisible → protégés seuls", async () => {
   const repoWith = (listRoleCatalogStates) => ({ getEstablishmentRolesStore: () => ({ listRoleCatalogStates }) });
-  const keys = ["ACCOUNTANT", "TEACHER", "AGENT_ARCHIVÉ", "AGENT_DOUBLE", "SCHOOL_ADMIN"];
-  assert.deepEqual(await withoutArchivedRoleKeys(repoWith(async () => CATALOG), keys, { isKnownRoleKey }), [
-    "ACCOUNTANT",
-    "AGENT_DOUBLE",
-    "SCHOOL_ADMIN",
-  ]);
+  const catalog = [...CATALOG, { roleCode: "PARENT", roleName: "Parent", status: "active" }];
+  const keys = ["ACCOUNTANT", "PARENT", "TEACHER", "AGENT_ARCHIVÉ", "AGENT_DOUBLE", "ROLE_SANS_ENTREE", "SCHOOL_ADMIN", "SUPER_ADMIN"];
+  const recognized = ["ACCOUNTANT", "PARENT", "AGENT_DOUBLE", "SCHOOL_ADMIN", "SUPER_ADMIN"];
+  assert.deepEqual(await recognizedRoleKeys(repoWith(async () => catalog), keys), recognized);
+  const protectedOnly = ["SCHOOL_ADMIN", "SUPER_ADMIN"];
   assert.deepEqual(
-    await withoutArchivedRoleKeys(repoWith(async () => {
+    await recognizedRoleKeys(repoWith(async () => {
       throw new Error("down");
-    }), keys, { isKnownRoleKey }),
-    ["ACCOUNTANT", "TEACHER", "SCHOOL_ADMIN"],
+    }), keys),
+    protectedOnly,
+    "lecture en erreur : aucun rôle archivable (natif compris)",
   );
-  assert.deepEqual(await withoutArchivedRoleKeys({}, keys, { isKnownRoleKey }), keys, "dépôt sans catalogue : inchangé");
+  assert.deepEqual(await recognizedRoleKeys(repoWith(async () => null), keys), protectedOnly, "réponse invalide");
+  assert.deepEqual(await recognizedRoleKeys(repoWith(undefined), keys), protectedOnly, "méthode absente");
+  assert.deepEqual(await recognizedRoleKeys({}, keys), protectedOnly, "dépôt sans catalogue");
+  assert.deepEqual(
+    await recognizedRoleKeys({ getEstablishmentRolesStore: () => { throw new Error("boom"); } }, keys),
+    protectedOnly,
+    "store en erreur",
+  );
+  assert.deepEqual(await recognizedRoleKeys(repoWith(async () => catalog), []), []);
 });
 
 test("S3-R4 démarrage : rôle hérité désignant seulement des entrées archivées → ni blocage ni backfill", () => {
@@ -242,4 +271,23 @@ test("S3-R4 démarrage : rôle hérité désignant seulement des entrées archiv
     assert.match(sql, /IS NOT NULL\s*AND \(/, "aucune affectation écrite sans clé résolue (rôle archivé → NULL)");
   }
   assert.doesNotMatch(inventoryUnknownUsersRoleSql(false), /establishment_roles/, "sans catalogue : inchangé");
+});
+
+test("S3-FIX-03 démarrage : la clé résolue (rôle natif compris) d'un rôle archivé n'est jamais recréée", () => {
+  const schema = require("../db/userRolesSchema");
+  const withCatalog = schema.backfillFromUsersRoleSql(true);
+  // Rôle natif résolu AVANT le catalogue, puis neutralisé s'il ne désigne que des entrées archivées.
+  assert.match(withCatalog, /FROM \(SELECT \(CASE[\s\S]*'PROVISEUR'[\s\S]*\) AS role_key\) AS legacy_map/);
+  assert.match(withCatalog, /lower\(btrim\(er\.status\)\) <> 'active'/);
+  assert.match(withCatalog, /WHEN 'PROVISEUR' THEN 'Proviseur'/);
+  assert.match(withCatalog, /NOT IN \('SUPER_ADMIN', 'COUNTRY_ADMIN', 'SCHOOL_ADMIN'\)/, "rôles protégés jamais neutralisés");
+  assert.match(schema.backfillFromSecondaryRolesSql(true), /AS legacy_map/, "rôles secondaires : même règle");
+  // Seed déterministe (SECURITY-TENANT-01) : même résolution, périmètre scopeSql inchangé.
+  const seeded = schema.seedDeterministicUserRolesSql(true, { scopeSql: "u.id = ANY($1)" });
+  assert.match(seeded, /AS legacy_map/);
+  assert.match(seeded, /AND u\.id = ANY\(\$1\)\nON CONFLICT DO NOTHING/);
+  // Sans catalogue : résolution inchangée (aucune référence au catalogue).
+  assert.doesNotMatch(schema.backfillFromUsersRoleSql(false), /establishment_roles|legacy_map/);
+  // Affectation révoquée : jamais recréée (garde existante conservée).
+  assert.match(withCatalog, /ur_revoked\.status = 'revoked'/);
 });

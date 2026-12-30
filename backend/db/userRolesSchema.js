@@ -181,13 +181,60 @@ function catalogRoleCodeSql(legacyExpr, schoolIdExpr = "u.school_id") {
   )`;
 }
 
+/** Nom canonique au catalogue de chaque rôle natif (miroir de canonicalSystemRoles). */
+const NATIVE_ROLE_CATALOG_NAMES = Object.freeze({
+  SUPER_ADMIN: "Super Administrateur Somafrik",
+  COUNTRY_ADMIN: "Admin Pays",
+  SCHOOL_ADMIN: "Admin School",
+  PROVISEUR: "Proviseur",
+  PREFET_ETUDES: "Préfet des études",
+  PRINCIPAL: "Directeur",
+  SECRETARY: "Secrétaire",
+  TEACHER: "Enseignant",
+  PARENT: "Parent",
+  STUDENT: "Élève / Étudiant",
+  ACCOUNTANT: "Comptable",
+  SUPERVISOR: "Surveillant",
+});
+const PROTECTED_ROLE_KEYS_SQL = "'SUPER_ADMIN', 'COUNTRY_ADMIN', 'SCHOOL_ADMIN'";
+
+/**
+ * RBAC-PROFILS-01 / S3 (S3-FIX-03) — vrai si la clé résolue désigne au catalogue uniquement
+ * des entrées archivées (par sa clé ou, pour un rôle natif, par son nom canonique). Les rôles
+ * système protégés ne sont jamais archivables : jamais concernés.
+ */
+function catalogArchivedRoleKeySql(keyExpr) {
+  const nameCase = `CASE ${keyExpr} ${Object.entries(NATIVE_ROLE_CATALOG_NAMES)
+    .map(([key, name]) => `WHEN '${key}' THEN '${name.replace(/'/g, "''")}'`)
+    .join(" ")} END`;
+  const wanted = `somafrik_normalize_role_code(${keyExpr}), somafrik_normalize_role_code(${nameCase})`;
+  const designates = `(somafrik_normalize_role_code(er.role_code) IN (${wanted})
+          OR somafrik_normalize_role_code(er.role_name) IN (${wanted}))`;
+  return `(
+    ${keyExpr} NOT IN (${PROTECTED_ROLE_KEYS_SQL})
+    AND EXISTS (SELECT 1 FROM establishment_roles er WHERE lower(btrim(er.status)) <> 'active' AND ${designates})
+    AND NOT EXISTS (SELECT 1 FROM establishment_roles er WHERE lower(btrim(er.status)) = 'active' AND ${designates})
+  )`;
+}
+
+/**
+ * Clé canonique d'un rôle hérité (users.role, secondaryRoles). S3-FIX-03 : catalogue présent,
+ * une clé désignant seulement des entrées archivées (rôle natif compris, résolu avant le
+ * catalogue) devient NULL : aucun backfill, aucun seed ne recrée une affectation archivée.
+ */
 function mapLegacyRoleKeySql(legacyExpr, catalogAvailable) {
   const catalogElse = catalogAvailable ? catalogRoleCodeSql(legacyExpr) : "NULL";
-  return `CASE
+  const resolved = `CASE
     WHEN upper(btrim(${legacyExpr})) IN (${KNOWN_ROLE_KEYS_SQL}) THEN upper(btrim(${legacyExpr}))
     ${staticLabelMapSql(legacyExpr)}
     ELSE ${catalogElse}
   END`;
+  if (!catalogAvailable) return resolved;
+  return `(
+    SELECT CASE WHEN legacy_map.role_key IS NOT NULL AND ${catalogArchivedRoleKeySql("legacy_map.role_key")} THEN NULL
+                ELSE legacy_map.role_key END
+    FROM (SELECT (${resolved}) AS role_key) AS legacy_map
+  )`;
 }
 
 function inventoryUnknownUsersRoleSql(catalogAvailable) {

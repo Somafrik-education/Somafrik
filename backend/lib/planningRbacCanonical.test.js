@@ -1,6 +1,7 @@
 "use strict";
 
 const { test } = require("node:test");
+const { canonicalCatalogStatesReader } = require("./rbacCatalogTestFixture");
 const assert = require("node:assert/strict");
 const {
   parsePermissionStringsToModuleCrud,
@@ -23,6 +24,8 @@ function staleCatalogRepo(store) {
   return {
     getFunctionalRbacStore: () => store,
     getEstablishmentRolesStore: () => ({
+      // S3-FIX-02 : catalogue canonique actif (sans catalogue, aucun droit).
+      listRoleCatalogStates: canonicalCatalogStatesReader(),
       getPermissionsMap: async () => ({
         "Préfet des études": ["Voir notes", "Voir présences"],
         PREFET_ETUDES: ["Voir notes", "Voir présences"],

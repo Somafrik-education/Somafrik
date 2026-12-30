@@ -11,6 +11,9 @@
  *           côté octroi par la garde de délégation S1 (catalogue relu sous FOR SHARE), côté
  *           archivage par la garde S3 (FOR UPDATE puis comptage).
  *   S3-R4 : aucun rôle archivé recréé ni réactivé au démarrage ; index des affectations présent.
+ *   S3-FIX-01 : rôle inconnu ou ambigu : aucun droit. S3-FIX-02 : catalogue illisible :
+ *     rôles protégés seuls. S3-FIX-03 : aucun redémarrage ne recrée une affectation archivée
+ *     (rôle natif ou personnalisé, principal ou secondaire) ni révoquée.
  *   Rôles système protégés inchangés ; isolation entre établissements.
  *
  * Mêmes protections de base jetable que les bancs S1 / S1-BIS / S2 ; aucun SKIP.
@@ -259,6 +262,8 @@ async function seed(pool) {
   for (let i = 1; i <= 6; i += 1) await user(`S3-R${i}`, "A", ["ACCOUNTANT"]);
   // Compte sans autre rôle : le rôle personnalisé devient son rôle principal (users.role).
   await user("S3-U10", "A", []);
+  // S3-FIX-01 : rôle inconnu du catalogue, rôle ambigu.
+  for (const code of ["S3-F1", "S3-F2"]) await user(code, "A", ["ACCOUNTANT"]);
 
   const year = (await pool.query(
     `INSERT INTO academic_years (school_id, name, start_date, end_date, is_current, status)
@@ -638,7 +643,43 @@ async function main() {
       const catalog = async () =>
         JSON.stringify((await pool.query("SELECT id, role_code, role_name, status FROM establishment_roles ORDER BY id")).rows);
       const archivedKeys = (await pool.query("SELECT role_code, role_name FROM establishment_roles WHERE status = 'archived'")).rows;
-      const before = { catalog: await catalog(), roles: await userRolesDigest() };
+      // S3-FIX-03 — comptes historiques sans affectation (données antérieures à user_roles) :
+      // users.role et profile_payload.secondaryRoles seuls, plus des affectations révoquées.
+      const H = {};
+      const historical = async (code, role, secondaryRoles = []) => {
+        const id = (await pool.query(
+          `INSERT INTO users (school_id, user_code, first_name, last_name, role, status, email, phone, password_hash,
+                              must_change_password, profile_payload)
+           VALUES ($1,$2::text,'Fictif',$2::text,$3,'active',$4,$5,'x',FALSE,$6::jsonb) RETURNING id`,
+          [S.A.id, code, role, `${code.toLowerCase()}@exemple.invalid`, `+24383009${String(100 + Object.keys(H).length)}`,
+            JSON.stringify({ countryCode: "CD", countryScope: "CD", secondaryRoles })],
+        )).rows[0].id;
+        H[code] = id;
+        return id;
+      };
+      await historical("S3-H1", "Proviseur"); // natif archivé, libellé, rôle principal
+      await historical("S3-H2", "PROVISEUR"); // natif archivé, clé, rôle principal
+      await historical("S3-H3", "Comptable", ["Proviseur", "PROVISEUR", R4.roleName]); // secondaires archivés
+      await historical("S3-H4", R4.roleName); // personnalisé archivé, rôle principal
+      await historical("S3-H5", "Comptable", ["Secrétaire"]); // affectations révoquées
+      for (const key of ["ACCOUNTANT", "SECRETARY"]) {
+        await pool.query(
+          `INSERT INTO user_roles (user_id, school_id, role_key, status, revoked_at) VALUES ($1,$2,$3,'revoked',NOW())`,
+          [H["S3-H5"], S.A.id, key],
+        );
+      }
+      await historical("S3-H6", "Secrétaire", ["Comptable"]); // contrôle positif : rôles actifs reconstruits
+      const historicalIds = Object.values(H).map(String);
+      const digestOutsideHistorical = async () =>
+        JSON.stringify((await pool.query(
+          `SELECT user_id, school_id, role_key, status, revoked_at FROM user_roles WHERE user_id::text <> ALL($1::text[])
+           ORDER BY user_id, role_key, status, revoked_at NULLS FIRST`, [historicalIds],
+        )).rows);
+      const activeKeysOf = async (id) =>
+        (await pool.query(
+          "SELECT role_key FROM user_roles WHERE user_id = $1 AND status = 'active' AND revoked_at IS NULL ORDER BY role_key", [id],
+        )).rows.map((row) => row.role_key);
+      const before = { catalog: await catalog(), roles: await digestOutsideHistorical() };
       const primary = (await pool.query("SELECT role FROM users WHERE id = $1", [U["S3-U10"]])).rows[0]?.role;
       await stopChild(child);
       // Démarrage avec un état historique archivé (S3-U10 : rôle principal archivé, encore attribué).
@@ -651,7 +692,34 @@ async function main() {
       }
       if (!restarted) return;
       check((await catalog()) === before.catalog, "D catalogue identique après redémarrage (aucun rôle recréé ni réactivé)");
-      check((await userRolesDigest()) === before.roles, "D affectations identiques après redémarrage (aucune réactivée)");
+      check((await digestOutsideHistorical()) === before.roles, "D affectations identiques après redémarrage (aucune réactivée)");
+      {
+        // S3-FIX-03 : aucun redémarrage ne recrée une affectation archivée ou révoquée.
+        const expected = {
+          "S3-H1": [],
+          "S3-H2": [],
+          "S3-H3": ["ACCOUNTANT"],
+          "S3-H4": [],
+          "S3-H5": [],
+          "S3-H6": ["ACCOUNTANT", "SECRETARY"],
+        };
+        const why = {
+          "S3-H1": "rôle principal natif archivé (libellé)",
+          "S3-H2": "rôle principal natif archivé (clé)",
+          "S3-H3": "rôles secondaires archivés (natif et personnalisé)",
+          "S3-H4": "rôle principal personnalisé archivé",
+          "S3-H5": "rôles principal et secondaire révoqués",
+          "S3-H6": "contrôle positif : rôles actifs reconstruits",
+        };
+        for (const [code, keys] of Object.entries(expected)) {
+          const got = await activeKeysOf(H[code]);
+          check(JSON.stringify(got) === JSON.stringify(keys),
+            `D-H ${code} ${why[code]} : affectations actives attendues ${JSON.stringify(keys)}, reçues ${JSON.stringify(got)}`);
+        }
+        const revokedKept = (await pool.query(
+          "SELECT count(*)::int AS n FROM user_roles WHERE user_id = $1 AND status = 'revoked'", [H["S3-H5"]])).rows[0].n;
+        check(revokedKept === 2, `D-H S3-H5 historique de révocation conservé (reçu ${revokedKept})`);
+      }
       for (const row of archivedKeys) {
         const n = (await pool.query(
           `SELECT count(*)::int AS n FROM user_roles WHERE status = 'active' AND revoked_at IS NULL AND role_key <> 'TEACHER'
@@ -696,6 +764,77 @@ async function main() {
       check(revoked.status !== 200 || n === 1, `E seule l'affectation de S3-U10 subsiste (reçu ${n})`);
     }
     ok("E révocation d'un état historique");
+
+    // ═════════════ F — rôle inconnu, ambigu, catalogue illisible (S3-FIX-01 / S3-FIX-02) ═════════════
+    {
+      const grantColumns = (await pool.query(
+        `SELECT column_name FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'role_module_permissions' AND column_name NOT IN ('id', 'role_key')
+         ORDER BY ordinal_position`,
+      )).rows.map((row) => `"${row.column_name}"`);
+      // Droits copiés d'un rôle reconnu : seule différence, la clé n'a pas d'entrée au catalogue.
+      const copyGrants = async (fromKey, toKey) => {
+        const cols = grantColumns.join(", ");
+        await pool.query(
+          `INSERT INTO role_module_permissions (role_key, ${cols}) SELECT $2, ${cols} FROM role_module_permissions WHERE role_key = $1`,
+          [fromKey, toKey],
+        );
+      };
+      // F-1 rôle inconnu : affectation active et droits Élèves:READ, aucune entrée au catalogue.
+      const R7 = await createRole("Agent S3 sept");
+      const ghostKey = "AGENT_S3_FANTOME";
+      await copyGrants(R7.roleKey, ghostKey);
+      await pool.query(`INSERT INTO user_roles (user_id, school_id, role_key, status) VALUES ($1,$2,$3,'active')`,
+        [U["S3-F1"], S.A.id, ghostKey]);
+      const f1 = await login("S3-F1", "A");
+      check(!(await reads(f1)), "F-1 rôle inconnu du catalogue : aucun droit (lecture des élèves)");
+      check(!(await effectiveReads(f1)), "F-1 rôle inconnu du catalogue : permissions effectives sans Élèves:READ");
+      // Contrôle : les mêmes droits sous une clé reconnue sont bien conférés.
+      expectStatus(await grant(ADMIN_A, U["S3-F1"], R7.roleName), 200, "F-1 contrôle : octroi du rôle reconnu");
+      check(await reads(f1), "F-1 contrôle : rôle reconnu, mêmes droits : lecture accordée");
+      expectStatus(await revoke(ADMIN_A, U["S3-F1"], R7.roleName), 200, "F-1 contrôle : révocation");
+
+      // F-2 rôle ambigu : deux entrées actives désignent la même clé.
+      const R8 = await createRole("Agent S3 huit");
+      expectStatus(await grant(ADMIN_A, U["S3-F2"], R8.roleName), 200, "F-2 octroi de « Agent S3 huit »");
+      const f2 = await login("S3-F2", "A");
+      check(await reads(f2), "F-2 pré-requis : rôle reconnu, lecture accordée");
+      const twin = (await pool.query(
+        `INSERT INTO establishment_roles (role_code, role_name, scope, status, school_assignable)
+         VALUES ('agent_s3_huit_doublon', 'Agent-S3 Huit', 'school', 'active', TRUE) RETURNING id`,
+      )).rows[0].id;
+      check(!(await reads(f2)), "F-2 rôle ambigu (deux entrées actives) : aucun droit, session ouverte comprise");
+      check(!(await effectiveReads(f2)), "F-2 rôle ambigu : permissions effectives sans Élèves:READ");
+      await pool.query("DELETE FROM establishment_roles WHERE id = $1", [twin]);
+      check(await reads(f2), "F-2 contrôle : ambiguïté levée, droits rétablis");
+
+      // F-3 catalogue illisible : aucun rôle archivable n'obtient de droit ; rôles protégés : contrat propre.
+      const t1 = await login("S3-T1", "A");
+      const permissionsOf = async (token) => {
+        const r = await http("/auth/effective-permissions", { token });
+        return { status: r.status, permissions: r.data?.permissions ?? [] };
+      };
+      const teacherBefore = await permissionsOf(t1);
+      const adminBefore = await permissionsOf(ADMIN_A);
+      check(teacherBefore.status === 200 && teacherBefore.permissions.length > 0, "F-3 pré-requis : l'Enseignant a des droits");
+      check(adminBefore.permissions.includes("Élèves:READ"), "F-3 pré-requis : l'Admin School lit les élèves");
+      await pool.query("ALTER TABLE establishment_roles RENAME TO establishment_roles_s3_illisible");
+      try {
+        const teacher = await permissionsOf(t1);
+        check(teacher.permissions.length === 0, `F-3 catalogue illisible : Enseignant sans aucun droit (reçu ${teacher.status}, ${teacher.permissions.length} droit(s))`);
+        check(!(await reads(f2)), "F-3 catalogue illisible : rôle personnalisé sans droit");
+        const admin = await permissionsOf(ADMIN_A);
+        check(admin.status === 200 && admin.permissions.includes("Élèves:READ"),
+          `F-3 catalogue illisible : rôle système protégé (Admin School) conservé (reçu ${admin.status}, ${admin.permissions.length} droit(s))`);
+        check(await reads(ADMIN_A), "F-3 catalogue illisible : l'Admin School lit les élèves");
+      } finally {
+        await pool.query("ALTER TABLE establishment_roles_s3_illisible RENAME TO establishment_roles");
+      }
+      const teacherAfter = await permissionsOf(t1);
+      check(JSON.stringify([...teacherAfter.permissions].sort()) === JSON.stringify([...teacherBefore.permissions].sort()),
+        "F-3 catalogue de nouveau lisible : droits de l'Enseignant rétablis à l'identique");
+    }
+    ok("F rôle inconnu, ambigu, catalogue illisible");
   } finally {
     await stopChild(child);
     await pool.end().catch(() => {});
