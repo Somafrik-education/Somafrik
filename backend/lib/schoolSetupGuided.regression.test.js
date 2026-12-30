@@ -62,7 +62,11 @@ test("HOLD — un seul assistant visible et Terminer quitte vers le tableau de b
   const mobileSettings = read("Mobile/src/screens/SchoolSetupSettingsScreen.tsx");
   const webWizard = read("web/src/components/schoolSetup/GuidedSchoolSetupWizard.tsx");
   const mobileWizard = read("Mobile/src/components/schoolSetup/GuidedSchoolSetupWizard.tsx");
-  assert.match(webSettings, /guided\s*\?\s*\([\s\S]*<GuidedSchoolSetupWizard[\s\S]*\)\s*:\s*payload\s*\?\s*[\s\S]*<SchoolSetupWizard/);
+  // #1184 : le repli 3/3 n'est autorisé qu'après l'échec explicite du guidé, jamais pendant le chargement.
+  assert.match(webSettings, /\{\s*!guidedLoading\s*&&\s*guided\s*\?\s*\(\s*<GuidedSchoolSetupWizard\b[\s\S]*?\/>\s*\)\s*:\s*!guidedLoading\s*&&\s*payload\s*&&\s*guidedError\s*\?\s*\(\s*<SchoolSetupWizard\b[\s\S]*?\/>\s*\)\s*:\s*null\s*\}/);
+  assert.equal((webSettings.match(/<GuidedSchoolSetupWizard\b/g) || []).length, 1);
+  assert.equal((webSettings.match(/<SchoolSetupWizard\b/g) || []).length, 1);
+  assert.match(webSettings, /\{\s*guidedLoading\s*\?\s*<LoadingState\b/);
   assert.match(mobileSettings, /guided\s*\?\s*\([\s\S]*<GuidedSchoolSetupWizard[\s\S]*\)\s*:\s*payload\s*\?\s*[\s\S]*<SchoolSetupWizard/);
   assert.match(webWizard, /onFinish/);
   assert.match(mobileWizard, /onFinish/);
