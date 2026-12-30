@@ -124,5 +124,50 @@ pendant l'audit est l'élargissement de `Documents:READ` par la portée `Élève
   lectures HTTP en conflit (FIX-01, CARTE-PHOTO-02, PERF-PR2, PERF-PR3) ; aucun élargissement de la sync.
 - **Garde statique** `scripts/verify-notes-p1-teacher-runtime.js` : l'assertion sur
   `isTeacherPrincipal(principal)` (libellé primaire, cause racine) est remplacée par
-  `gradeWritePath(principal) === "assigned"`, avec deux assertions supplémentaires (revalidation en
-  transaction, action revérifiée sous verrou).
+  `gradeActionPath(principal, existing) === "assigned"` (action réelle, revue CTO S2-FIX-01), avec deux
+  assertions supplémentaires (revalidation en transaction, action revérifiée sous verrou).
+
+## 6. Revue CTO indépendante (S2-FIX-01 à S2-FIX-04)
+
+Base de la revue : `cf4279e9f`. Preuves : banc S2, groupe **E8** (HTTP réel, PostgreSQL jetable), et
+`backend/lib/rbacProfilsS2ReviewFixes.test.js` ; RED rejoué sur `cf4279e9f` et sur la base
+`088f9098a` (EVIDENCE §1 bis).
+
+| Point | Cause | Correctif | Preuve RED → GREEN |
+|---|---|---|---|
+| S2-FIX-01 (P1, régression S2) | `gradeWritePath` choisissait le parcours **avant** de connaître l'action : dès que l'Enseignant détenait CREATE ou UPDATE, les gardes d'affectation s'appliquaient, même pour une action détenue par un autre rôle avec la portée établissement | gardes d'affectation **préparées** sans trancher (`teacher_assignments … FOR SHARE`), puis verrou de la note (action réelle), puis `gradeActionAuthority(principal, existing)` : seuls les détenteurs de l'action réelle décident ; ordre des verrous comptes → portées RBAC → affectations → note (commit `3c80855ea`, fusionné) ; aucun détenteur → refus par `assertGradeActionScope`, avant écriture, après la résolution de l'auteur (contrat MONO-T1 `notesPresences` : 409 `GRADE_TEACHER_UNRESOLVED` conservé) | E8-1 (UPDATE établissement en A2) : 403 → 201 ; E8-3b (permutation inverse, CREATE établissement en A2) : 403 → 201 ; E8-2, E8-3c (action détenue par le seul Enseignant hors classe) refusées sans écriture ; contrôles positifs E8-3, E8-3d |
+| S2-FIX-02 (P0 potentiel) | `documentTokenHoldersCoverStudent` rendait `true` sans détenteur de portée valide ; le service ne vérifiait ensuite que l'union des permissions. Un jeton `Documents:READ` porté par un rôle sans portée résolue (catalogue d'une autre portée) suffisait, la portée venant d'un autre rôle porteur d'`Élèves:READ` — exactement le défaut D5 | refus explicite sans détenteur couvrant l'élève ; si aucun rôle actif ne détient le jeton, la route rend le refus existant du service (403 `STUDENT_DOC_DENIED`) avant tout accès | E8-7 : Préfet (sans Documents:READ) + rôle personnalisé hors portée détenteur de Documents:READ : pièces de A2 200 → 403 `OPERATION_SCOPE_DENY` ; contrôles positifs avant et après nettoyage |
+| S2-FIX-03 (P0, **préexistant sur develop, exploitation démontrée**) | dans `upsertGrade`, si la recherche canonique (établissement + évaluation + élève) ne trouvait rien, la note était cherchée par le seul UUID fourni par le client, sans aucun filtre, puis réécrite (score, évaluation, classe, matière, enseignant) : un Enseignant de l'école A réécrivait une note de l'école B, ou celle d'un autre élève de son établissement | recherche par UUID bornée à l'établissement de l'évaluation ; une note trouvée ainsi n'est jamais la cible (sinon trouvée par la recherche canonique) → 409 `GRADE_TARGET_MISMATCH`, sans écriture ; hors établissement → identifiant ignoré, saisie de la note ciblée (aucune fuite d'existence) | E8-4 (même établissement, autre élève) : 201 et note de A2 déplacée → 409, note intacte. E8-5 (note de l'école B) : 201 et note de B réécrite (base **et** `cf4279e9f`) → 201 sur la seule note A1 ciblée, note de B intacte |
+| S2-FIX-04 (P1) | `FallbackRepository.upsertGrade` (mode mémoire, atteint par `POST /api/notes` quand le moteur est `memory`) ne distinguait ni CREATE / UPDATE ni les porteurs, n'appliquait aucune garde d'affectation, et retrouvait la note par le seul identifiant client | même règle qu'en PostgreSQL : cible = élève + évaluation (une seconde saisie est une modification) ; identifiant désignant une autre note → 409 ; `gradeActionPath` ; parcours Enseignant → évaluation de l'établissement de la session, classe dans les affectations vivantes, élève de cette classe ; sans portée vivante → refus explicite | unitaires `rbacProfilsS2ReviewFixes` (5 cas mémoire) : RED sur `cf4279e9f` (écritures acceptées, doublon au lieu d'une modification), GREEN au HEAD |
+
+### Rôle personnalisé sans entrée de catalogue — justification (demandée par la revue)
+
+Règle appliquée (S2-R6, `customRoleScope`) : un rôle personnalisé **porteur** sans **aucune** entrée de
+catalogue (`establishment_roles`, tous statuts confondus) a la portée établissement.
+
+1. **Aucune voie d'attribution applicative** : l'API n'attribue un rôle non natif qu'à travers
+   `assertEstablishmentRoleAssignable` (entrée de catalogue active exigée, sinon 400 `ROLE_UNKNOWN`) ; un
+   rôle créé par l'API reçoit une entrée de catalogue (E3, vérifié). Un rôle sans entrée ne peut donc venir
+   que de données antérieures au catalogue (migration `20260816_establishment_roles_canonical`) ou
+   d'écritures directes en base (fixtures PERF-PR2 / PERF-PR3).
+2. **Borné à l'établissement courant** : le rôle est relu dans `user_roles` de l'établissement vérifié
+   (SEC-AUTH-04 / SEC-AUTH-05, SECURITY-TENANT-01 inchangé) ; jamais pays, jamais plateforme (clés
+   plateforme écartées), jamais une autre école.
+3. **Il doit porter la permission** : ses droits viennent du moteur canonique (`role_module_permissions`,
+   priorité établissement > pays > global) ; le moteur l'accepte déjà sur la base
+   (`applyEstablishmentCatalogFailClosed` conserve un rôle sans entrée). S2 ne change pas le moteur ;
+   refuser toute portée créerait une divergence moteur / portée.
+4. **Comportement de la base conservé** : sur la base, ce rôle (non enseignant) lit l'établissement ; les
+   contrats PERF-PR2 (indicateurs) et PERF-PR3 (lectures paginées) l'exigent. Aucun élargissement par S2.
+5. **Durci par la revue** : une entrée **inactive** (rôle désactivé) n'est plus confondue avec une
+   absence d'entrée → aucune portée (fail-closed ; unitaire `operationScope.customRole`, RED sur
+   `cf4279e9f`). Entrée ambiguë ou d'une autre portée que `school` → aucune portée ; catalogue illisible →
+   refus.
+
+Risque résiduel : un rôle historique sans entrée, s'il en existe en production, garde la portée
+établissement qu'il avait déjà. L'inventaire de ces rôles (requête en lecture seule sur `user_roles` sans
+entrée `establishment_roles`) relève d'une intervention en production, hors mandat : à arbitrer.
+
+Synchronisation Mobile plus restrictive pour les rôles personnalisés : acceptée provisoirement par la
+revue, à traiter ultérieurement (aucun changement en S2).
+

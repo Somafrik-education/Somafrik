@@ -1,8 +1,8 @@
 # RBAC-PROFILS-01 S2 — banc rbacProfilsMultiroleScope.http.pg.test.js — base develop 088f9098a4da90de2b7982d133015012871fc64a
 # Mode relevé (RBAC_PROFILS_S2_REPRO=1), PostgreSQL 16 local jetable, serveur HTTP réel, sessions Web et Mobile réelles.
-# Banc de HEAD b269620095100105f63fdccdaf2bb39184dff0b2 (identique à cb21e6889 pour ce fichier) copié seul dans un arbre détaché sur la base.
+# Banc de a64a1b8d8b89e1d4c3c7ea18d6cbe3353489a5ca (groupe E8 de la revue CTO inclus) copié seul dans un arbre détaché sur la base.
 # Données : fixtures fictives (matricules CD-SSA-EL-26-00x, codes ENS-S2-*), aucun secret ni jeton.
-RBAC-PROFILS-01 S2 REPRO : 72 écart(s)
+RBAC-PROFILS-01 S2 REPRO : 86 écart(s)
 ✗ E1-3 / M-3 S2-TA-NOCLASS (Enseignant + Comptable, sans classe) Web : aucun élève attendu, reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
 ✗ E1-3 / M-4 S2-TA-NOCLASS session Mobile « teacher » : aucun élève attendu, reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
 ✗ E1-3 / M-4 S2-TA-NOCLASS session Mobile « accountant » : aucun élève attendu, reçu 200 ["CD-SSA-EL-26-001","CD-SSA-EL-26-002","CD-SSA-EL-26-003","CD-SSA-EL-26-004"]
@@ -75,4 +75,18 @@ RBAC-PROFILS-01 S2 REPRO : 72 écart(s)
 ✗ E4-11 retrait concurrent de l'affectation pendant une saisie (Enseignant, A1) : aucune note écrite après le retrait du droit
 ✗ E4-13 retrait concurrent de Notes:UPDATE du Préfet pendant une modification hors classe (A2) : attendu 403|404|409, reçu 201 
 ✗ E4-13 retrait concurrent de Notes:UPDATE du Préfet pendant une modification hors classe (A2) : aucune note écrite après le retrait du droit
-✓ 8 groupe(s) sans écart bloquant
+✗ E8-2 S2-TADM-A1 : première saisie en A2 (Notes:CREATE détenu par le seul Enseignant, A1) : attendu 403|404, reçu 201 
+✗ E8-2 S2-TADM-A1 : première saisie en A2 (Notes:CREATE détenu par le seul Enseignant, A1) : aucune note écrite ni modifiée
+✗ E8-3 contrôle positif : S2-TADM-A1 première saisie dans sa classe A1 (Enseignant porteur de Notes:CREATE) : attendu 200|201, reçu 409 GRADE_TEACHER_UNRESOLVED
+✗ E8-3c UPDATE hors classe affectée (A2) : seul Enseignant porteur : attendu 403|404, reçu 201 
+✗ E8-3c UPDATE hors classe affectée (A2) : seul Enseignant porteur : aucune note écrite ni modifiée
+✗ E8-3d pré-requis : note existante dans la classe A1 (E2-3)
+✗ E8-3d UPDATE dans sa classe affectée (A1) : attendu 200|201, reçu 409 GRADE_TEACHER_UNRESOLVED
+✗ E8-3d note de A1 effectivement modifiée
+✗ E8-4 S2-T-A1 : saisie en A1 désignant par son identifiant la note d'un élève de A2 : attendu 409, reçu 201 
+✗ E8-4 S2-T-A1 : saisie en A1 désignant par son identifiant la note d'un élève de A2 : aucune note écrite ni modifiée
+✗ E8-4 note de A2 intacte
+✗ E8-5 S2-T-A1 : note de l'école B désignée par son identifiant intacte (reçu 201)
+✗ E8-5 la note écrite n'est pas celle de l'école B
+✗ E8-7 S2-PY-DOC : pièces de A2 (seul détenteur de Documents:READ : rôle personnalisé sans portée résolue) : attendu 403 OPERATION_SCOPE_DENY, reçu 200 
+✓ 11 groupe(s) sans écart bloquant
