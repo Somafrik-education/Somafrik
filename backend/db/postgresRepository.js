@@ -3189,7 +3189,7 @@ class PostgresRepository {
       throw error;
     }
 
-    const { assertEvaluationAllowsGradeEntry, assertStudentEnrolledInEvaluationClass, gradeWritePath, assertGradeActionScope, assertTeacherGradeMutationPermission } = require("../lib/evaluationGradeEntry");
+    const { assertEvaluationAllowsGradeEntry, assertStudentEnrolledInEvaluationClass, gradeActionPath, assertGradeActionScope, assertTeacherGradeMutationPermission } = require("../lib/evaluationGradeEntry");
     if (!options.allowUnvalidatedEvaluation) {
       assertEvaluationAllowsGradeEntry(evaluation);
     }
@@ -3256,8 +3256,38 @@ class PostgresRepository {
     this._activeNotesAuthzTrace = authzTrace;
     let classAccessVia = null;
     let evaluationAccessVia = null;
-    // S2 (D5) : gardes d'affectation décidées par les rôles porteurs de Notes:CREATE / UPDATE.
-    const teacherGates = gradeWritePath(principal) === "assigned";
+    // Verrou optimiste atomique : la note existante est verrouillée jusqu'à la fin de la
+    // transaction (pedagogyService.upsertGrade) ; un upsert concurrent attend, relit la version
+    // à jour et reçoit 409 au lieu d'écraser silencieusement (perte de mise à jour).
+    // RBAC-PROFILS-01 / S2 : verrou pris AVANT les gardes, pour connaître l'action réelle ;
+    // ordre canonique conservé (comptes et portées RBAC verrouillés plus haut, puis la note).
+    const existing = await this.one(
+      `SELECT * FROM grades
+       WHERE school_id = $1 AND evaluation_id = $2 AND student_id = $3
+       LIMIT 1
+       FOR UPDATE`,
+      [evaluation.school_id, evaluation.id, student.id],
+    );
+    if (!existing && isUuid(payload.id)) {
+      // S2-FIX-03 : identifiant fourni par le client, jamais une autorité. La recherche est
+      // bornée à l'établissement de l'évaluation ; une note de cet établissement qui n'est pas
+      // celle de l'élève et de l'évaluation ciblés (sinon trouvée ci-dessus) est refusée,
+      // sans écriture. Hors établissement : identifiant ignoré (aucune fuite d'existence).
+      const foreignTarget = await this.one(
+        "SELECT id FROM grades WHERE id = $1 AND school_id = $2 FOR UPDATE",
+        [payload.id, evaluation.school_id],
+      );
+      if (foreignTarget) {
+        const error = new Error("La note désignée n'appartient pas à cet élève et à cette évaluation.");
+        error.statusCode = 409;
+        error.code = "GRADE_TARGET_MISMATCH";
+        throw error;
+      }
+    }
+
+    // S2 (D5, revue CTO S2-FIX-01) : gardes d'affectation décidées par les seuls rôles qui
+    // détiennent l'action réelle (CREATE : première saisie ; UPDATE : modification).
+    const teacherGates = gradeActionPath(principal, existing) === "assigned";
     if (teacherGates && !options.allowMissingTeacher) {
       const principalSchool = String(principal.schoolCode ?? "")
         .trim()
@@ -3395,20 +3425,6 @@ class PostgresRepository {
         );
       }
       teacherId = sessionTeacherId;
-    }
-
-    // Verrou optimiste atomique : la note existante est verrouillée jusqu'à la fin de la
-    // transaction (pedagogyService.upsertGrade) ; un upsert concurrent attend, relit la version
-    // à jour et reçoit 409 au lieu d'écraser silencieusement (perte de mise à jour).
-    let existing = await this.one(
-      `SELECT * FROM grades
-       WHERE school_id = $1 AND evaluation_id = $2 AND student_id = $3
-       LIMIT 1
-       FOR UPDATE`,
-      [evaluation.school_id, evaluation.id, student.id],
-    );
-    if (!existing && isUuid(payload.id)) {
-      existing = await this.one("SELECT * FROM grades WHERE id = $1 FOR UPDATE", [payload.id]);
     }
 
     assertTeacherGradeMutationPermission(principal, existing);

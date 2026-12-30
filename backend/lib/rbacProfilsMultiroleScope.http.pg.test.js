@@ -312,6 +312,8 @@ async function seed(pool) {
   await user("S2-PT-W", "A", ["PREFET_ETUDES", "TEACHER"]);
   await user("S2-PT-OV", "A", ["PREFET_ETUDES", "TEACHER"]);
   await user("S2-T-W", "A", ["TEACHER"]);
+  // E8 (revue CTO S2-FIX-02) : Préfet + rôle personnalisé détenteur de Documents:READ sans portée résolue.
+  await user("S2-PY-DOC", "A", ["PREFET_ETUDES"]);
 
   // Données scolaires.
   const year = async (k) =>
@@ -1091,6 +1093,94 @@ async function main() {
       expectStudents(await students(tB), [B1], "E5-5 Enseignant B : sa classe de l'école B");
     }
     ok("E5 famille, plateforme, isolement");
+
+    // ═════════════ E8 — revue CTO indépendante (S2-FIX-01, S2-FIX-02, S2-FIX-03) ═════════════
+    {
+      const gradeRow = async (id) =>
+        (await pool.query(
+          "SELECT school_id::text, student_id::text, evaluation_id::text, score::float AS score, version FROM grades WHERE id = $1",
+          [id],
+        )).rows[0] ?? null;
+      const gradeIdOf = async (studentKey, evaluationId) =>
+        (await pool.query("SELECT id::text FROM grades WHERE student_id = $1 AND evaluation_id = $2", [ST[studentKey].id, evaluationId]))
+          .rows[0]?.id ?? null;
+
+      // S2-FIX-01 : Enseignant (Notes:CREATE, A1) + Admin School (Notes:UPDATE, établissement, sans CREATE).
+      check(SINGLE["Admin School"].permissions.has("Notes:UPDATE") && !SINGLE["Admin School"].permissions.has("Notes:CREATE"),
+        "E8-1 pré-requis : Admin School détient Notes:UPDATE sans Notes:CREATE");
+      check(SINGLE.Enseignant.permissions.has("Notes:CREATE"), "E8-1 pré-requis : l'Enseignant détient Notes:CREATE");
+      const tadm = (await web("S2-TADM-A1")).accessToken;
+      const a2Grade = await gradeIdOf("S2-EL-A2-1", EV.A2);
+      const updated = await note(tadm, {
+        evaluationId: EV.A2, studentId: ST["S2-EL-A2-1"].code, value: 17, teacherCode: TEACH["S2-T-A2"].teacher_code,
+      });
+      expectStatus(updated, [200, 201], "E8-1 S2-TADM-A1 : modification d'une note de A2 (Admin School porteur de Notes:UPDATE, établissement)");
+      check((await gradeRow(a2Grade))?.score === 17, "E8-1 S2-TADM-A1 : note de A2 effectivement modifiée");
+      const evA2Fresh = (await pool.query(
+        `INSERT INTO evaluations (school_id, class_id, subject_id, term_id, title, evaluation_type, evaluation_date,
+                                  max_score, coefficient, status, active, legacy_json_id)
+         SELECT school_id, class_id, subject_id, term_id, 'S2-EV-A2-E8', evaluation_type, evaluation_date,
+                max_score, coefficient, status, active, 'S2-EV-A2-E8' FROM evaluations WHERE id = $1 RETURNING id`,
+        [EV.A2],
+      )).rows[0].id;
+      await expectNoWrite("E8-2 S2-TADM-A1 : première saisie en A2 (Notes:CREATE détenu par le seul Enseignant, A1)", () =>
+        note(tadm, { evaluationId: evA2Fresh, studentId: ST["S2-EL-A2-1"].code, value: 8, teacherCode: TEACH["S2-T-A2"].teacher_code }));
+      expectStatus(await note(tadm, { evaluationId: EVT["S2-TADM-A1"], studentId: ST["S2-EL-A1-2"].code, value: 13 }), [200, 201],
+        "E8-3 contrôle positif : S2-TADM-A1 première saisie dans sa classe A1 (Enseignant porteur de Notes:CREATE)");
+      ok("E8 S2-FIX-01 action réelle CREATE / UPDATE");
+
+      // S2-FIX-03 : identifiant de note fourni par le client, jamais une autorité.
+      const tA1 = SINGLE.Enseignant.token;
+      const sameSchoolOther = await gradeIdOf("S2-EL-A2-1", EV.A2);
+      const otherBefore = await gradeRow(sameSchoolOther);
+      await expectNoWrite("E8-4 S2-T-A1 : saisie en A1 désignant par son identifiant la note d'un élève de A2", () =>
+        note(tA1, { id: sameSchoolOther, evaluationId: EV.A1, studentId: ST["S2-EL-A1-2"].code, value: 3 }), [409]);
+      check(JSON.stringify(await gradeRow(sameSchoolOther)) === JSON.stringify(otherBefore), "E8-4 note de A2 intacte");
+      const foreign = await gradeIdOf("S2-EL-B1-1", EV.B1);
+      const foreignBefore = await gradeRow(foreign);
+      const created = await note(tA1, { id: foreign, evaluationId: EV.A1, studentId: ST["S2-EL-A1-2"].code, value: 4 });
+      check(JSON.stringify(await gradeRow(foreign)) === JSON.stringify(foreignBefore),
+        `E8-5 S2-T-A1 : note de l'école B désignée par son identifiant intacte (reçu ${created.status})`);
+      expectStatus(created, [200, 201], "E8-5 S2-T-A1 : identifiant hors établissement ignoré, saisie de sa propre note A1");
+      check(String(created.data?.id ?? "") !== foreign, "E8-5 la note écrite n'est pas celle de l'école B");
+      ok("E8 S2-FIX-03 identifiant de note borné à la cible");
+
+      // S2-FIX-02 : Documents:READ porté par un rôle personnalisé sans portée résolue (catalogue « country »),
+      // Préfet sans Documents:READ : aucun porteur valide ⇒ refus explicite.
+      const roleName = "Archiviste S2";
+      const createdRole = await http("/backoffice/rbac/roles", { method: "POST", token: SUP, body: { roleName, permissions: ["Documents:READ"] } });
+      expectStatus(createdRole, [200, 201], "E8-6 création du rôle personnalisé « Archiviste S2 »");
+      const roleKey = createdRole.data?.roleKey;
+      check(Boolean(roleKey), "E8-6 clé du rôle personnalisé");
+      if (roleKey) {
+        expectStatus(await http("/backoffice/rbac/permissions", {
+          method: "PATCH",
+          token: SUP,
+          body: { roleKey, scopeType: "school", schoolId: S.A.id, grants: [{ moduleKey: "documents", canRead: true }] },
+        }), 200, "E8-6 droit Documents:READ du rôle personnalisé (API RBAC, établissement A)");
+        const moved = await pool.query(
+          "UPDATE establishment_roles SET scope = 'country' WHERE status = 'active' AND (role_code = $1 OR role_name = $2)",
+          [roleKey, roleName],
+        );
+        check(moved.rowCount === 1, "E8-6 catalogue : entrée unique passée en portée « country » (aucune portée établissement)");
+        await pool.query("INSERT INTO user_roles (user_id, school_id, role_key, status) VALUES ($1,$2,$3,'active')", [U["S2-PY-DOC"], S.A.id, roleKey]);
+        const py = (await web("S2-PY-DOC")).accessToken;
+        const docsA2 = () => http(`/students/${encodeURIComponent(ST["S2-EL-A2-1"].code)}/documents`, { token: py });
+        expectStatus(await docsA2(), 200, "E8-6 contrôle positif : S2-PY-DOC lit les pièces de A2 (Préfet porteur de Documents:READ)");
+        expectStatus(await override("PREFET_ETUDES", { scopeType: "school", schoolId: S.A.id },
+          [{ moduleKey: "students", canRead: true }, { moduleKey: "documents", canRead: false }]),
+        200, "E8-7 surcharge établissement A : Préfet sans Documents:READ");
+        check((await effective(py)).has("Documents:READ"), "E8-7 pré-requis : Documents:READ reste dans l'union (rôle personnalisé)");
+        expectStudents(await students(py), ALL_A, "E8-7 S2-PY-DOC : lecture élèves établissement (Préfet porteur de Élèves:READ)");
+        expectStatus(await docsA2(), 403,
+          "E8-7 S2-PY-DOC : pièces de A2 (seul détenteur de Documents:READ : rôle personnalisé sans portée résolue)", "OPERATION_SCOPE_DENY");
+        expectStatus(await override("PREFET_ETUDES", { scopeType: "school", schoolId: S.A.id },
+          [{ moduleKey: "students", canRead: true }, { moduleKey: "documents", canCreate: true, canRead: true, canUpdate: true, canDelete: true }]),
+        200, "E8-7 surcharge établissement A : Documents rétablis (nettoyage)");
+        expectStatus(await docsA2(), 200, "E8-7 S2-PY-DOC : pièces de A2 après nettoyage (Préfet porteur)");
+      }
+      ok("E8 S2-FIX-02 pièces : refus sans porteur valide");
+    }
 
   } finally {
     await stopChild(child);

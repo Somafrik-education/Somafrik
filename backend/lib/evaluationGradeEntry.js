@@ -95,23 +95,29 @@ function isTeacherPrincipal(principal) {
 }
 
 /**
- * Parcours d'écriture d'une note (CREATE ou UPDATE, inconnu avant le verrou de la note) :
- *  - "establishment" : un rôle de portée établissement détient les deux actions, ou
- *    aucune action n'est détenue par le rôle Enseignant ;
- *  - "assigned" : le rôle Enseignant détient au moins une des actions ⇒ gardes
- *    d'affectation (plus strict) ; l'action réelle est revérifiée sous verrou.
- * Sans portée : contrat historique (libellé).
+ * Parcours d'écriture d'une note pour l'ACTION RÉELLE, connue sous le verrou de la note
+ * (RBAC-PROFILS-01 / S2, revue CTO S2-FIX-01) : première saisie ⇒ Notes:CREATE,
+ * modification ⇒ Notes:UPDATE. Seuls les rôles qui détiennent eux-mêmes ce jeton
+ * décident des gardes appliquées :
+ *  - "establishment" : un rôle de portée établissement détient l'action ;
+ *  - "assigned" : seul le rôle Enseignant la détient ⇒ gardes d'affectation ;
+ *  - aucun détenteur ⇒ refus explicite (OPERATION_SCOPE_DENY).
+ * Un jeton détenu pour l'autre action n'impose ni n'ouvre aucun parcours.
+ * Sans portée (appelants internes hors HTTP) : contrat historique (libellé).
+ * @param {object} principal
+ * @param {object|null} existingGrade note verrouillée (null : première saisie)
  * @returns {"establishment"|"assigned"}
  */
-function gradeWritePath(principal) {
+function gradeActionPath(principal, existingGrade) {
   const { writeAuthority, operationScopeDenied } = require("./operationScope");
-  const create = writeAuthority(principal, ["Notes:CREATE"]);
-  if (create === "fallback") return isTeacherLabel(principal) ? "assigned" : "establishment";
-  const update = writeAuthority(principal, ["Notes:UPDATE"]);
-  if (create === "establishment" && update === "establishment") return "establishment";
-  if (create === "assigned" || update === "assigned") return "assigned";
-  if (create === "establishment" || update === "establishment") return "establishment";
-  throw operationScopeDenied();
+  const authority = writeAuthority(principal, [existingGrade ? "Notes:UPDATE" : "Notes:CREATE"]);
+  if (authority === "fallback") return isTeacherLabel(principal) ? "assigned" : "establishment";
+  if (authority === "establishment" || authority === "assigned") return authority;
+  throw operationScopeDenied(
+    existingGrade
+      ? "Permission insuffisante pour modifier cette note dans ce périmètre."
+      : "Permission insuffisante pour saisir cette note dans ce périmètre.",
+  );
 }
 
 /**
@@ -194,7 +200,7 @@ module.exports = {
   assertTeacherGradeMutationPermission,
   assertGradeActionScope,
   findStateEvaluation,
-  gradeWritePath,
+  gradeActionPath,
   teacherRoleCarriesGradeWrite,
   isTeacherPrincipal,
 };

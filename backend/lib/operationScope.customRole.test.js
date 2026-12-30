@@ -57,8 +57,10 @@ test("rôle personnalisé porteur, catalogue « school » unique : portée étab
   assert.equal(scope.establishment, true);
 });
 
-test("catalogue d'une autre portée ou ambigu : aucune portée (refus sans autre porteur)", async () => {
+test("catalogue d'une autre portée, ambigu ou entrée inactive : aucune portée (refus sans autre porteur)", async () => {
   for (const catalog of [
+    // Revue CTO : rôle désactivé dans le catalogue ≠ rôle sans entrée de catalogue.
+    [{ id: 1, role_code: "CONSEILLER", role_name: "Conseiller", status: "inactive", scope: "school" }],
     [{ id: 1, role_code: "CONSEILLER", role_name: "Conseiller", status: "active", scope: "platform" }],
     [
       { id: 1, role_code: "CONSEILLER", role_name: "Conseiller A", status: "active", scope: "school" },

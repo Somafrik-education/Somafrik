@@ -172,12 +172,16 @@ async function permissionsOfRole(repo, roleKey, principal) {
   return Array.isArray(resolved?.permissions) ? resolved.permissions : null;
 }
 
-/** Catalogue des rôles d'établissement relu en base ; dépôt sans catalogue ⇒ vide. */
+/**
+ * Catalogue des rôles d'établissement relu en base ; dépôt sans catalogue ⇒ vide.
+ * `active` : entrées actives ; `any` : toutes les entrées, quel que soit leur statut
+ * (une entrée inactive n'est jamais confondue avec une absence d'entrée).
+ */
 async function readRoleCatalog(repo) {
-  if (typeof repo?.listRoleCatalogScopeRows !== "function") return indexCatalog([]);
+  if (typeof repo?.listRoleCatalogScopeRows !== "function") return { active: indexCatalog([]), any: indexCatalog([]) };
   const rows = await repo.listRoleCatalogScopeRows();
   if (!Array.isArray(rows)) throw new Error("ROLE_CATALOG_UNAVAILABLE");
-  return indexCatalog(rows);
+  return { active: indexCatalog(rows), any: indexCatalog(rows.map((row) => ({ ...row, status: "active" }))) };
 }
 
 /**
@@ -187,10 +191,15 @@ async function readRoleCatalog(repo) {
  * portée que « school » ⇒ aucune portée (fail-closed).
  */
 function customRoleScope(catalog, roleKey) {
-  const matches = catalog.matches(roleKey);
-  // Rôle attribué dans l'établissement sans entrée de catalogue : le moteur canonique
-  // l'accepte (droits role_module_permissions) ; portée établissement, comme sur la base.
-  if (!matches.length) return BUSINESS_SCOPE.ESTABLISHMENT;
+  const matches = catalog.active.matches(roleKey);
+  if (!matches.length) {
+    // Entrée de catalogue présente mais inactive (rôle désactivé) : aucune portée (fail-closed).
+    if (catalog.any.matches(roleKey).length) return null;
+    // Aucune entrée, quel que soit le statut : rôle historique antérieur au catalogue, attribué
+    // dans l'établissement courant (user_roles relu) ; le moteur canonique l'accepte (droits
+    // role_module_permissions). Portée établissement, comme sur la base (justification : AUDIT §6).
+    return BUSINESS_SCOPE.ESTABLISHMENT;
+  }
   if (matches.length > 1) return null;
   return asRef(matches[0].scope).toLowerCase() === "school" ? BUSINESS_SCOPE.ESTABLISHMENT : null;
 }

@@ -2161,6 +2161,16 @@ function studentDocumentsHttpService() {
 function assertStudentDocumentCarriers(scope, action) {
   const { documentTokenHoldersCoverStudent } = require("./lib/classStudentsAuthz");
   const token = action === "read" ? "Documents:READ" : action === "create" ? "Documents:CREATE" : "Documents:UPDATE";
+  const { operationScopeOf } = require("./lib/operationScope");
+  const rights = Array.isArray(scope.principal?.permissions) ? scope.principal.permissions : [];
+  if (operationScopeOf(scope.principal) && !rights.includes(token)) {
+    // Aucun rôle actif ne détient le jeton : même refus que le service documentaire
+    // (contrat existant), prononcé ici avant tout accès ; sinon refus de portée ci-dessous.
+    const denied = new Error("Permission documentaire insuffisante.");
+    denied.statusCode = 403;
+    denied.code = "STUDENT_DOC_DENIED";
+    throw denied;
+  }
   if (!documentTokenHoldersCoverStudent(scope.principal, scope.student, token)) {
     const { operationScopeDenied } = require("./lib/operationScope");
     throw operationScopeDenied();

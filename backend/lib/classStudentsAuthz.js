@@ -377,7 +377,9 @@ function authorizeStudentReadForPrincipal(student, principal, studentRef, resolv
  * RBAC-PROFILS-01 / S2 (D5) : une pièce d'élève n'est accessible que si les rôles actifs qui
  * détiennent eux-mêmes le jeton documentaire requis (Documents:READ / CREATE / UPDATE)
  * couvrent l'élève ; la portée d'Élèves:* d'un autre rôle ne l'élargit jamais.
- * Sans portée d'opération : contrat existant. Aucun porteur : refus laissé au service.
+ * Sans portée d'opération : contrat existant. Fail-closed (revue CTO S2-FIX-02) : aucun
+ * rôle détenteur du jeton avec une portée valide couvrant l'élève ⇒ refus, y compris
+ * lorsque le jeton n'est porté que par un rôle sans portée résolue.
  *
  * @param {{ operationScope?: object }} principal
  * @param {object} studentRow fiche élève autorisée (classCode / classId)
@@ -389,7 +391,7 @@ function documentTokenHoldersCoverStudent(principal, studentRow, token) {
   if (!op) return true;
   if (!op.resolved) return false;
   const holders = scopeForTokens(op, [token]);
-  if (!holders.establishment && !holders.teacher && !holders.family && !holders.self) return true;
+  if (!holders.establishment && !holders.teacher && !holders.family && !holders.self) return false;
   const scope = { ...holders, resolved: true, classIds: op.classIds, classCodes: op.classCodes };
   return rowInScope(scope, linkedKeysForScope(scope, principal), studentRow);
 }
