@@ -18,7 +18,6 @@ const {
   targetFromUserRow,
 } = require("./usersSchoolScope");
 const { toDbRole } = require("./clientsRolePolicy");
-const { assertCatalogRoleStillGrantable } = require("./roleArchiveGuard");
 const {
   USER_ROLE_ERROR,
   FORBIDDEN_CREATE_KEYS,
@@ -514,9 +513,6 @@ async function grantRole(store, userId, rawPayload, principal, auditMeta, option
       payload: rawPayload,
     });
     await assertBusinessProfileGrantAllowed(tx, locked, school, roleKey);
-    // RBAC-PROFILS-01 / S3 (S3-R3) : rôle revérifié sous verrou du catalogue (FOR SHARE),
-    // après le verrou des comptes : un archivage concurrent attend, ou a déjà gagné.
-    await assertCatalogRoleStillGrantable(tx, roleKey, { isKnownRoleKey });
 
     let teacherEffect = null;
     try {

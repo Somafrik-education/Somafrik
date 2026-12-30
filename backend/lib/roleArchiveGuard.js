@@ -3,7 +3,7 @@
 /**
  * RBAC-PROFILS-01 / S3 — archivage et révocation des rôles.
  *
- * Règles (une seule définition, partagée par l'archivage, l'octroi et le moteur de droits) :
+ * Règles (une seule définition, partagée par l'archivage et le moteur de droits) :
  *   - S3-R1 : un rôle encore attribué (affectation active, non révoquée, dans n'importe quel
  *     établissement) n'est jamais archivé : 409 ROLE_HAS_ACTIVE_ASSIGNMENTS. Les affectations
  *     se retirent d'abord explicitement ; l'archivage ne révoque, ne supprime ni ne modifie rien
@@ -11,9 +11,10 @@
  *   - S3-R2 : un rôle archivé ne confère aucun droit, même à une session ouverte avant son
  *     archivage et même si une affectation subsiste (données antérieures à S3) : le moteur
  *     relit le catalogue à chaque requête.
- *   - S3-R3 : un octroi et un archivage du même rôle sont sérialisés sur la ligne du catalogue
- *     (FOR SHARE à l'octroi, FOR UPDATE à l'archivage) ; l'octroi revérifie l'état du rôle sous
- *     ce verrou.
+ *   - S3-R3 : un octroi et un archivage du même rôle sont sérialisés sur le catalogue : la garde
+ *     de délégation S1 pose un FOR SHARE sur tout le catalogue et relit le rôle sous ce verrou ;
+ *     l'archivage pose un FOR UPDATE sur l'entrée puis compte les affectations validées. La
+ *     revérification propre à l'octroi (assertCatalogRoleStillGrantable de #1200) relève de C1.
  *   - Rôles système protégés (SUPER_ADMIN, COUNTRY_ADMIN, SCHOOL_ADMIN) : jamais archivables
  *     (règle existante), jamais écartés ici.
  *
@@ -23,7 +24,7 @@
  * correspond et qu'aucune n'est active ; un rôle sans entrée garde le comportement existant.
  */
 
-const { toRoleKey, toRoleLabel, createUserRoleError, USER_ROLE_ERROR } = require("./userRoleLifecycle");
+const { toRoleKey, toRoleLabel } = require("./userRoleLifecycle");
 const { normalizeRoleCode } = require("./establishmentRolesManagement");
 const { PROTECTED_SYSTEM_ROLE_KEYS } = require("./functionalRbacManagement");
 
@@ -85,35 +86,8 @@ async function withoutArchivedRoleKeys(repo, roleKeys, { isKnownRoleKey } = {}) 
   return keys.filter((roleKey) => !isArchivedRoleKey(entries, roleKey));
 }
 
-/**
- * S3-R3 — dans la transaction d'octroi, après le verrou des comptes : verrou FOR SHARE des
- * entrées du catalogue du rôle, puis revérification. Rôle archivé → 409 ROLE_INACTIVE.
- * Rôle personnalisé : exactement une entrée active de portée établissement (règle d'attribution
- * existante, revérifiée sous verrou). Rôle natif sans entrée : comportement existant.
- */
-async function assertCatalogRoleStillGrantable(tx, roleKey, { isKnownRoleKey } = {}) {
-  if (isProtectedRoleKey(roleKey)) return;
-  const native = isKnownRoleKey ? isKnownRoleKey(upperKey(roleKey)) : false;
-  if (typeof tx?.lockCatalogRoleForGrant !== "function") {
-    if (native) return;
-    throw createUserRoleError(503, "Vérification du rôle indisponible : attribution refusée.", USER_ROLE_ERROR.ROLE_INACTIVE);
-  }
-  const key = upperKey(roleKey);
-  const candidates = (await tx.lockCatalogRoleForGrant([key, toRoleLabel(key) || key])) ?? [];
-  const matches = catalogEntriesForRoleKey(candidates, key);
-  const active = matches.filter((entry) => entryStatus(entry) === "active");
-  if (matches.length && !active.length) {
-    throw createUserRoleError(409, "Rôle archivé : attribution impossible.", USER_ROLE_ERROR.ROLE_INACTIVE);
-  }
-  if (native) return;
-  if (active.length !== 1 || String(active[0].scope ?? "").trim().toLowerCase() !== "school") {
-    throw createUserRoleError(409, "Rôle inconnu, archivé ou non attribuable dans un établissement.", USER_ROLE_ERROR.ROLE_INACTIVE);
-  }
-}
-
 module.exports = {
   catalogEntriesForRoleKey,
   isArchivedRoleKey,
   withoutArchivedRoleKeys,
-  assertCatalogRoleStillGrantable,
 };

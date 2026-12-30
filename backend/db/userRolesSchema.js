@@ -133,6 +133,36 @@ function catalogUniqueMatchSql(legacyExpr, schoolIdExpr = "u.school_id") {
   )`;
 }
 
+/**
+ * RBAC-PROFILS-01 / S3 — rôle hérité désignant UNIQUEMENT des entrées archivées du catalogue
+ * (aucune entrée active équivalente, quelle que soit sa portée). Ce n'est pas un rôle inconnu :
+ * le démarrage n'est pas bloqué, et aucun backfill ne le recrée (sa clé résolue est NULL ;
+ * le moteur de droits l'écarte). Une ambiguïté réelle (entrée active non unique ou d'une autre
+ * portée) reste refusée par l'inventaire.
+ */
+function catalogArchivedOnlyMatchSql(legacyExpr) {
+  return `(
+    EXISTS (
+      SELECT 1
+      FROM establishment_roles er
+      WHERE lower(btrim(er.status)) <> 'active'
+        AND (
+          somafrik_normalize_role_code(er.role_code) = somafrik_normalize_role_code(${legacyExpr})
+          OR somafrik_normalize_role_code(er.role_name) = somafrik_normalize_role_code(${legacyExpr})
+        )
+    )
+    AND NOT EXISTS (
+      SELECT 1
+      FROM establishment_roles er
+      WHERE lower(btrim(er.status)) = 'active'
+        AND (
+          somafrik_normalize_role_code(er.role_code) = somafrik_normalize_role_code(${legacyExpr})
+          OR somafrik_normalize_role_code(er.role_name) = somafrik_normalize_role_code(${legacyExpr})
+        )
+    )
+  )`;
+}
+
 function catalogRoleCodeSql(legacyExpr, schoolIdExpr = "u.school_id") {
   return `(
     CASE
@@ -161,7 +191,9 @@ function mapLegacyRoleKeySql(legacyExpr, catalogAvailable) {
 }
 
 function inventoryUnknownUsersRoleSql(catalogAvailable) {
-  const catalogOk = catalogAvailable ? `AND NOT ${catalogUniqueMatchSql("u.role")}` : "";
+  const catalogOk = catalogAvailable
+    ? `AND NOT ${catalogUniqueMatchSql("u.role")}\n  AND NOT ${catalogArchivedOnlyMatchSql("u.role")}`
+    : "";
   return `
 SELECT u.id::text AS user_id, u.user_code, u.role
 FROM users u
@@ -175,7 +207,9 @@ LIMIT 50
 }
 
 function inventoryUnknownSecondaryRolesSql(catalogAvailable) {
-  const catalogOk = catalogAvailable ? `AND NOT ${catalogUniqueMatchSql("elem")}` : "";
+  const catalogOk = catalogAvailable
+    ? `AND NOT ${catalogUniqueMatchSql("elem")}\n  AND NOT ${catalogArchivedOnlyMatchSql("elem")}`
+    : "";
   return `
 SELECT u.id::text AS user_id, u.user_code, elem AS secondary_role
 FROM users u
@@ -245,6 +279,7 @@ SELECT
   'active'
 FROM users u
 WHERE u.role IS NOT NULL AND btrim(u.role) <> ''
+  AND (${mappedRole}) IS NOT NULL
   AND (
     (${mappedRole}) = 'STUDENT'
     OR NOT ${linkedActiveStudentExistsSql("u.id")}
@@ -323,6 +358,7 @@ CROSS JOIN LATERAL jsonb_array_elements_text(
   END
 ) AS elem
 WHERE btrim(elem) <> ''
+  AND (${mappedRole}) IS NOT NULL
   AND (
     (${mappedRole}) = 'STUDENT'
     OR NOT ${linkedActiveStudentExistsSql("u.id")}

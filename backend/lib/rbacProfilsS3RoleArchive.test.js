@@ -18,7 +18,6 @@ const { archiveRole } = require("./establishmentRolesService");
 const {
   isArchivedRoleKey,
   withoutArchivedRoleKeys,
-  assertCatalogRoleStillGrantable,
 } = require("./roleArchiveGuard");
 const { isKnownRoleKey } = require("./userRoleLifecycle");
 
@@ -227,35 +226,20 @@ test("S3-R2 moteur : catalogue relu ; illisible → rôles personnalisés écart
   assert.deepEqual(await withoutArchivedRoleKeys({}, keys, { isKnownRoleKey }), keys, "dépôt sans catalogue : inchangé");
 });
 
-test("S3-R3 octroi revérifié sous verrou : archivé → 409 ; personnalisé hors règle → 409 ; natif sans entrée → admis", async () => {
-  const txWith = (rows) => {
-    const seen = [];
-    return {
-      seen,
-      lockCatalogRoleForGrant: async (keys) => {
-        seen.push(keys);
-        return rows;
-      },
-    };
-  };
-  const inactive = (error) => error.statusCode === 409 && error.code === "ROLE_INACTIVE";
-  await assert.rejects(assertCatalogRoleStillGrantable(txWith(CATALOG), "AGENT_ARCHIVÉ", { isKnownRoleKey }), inactive);
-  await assert.rejects(assertCatalogRoleStillGrantable(txWith(CATALOG), "TEACHER", { isKnownRoleKey }), inactive);
-  await assert.rejects(assertCatalogRoleStillGrantable(txWith([]), "ROLE_SANS_ENTREE", { isKnownRoleKey }), inactive);
-  await assert.rejects(
-    assertCatalogRoleStillGrantable(txWith([{ roleCode: "agent_pays", roleName: "Agent pays", status: "active", scope: "country" }]), "AGENT_PAYS", { isKnownRoleKey }),
-    inactive,
-  );
-  await assertCatalogRoleStillGrantable(
-    txWith([{ roleCode: "agent_ok", roleName: "Agent OK", status: "active", scope: "school" }]),
-    "AGENT_OK",
-    { isKnownRoleKey },
-  );
-  await assertCatalogRoleStillGrantable(txWith(CATALOG), "ACCOUNTANT", { isKnownRoleKey });
-  await assertCatalogRoleStillGrantable(txWith([]), "SUPERVISOR", { isKnownRoleKey });
-  const tx = txWith(CATALOG);
-  await assertCatalogRoleStillGrantable(tx, "TEACHER", { isKnownRoleKey }).catch(() => {});
-  assert.deepEqual(tx.seen[0], ["TEACHER", "Enseignant"], "verrou posé sur la clé et le libellé");
-  await assert.rejects(assertCatalogRoleStillGrantable({}, "AGENT_OK", { isKnownRoleKey }), (error) => error.statusCode === 503);
-  await assertCatalogRoleStillGrantable({}, "TEACHER", { isKnownRoleKey });
+test("S3-R4 démarrage : rôle hérité désignant seulement des entrées archivées → ni blocage ni backfill", () => {
+  const {
+    inventoryUnknownUsersRoleSql,
+    inventoryUnknownSecondaryRolesSql,
+    backfillFromUsersRoleSql,
+    backfillFromSecondaryRolesSql,
+  } = require("../db/userRolesSchema");
+  for (const sql of [inventoryUnknownUsersRoleSql(true), inventoryUnknownSecondaryRolesSql(true)]) {
+    assert.match(sql, /lower\(btrim\(er\.status\)\) <> 'active'/, "entrée archivée reconnue");
+    assert.match(sql, /AND NOT EXISTS \(\s*SELECT 1\s*FROM establishment_roles er\s*WHERE lower\(btrim\(er\.status\)\) = 'active'/,
+      "seulement si aucune entrée active équivalente (sinon l'ambiguïté reste refusée)");
+  }
+  for (const sql of [backfillFromUsersRoleSql(true), backfillFromSecondaryRolesSql(true)]) {
+    assert.match(sql, /IS NOT NULL\s*AND \(/, "aucune affectation écrite sans clé résolue (rôle archivé → NULL)");
+  }
+  assert.doesNotMatch(inventoryUnknownUsersRoleSql(false), /establishment_roles/, "sans catalogue : inchangé");
 });

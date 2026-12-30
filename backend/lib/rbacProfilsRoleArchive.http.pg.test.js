@@ -7,7 +7,9 @@
  *   S3-R1 : un rôle encore attribué (n'importe quel établissement) n'est pas archivé :
  *           409 ROLE_HAS_ACTIVE_ASSIGNMENTS ; révocation explicite d'abord ; aucune cascade.
  *   S3-R2 : un rôle archivé ne confère aucun droit, même à une session ouverte avant l'archivage.
- *   S3-R3 : octroi et archivage du même rôle sérialisés (aucun rôle archivé encore attribué).
+ *   S3-R3 : octroi et archivage du même rôle sérialisés (aucun rôle archivé encore attribué) ;
+ *           côté octroi par la garde de délégation S1 (catalogue relu sous FOR SHARE), côté
+ *           archivage par la garde S3 (FOR UPDATE puis comptage).
  *   S3-R4 : aucun rôle archivé recréé ni réactivé au démarrage ; index des affectations présent.
  *   Rôles système protégés inchangés ; isolation entre établissements.
  *
@@ -255,6 +257,8 @@ async function seed(pool) {
   for (const code of ["S3-U1", "S3-U3", "S3-U5", "S3-U6", "S3-U7", "S3-U9"]) await user(code, "A", ["ACCOUNTANT"]);
   await user("S3-U2", "B", ["ACCOUNTANT"]);
   for (let i = 1; i <= 6; i += 1) await user(`S3-R${i}`, "A", ["ACCOUNTANT"]);
+  // Compte sans autre rôle : le rôle personnalisé devient son rôle principal (users.role).
+  await user("S3-U10", "A", []);
 
   const year = (await pool.query(
     `INSERT INTO academic_years (school_id, name, start_date, end_date, is_current, status)
@@ -517,6 +521,7 @@ async function main() {
       expectStatus(await grant(ADMIN_A, U["S3-U3"], R4.roleName), 200, "B-2 octroi de « Agent S3 quatre » à S3-U3");
       u3 = await login("S3-U3", "A");
       check(await reads(u3), "B-2 pré-requis : S3-U3 lit les élèves");
+      expectStatus(await grant(ADMIN_A, U["S3-U10"], R4.roleName), 200, "B-2 octroi de « Agent S3 quatre » à S3-U10 (seul rôle du compte)");
       await pool.query("UPDATE establishment_roles SET status = 'archived' WHERE id = $1", [R4.id]);
       check(!(await reads(u3)), "B-2 session ouverte avant l'archivage : aucun droit du rôle archivé");
       check(!(await effectiveReads(u3)), "B-2 permissions effectives sans Élèves:READ");
@@ -569,8 +574,8 @@ async function main() {
     }
     {
       // C-4 rôle natif (Surveillant, non attribué) : archivage en cours pendant un octroi. Le
-      // pré-contrôle hors transaction voit encore le rôle actif ; seule la revérification sous
-      // verrou peut refuser.
+      // pré-contrôle hors transaction voit encore le rôle actif ; le refus vient de la relecture
+      // du catalogue sous verrou dans la transaction d'octroi.
       const supervisor = (await pool.query("SELECT id FROM establishment_roles WHERE upper(role_code) = 'SUPERVISOR' AND status = 'active'")).rows[0]?.id;
       check(Boolean(supervisor), "C-4 pré-requis : entrée Surveillant au catalogue");
       if (supervisor) {
@@ -634,8 +639,17 @@ async function main() {
         JSON.stringify((await pool.query("SELECT id, role_code, role_name, status FROM establishment_roles ORDER BY id")).rows);
       const archivedKeys = (await pool.query("SELECT role_code, role_name FROM establishment_roles WHERE status = 'archived'")).rows;
       const before = { catalog: await catalog(), roles: await userRolesDigest() };
+      const primary = (await pool.query("SELECT role FROM users WHERE id = $1", [U["S3-U10"]])).rows[0]?.role;
       await stopChild(child);
-      await startServer();
+      // Démarrage avec un état historique archivé (S3-U10 : rôle principal archivé, encore attribué).
+      let restarted = true;
+      try {
+        await startServer();
+      } catch (error) {
+        restarted = false;
+        check(false, `D redémarrage avec un rôle archivé encore attribué (rôle principal « ${primary} ») : ${String(error?.message ?? error).split("\n").find((line) => /[A-Z_]{8,}/.test(line)) ?? "échec"}`);
+      }
+      if (!restarted) return;
       check((await catalog()) === before.catalog, "D catalogue identique après redémarrage (aucun rôle recréé ni réactivé)");
       check((await userRolesDigest()) === before.roles, "D affectations identiques après redémarrage (aucune réactivée)");
       for (const row of archivedKeys) {
@@ -656,6 +670,12 @@ async function main() {
       check(/somafrik_normalize_role_code\(role_key\)/.test(index) && /status = 'active'/.test(index) && /revoked_at IS NULL/.test(index),
         `D index partiel des affectations actives présent (reçu ${index || "absent"})`);
       check(!(await reads(u3)), "D session ouverte avant le redémarrage : toujours aucun droit du rôle archivé");
+      {
+        // S3-U10 : seul rôle archivé ; démarrage sans réaccord. Connexion refusée ou session sans droit.
+        const r = await http("/backoffice/login", { method: "POST", body: { identifier: "S3-U10", password: SECRET, schoolCode: S.A.login_code } });
+        check(r.status !== 200 || !(await reads(r.data.accessToken)),
+          `D S3-U10 (rôle principal archivé) : aucun droit après redémarrage (connexion ${r.status})`);
+      }
       check(!(await reads(await login("S3-U3", "A"))), "D nouvelle session après redémarrage : aucun droit du rôle archivé");
     }
     ok("D redémarrage");
