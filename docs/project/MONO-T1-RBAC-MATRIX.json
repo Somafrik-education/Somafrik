@@ -851,16 +851,16 @@
       "cdProviseur": "écriture autorisée (non envoyée)",
       "cdPrefet": "écriture autorisée (non envoyée)",
       "cdSecretary": "écriture autorisée (non envoyée)",
-      "cdTeacher": "écriture autorisée (non envoyée)",
-      "cdParent": "écriture autorisée (non envoyée)"
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
     },
     "POST /api/students/:studentId/documents/:documentId/archive": {
       "cdAdmin": "écriture autorisée (non envoyée)",
       "cdProviseur": "écriture autorisée (non envoyée)",
       "cdPrefet": "écriture autorisée (non envoyée)",
       "cdSecretary": "écriture autorisée (non envoyée)",
-      "cdTeacher": "écriture autorisée (non envoyée)",
-      "cdParent": "écriture autorisée (non envoyée)"
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
     },
     "GET /api/students/:studentId/documents/:documentId/file": {
       "cdAdmin": "accès",
@@ -875,8 +875,8 @@
       "cdProviseur": "écriture autorisée (non envoyée)",
       "cdPrefet": "écriture autorisée (non envoyée)",
       "cdSecretary": "écriture autorisée (non envoyée)",
-      "cdTeacher": "écriture autorisée (non envoyée)",
-      "cdParent": "écriture autorisée (non envoyée)"
+      "cdTeacher": "refusé",
+      "cdParent": "refusé"
     },
     "GET /api/students/:studentId/enrollments": {
       "cdAdmin": "accès",

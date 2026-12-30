@@ -253,6 +253,22 @@ test("LOT 2 C18 + relations HTTP PG RBAC/tenant fail-closed", { timeout: 90_000 
        ) VALUES ($1, $2, 'parent_student', $3, $4, 'active', '{}'::jsonb, NOW(), NOW())`,
       [schoolAId, cd.rows[0].id, parentContact.rows[0].id, STUDENT_A],
     );
+    // RBAC-PROFILS-01 / S2 : même autorité canonique pour l'Enseignant — la portée « classes
+    // affectées » vient des affectations vivantes (teacher_assignments), jamais du JWT.
+    const teacherRow = await pool.query(
+      `INSERT INTO teachers (school_id, user_id, teacher_code, status) VALUES ($1, $2, 'ENS-A', 'active') RETURNING id`,
+      [schoolAId, USER_TEACHER],
+    );
+    const subjectA = await pool.query(
+      `INSERT INTO subjects (school_id, subject_code, name, coefficient, status)
+       VALUES ($1, 'MATH-LAC', 'Mathématiques', 1, 'active') RETURNING id`,
+      [schoolAId],
+    );
+    await pool.query(
+      `INSERT INTO teacher_assignments (school_id, teacher_id, class_id, subject_id, academic_year_id, status)
+       SELECT $1, $2, c.id, $3, $4, 'active' FROM classes c WHERE c.school_id = $1 AND c.class_code = $5`,
+      [schoolAId, teacherRow.rows[0].id, subjectA.rows[0].id, yearA.rows[0].id, CLASS_A],
+    );
 
     child = spawn(process.execPath, ["backend/server.js"], {
       cwd: ROOT,

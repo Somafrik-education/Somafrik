@@ -2904,6 +2904,31 @@ class FallbackRepository {
     return result;
   }
 
+  /**
+   * RBAC-PROFILS-01 / S2 : affectations vivantes d'un compte enseignant (même contrat que
+   * le dépôt PostgreSQL), lues dans l'état mémoire qui fait foi dans ce mode. L'établissement
+   * est celui de la session : code vérifié contre l'identifiant (incohérence ⇒ null, refus).
+   */
+  async listLiveTeacherClassAssignmentsForSync(userId, schoolId, schoolCode) {
+    const uid = String(userId ?? "").trim();
+    const sid = String(schoolId ?? "").trim();
+    const code = String(schoolCode ?? "").trim().toUpperCase();
+    if (!uid || !sid || !code || code === "*") return null;
+    const school = await this.getSchoolByCode(code);
+    const knownIds = [school?.id, school?.school_code].map((value) => String(value ?? "").trim()).filter(Boolean);
+    if (!knownIds.includes(sid)) return null;
+    const teachers = await this.listSchoolTeachers(code);
+    const rows = [];
+    for (const teacher of teachers) {
+      if (String(teacher.userId ?? "").trim() !== uid) continue;
+      for (const assignment of teacher.assignments ?? []) {
+        if (String(assignment.status ?? "active").trim().toLowerCase() !== "active") continue;
+        rows.push({ classId: assignment.classId ?? null, classCode: assignment.classCode ?? "", status: "active" });
+      }
+    }
+    return rows;
+  }
+
   async listSchoolTeacherAssignments(schoolCode, options = {}) {
     const code = String(schoolCode ?? "").trim().toUpperCase();
     if (!code || code === "*") {
