@@ -97,13 +97,36 @@ liste élèves, classes, classe A2, fiche A2, notes, présences, évaluations, p
 | E7-3 | Enseignant + Préfet (deux ordres) | tous les cours (Préfet porteur) | tous | tous | PASS |
 | E7-3 | Comptable seul | 403 | 403 | 403 | PASS |
 
+## E8 — revue CTO indépendante (S2-FIX-01 à S2-FIX-03)
+
+E8-3b à E8-3e (permutation inverse) et l'ordre des verrous comptes → RBAC → affectations → note
+viennent du commit `3c80855ea` poussé sur la branche pendant la correction, fusionné.
+
+| ID | Scénario | Attendu | Base | `cf4279e9f` | HEAD | Statut |
+|---|---|---|---|---|---|---|
+| E8-1 | Enseignant (Notes:CREATE, A1) + Admin School (Notes:UPDATE établissement, sans CREATE) modifie une note de A2 | 201, note modifiée | 201 | **403** | 201 | PASS |
+| E8-2 | même acteur : première saisie en A2 | 403, aucune écriture | **201** | 403 | 403 | PASS |
+| E8-3 | même acteur : première saisie dans sa classe A1 (contrôle positif) | 201 | **409** | 201 | 201 | PASS |
+| E8-3b | permutation inverse — Enseignant (A1) + Préfet surchargé (Notes:CREATE établissement, sans UPDATE) : première saisie en A2 | 201, note créée | 201 | **403** | 201 | PASS |
+| E8-3c | même acteur : modification en A2 (UPDATE détenu par le seul Enseignant) | 403, aucune écriture | **201** | 403 | 403 | PASS |
+| E8-3d | même acteur : modification dans sa classe A1 | 201, note modifiée | **409** (cascade E2-3) | 201 | 201 | PASS |
+| E8-3e | même acteur : note dans l'école B | refus, aucune écriture | refus | refus | refus | PASS |
+| E8-4 | Enseignant A1 : saisie en A1 avec l'identifiant de la note d'un élève de A2 | 409 `GRADE_TARGET_MISMATCH`, note de A2 intacte | **201, note déplacée** | **201** | 409 | PASS |
+| E8-5 | Enseignant A1 : saisie en A1 avec l'identifiant d'une note de l'école B | note de B intacte ; 201 sur la seule note A1 | **note de B réécrite** | **note de B réécrite** | conforme | PASS |
+| E8-6 | Préfet + rôle personnalisé (Documents:READ, catalogue « country ») : pièces de A2 (contrôle positif, Préfet porteur) | 200 | 200 | 200 | 200 | PASS |
+| E8-7 | même acteur, Préfet sans Documents:READ (surcharge établissement) : pièces de A2 | 403 `OPERATION_SCOPE_DENY` | **200** | **200** | 403 | PASS |
+
+S2-FIX-04 (mode mémoire) n'est pas exécutable dans le banc PostgreSQL : couvert par
+`rbacProfilsS2ReviewFixes.test.js` (5 cas, RED sur `cf4279e9f`).
+
 ## Tests moteur (unitaires) et chemins non exécutables
 
 | Sujet | Couverture |
 |---|---|
-| Résolveur (porteurs, rôle personnalisé sans portée, révoqué / indisponible → refus, historique) | unitaires `classStudentsAuthz`, `p0-03`, `mobileSyncScope`, `schoolDashboardKpis` (fakes vivants), banc HTTP |
+| Résolveur (porteurs, rôle personnalisé sans portée ou à entrée de catalogue inactive, révoqué / indisponible → refus, historique) | unitaires `classStudentsAuthz`, `p0-03`, `mobileSyncScope`, `schoolDashboardKpis` (fakes vivants), banc HTTP |
 | Remplacements (`listCourseScheduleReplacements`, options) | unitaires planning / remplacements ; suites PG `courseScheduleReplacements`, `planningTenant` ; aucun remplacement dans le banc : **NON TESTÉ en HTTP S2** |
 | Parent / Élève Web (`P-*-7`) | suites PG `parentAttendanceIsolation`, `monoT1.*` ; banc S2 : Mobile uniquement |
 | Rôle personnalisé seul | NE en session réelle (non admissible, profils personnalisés non ouverts) ; couvert par jetons de test dans les suites PG existantes et en unitaire |
 | Cartes, Enseignant mono-rôle | `studentAccessCards.http.pg` : élève de sa classe 200, élève hors classe 404 (arbitrage n°2) |
 | Pièces d'élève, porte RBAC | `monoT1.rbacMatrix.http.pg` : Enseignant et Parent refusés au dépôt, à la vérification et à l'archivage (arbitrage n°1, 6 cellules) |
+| Revue CTO S2-FIX-01 / 02 / 04 (moteur) | `rbacProfilsS2ReviewFixes.test.js` : `gradeActionPath` (action réelle, refus sans détenteur, ordre indifférent), `documentTokenHoldersCoverStudent` (refus sans détenteur valide), `FallbackRepository.upsertGrade` (5 cas) |
