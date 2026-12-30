@@ -1,0 +1,16 @@
+# RBAC-PROFILS-01 S2 — banc rbacProfilsMultiroleScope.http.pg.test.js — HEAD soumis à la revue CTO cf4279e9f322544c703b5b0a9d0cf11cc9166d60
+# Mode relevé (RBAC_PROFILS_S2_REPRO=1), PostgreSQL 16 local jetable, serveur HTTP réel.
+# Banc de a64a1b8d8b89e1d4c3c7ea18d6cbe3353489a5ca copié seul dans un arbre détaché sur cf4279e9f : seuls des cas E8 (revue) échouent.
+# Données : fixtures fictives, aucun secret ni jeton.
+RBAC-PROFILS-01 S2 REPRO : 10 écart(s)
+✗ E8-1 S2-TADM-A1 : modification d'une note de A2 (Admin School porteur de Notes:UPDATE, établissement) : attendu 200|201, reçu 403 STUDENT_NOT_ENROLLED
+✗ E8-1 S2-TADM-A1 : note de A2 effectivement modifiée
+✗ E8-3b CREATE établissement hors classe affectée (A2) : attendu 200|201, reçu 403 STUDENT_NOT_ENROLLED
+✗ E8-3b note de A2 effectivement créée
+✗ E8-4 S2-T-A1 : saisie en A1 désignant par son identifiant la note d'un élève de A2 : attendu 409, reçu 201 
+✗ E8-4 S2-T-A1 : saisie en A1 désignant par son identifiant la note d'un élève de A2 : aucune note écrite ni modifiée
+✗ E8-4 note de A2 intacte
+✗ E8-5 S2-T-A1 : note de l'école B désignée par son identifiant intacte (reçu 201)
+✗ E8-5 la note écrite n'est pas celle de l'école B
+✗ E8-7 S2-PY-DOC : pièces de A2 (seul détenteur de Documents:READ : rôle personnalisé sans portée résolue) : attendu 403 OPERATION_SCOPE_DENY, reçu 200 
+✓ 11 groupe(s) sans écart bloquant
