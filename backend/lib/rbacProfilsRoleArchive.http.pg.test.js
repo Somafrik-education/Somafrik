@@ -679,6 +679,23 @@ async function main() {
       check(!(await reads(await login("S3-U3", "A"))), "D nouvelle session après redémarrage : aucun droit du rôle archivé");
     }
     ok("D redémarrage");
+
+    // ═════════════ E — état historique : révocation d'un rôle déjà archivé ═════════════
+    {
+      // Un rôle archivé encore attribué (archivé avant S3) doit pouvoir être retiré explicitement
+      // (arbitrage CTO : dérogation S1 ciblée), par une autorité habilitée seulement.
+      const before = await userRolesDigest();
+      expectStatus(await revoke(ADMIN_B, U["S3-U3"], R4.roleName), [403, 404], "E Admin School B : révocation dans A refusée");
+      const accountant = await login("S3-U9", "A");
+      expectStatus(await revoke(accountant, U["S3-U3"], R4.roleName), 403, "E Comptable sans droit de révocation : refusé");
+      expectStatus(await revoke(ADMIN_A, U["S3-U9"], R4.roleName), 404, "E rôle archivé non détenu par la cible", "ROLE_NOT_GRANTED");
+      check((await userRolesDigest()) === before, "E aucune affectation modifiée par les refus");
+      const revoked = await revoke(ADMIN_A, U["S3-U3"], R4.roleName);
+      expectStatus(revoked, 200, "E révocation d'un rôle archivé encore attribué (S3-U3)");
+      const n = await activeAssignments(R4);
+      check(revoked.status !== 200 || n === 1, `E seule l'affectation de S3-U10 subsiste (reçu ${n})`);
+    }
+    ok("E révocation d'un état historique");
   } finally {
     await stopChild(child);
     await pool.end().catch(() => {});

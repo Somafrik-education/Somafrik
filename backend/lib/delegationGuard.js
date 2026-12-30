@@ -354,6 +354,50 @@ async function revalidatePlatformActor(tx, principal, { operations, platformKey,
 }
 
 /**
+ * RBAC-PROFILS-01 / S3 — vrai si au moins une entrée du catalogue désigne le rôle et
+ * qu'aucune n'est active (même définition que le moteur de droits, roleArchiveGuard).
+ */
+function isArchivedOnlyTarget(catalogRows, targetKey) {
+  const { isArchivedRoleKey } = require("./roleArchiveGuard");
+  const entries = (catalogRows ?? []).map((row) => ({
+    roleCode: row.role_code ?? row.roleCode,
+    roleName: row.role_name ?? row.roleName,
+    status: row.status,
+  }));
+  return isArchivedRoleKey(entries, targetKey);
+}
+
+/**
+ * RBAC-PROFILS-01 / S3 (arbitrage CTO, dérogation ciblée) — révocation d'un rôle archivé :
+ * établissement résolu par le moteur, au moins un rôle canonique de l'acteur porteur de
+ * droits, droit d'effectuer la révocation. Appelée après le verrou et la relecture de
+ * l'acteur, ses rôles dans l'établissement et le verrou des portées RBAC (evaluateDelegation).
+ */
+async function evaluateArchivedRoleRevocation(tx, principal, { actorKeys, catalog, schoolId, schoolCode, operations }) {
+  const repo = requirePrimitive(tx, "delegationRepository")();
+  if (!repo) return { allowed: false, reason: DELEGATION_REASON.RESOLUTION_UNAVAILABLE };
+  if (typeof repo.query === "function") {
+    const scopeStore =
+      typeof repo.getFunctionalRbacStore === "function" ? repo.getFunctionalRbacStore() : createFunctionalRbacPgStore(repo);
+    const resolvedScope = await scopeStore.resolveCountryAndSchool({ schoolCode });
+    if (String(resolvedScope?.school?.id ?? "") !== schoolId) {
+      return { allowed: false, reason: DELEGATION_REASON.TARGET_SCHOOL_UNRESOLVED };
+    }
+  }
+  const scopeSchool = { id: schoolId, code: schoolCode };
+  let carriers = 0;
+  for (const roleKey of actorKeys) {
+    if (!catalog.resolve(roleKey)) continue;
+    if (await resolveRoleRights(repo, roleKey, scopeSchool)) carriers += 1;
+  }
+  if (!carriers) return { allowed: false, reason: DELEGATION_REASON.ACTOR_UNRESOLVED };
+  if (!(await actorHoldsOperationRight(repo, principal, operations, actorKeys, { schoolId, schoolCode }))) {
+    return { allowed: false, reason: DELEGATION_REASON.ACTOR_NOT_AUTHORIZED };
+  }
+  return { allowed: true, actorRoleKeys: actorKeys, exception: "ARCHIVED_ROLE_REVOCATION" };
+}
+
+/**
  * Évalue (sans lever) la délégation d'un rôle. `lock` : verrouillage transactionnel.
  * @returns {Promise<{allowed: boolean, reason?: string, excess?: object[], exception?: string}>}
  */
@@ -418,9 +462,18 @@ async function evaluateDelegation(
     await lockScopes([...new Set(keys)].sort());
   }
 
-  const catalog = indexCatalog(await listCatalog({ lock }));
+  const catalogRows = await listCatalog({ lock });
+  const catalog = indexCatalog(catalogRows);
   const resolvedTarget = catalog.resolve(targetKey);
-  if (!resolvedTarget) return { allowed: false, reason: DELEGATION_REASON.TARGET_UNRESOLVED };
+  if (!resolvedTarget) {
+    // RBAC-PROFILS-01 / S3 (arbitrage CTO) : révocation d'un rôle dont toutes les entrées du
+    // catalogue sont archivées (état antérieur à S3). Ce rôle ne confère plus aucun droit
+    // (S3-R2) : rien à comparer. Tous les autres contrôles de l'acteur restent exigés.
+    if (operation === "revoke" && lock && isArchivedOnlyTarget(catalogRows, targetKey)) {
+      return evaluateArchivedRoleRevocation(tx, principal, { actorKeys, catalog, schoolId, schoolCode, operations });
+    }
+    return { allowed: false, reason: DELEGATION_REASON.TARGET_UNRESOLVED };
+  }
   // Relecture sous le même verrou que le catalogue : un changement concurrent
   // de school_assignable ne doit pas permettre une attribution périmée.
   if ((operation === "grant" || operation === "catalogue") &&
