@@ -3189,7 +3189,7 @@ class PostgresRepository {
       throw error;
     }
 
-    const { assertEvaluationAllowsGradeEntry, assertStudentEnrolledInEvaluationClass, gradeActionPath, assertGradeActionScope, assertTeacherGradeMutationPermission } = require("../lib/evaluationGradeEntry");
+    const { assertEvaluationAllowsGradeEntry, assertStudentEnrolledInEvaluationClass, gradeActionAuthority, assertGradeActionScope, assertTeacherGradeMutationPermission } = require("../lib/evaluationGradeEntry");
     if (!options.allowUnvalidatedEvaluation) {
       assertEvaluationAllowsGradeEntry(evaluation);
     }
@@ -3286,8 +3286,9 @@ class PostgresRepository {
     }
 
     // S2 (D5, revue CTO S2-FIX-01) : gardes d'affectation décidées par les seuls rôles qui
-    // détiennent l'action réelle (CREATE : première saisie ; UPDATE : modification).
-    const teacherGates = gradeActionPath(principal, existing) === "assigned";
+    // détiennent l'action réelle (CREATE : première saisie ; UPDATE : modification). Sans
+    // détenteur ("denied") : refus par assertGradeActionScope ci-dessous, avant toute écriture.
+    const teacherGates = gradeActionAuthority(principal, existing) === "assigned";
     if (teacherGates && !options.allowMissingTeacher) {
       const principalSchool = String(principal.schoolCode ?? "")
         .trim()

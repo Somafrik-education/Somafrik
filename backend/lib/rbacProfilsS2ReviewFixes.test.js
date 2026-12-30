@@ -107,6 +107,10 @@ test("S2-FIX-01 : action non détenue ⇒ refus explicite, jamais un parcours em
   const { gradeActionPath } = require("./evaluationGradeEntry");
   const admin = principalWith([adminUpdateOnly], { role: "Admin School" });
   assert.throws(() => gradeActionPath(admin, null), (error) => error.statusCode === 403 && error.code === "OPERATION_SCOPE_DENY");
+  // Variante sans exception (PostgreSQL : refus prononcé sous verrou par assertGradeActionScope).
+  const { gradeActionAuthority, assertGradeActionScope } = require("./evaluationGradeEntry");
+  assert.equal(gradeActionAuthority(admin, null), "denied");
+  assert.throws(() => assertGradeActionScope(admin, null, { teacherGatesPassed: false }), (error) => error.code === "OPERATION_SCOPE_DENY");
   assert.equal(gradeActionPath(admin, { id: "g-1" }), "establishment");
   const updateOnlyTeacher = principalWith([{ ...teacherRole, permissions: ["Notes:UPDATE"] }]);
   assert.throws(() => gradeActionPath(updateOnlyTeacher, null), (error) => error.code === "OPERATION_SCOPE_DENY");

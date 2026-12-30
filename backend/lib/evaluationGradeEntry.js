@@ -104,15 +104,25 @@ function isTeacherPrincipal(principal) {
  *  - aucun détenteur ⇒ refus explicite (OPERATION_SCOPE_DENY).
  * Un jeton détenu pour l'autre action n'impose ni n'ouvre aucun parcours.
  * Sans portée (appelants internes hors HTTP) : contrat historique (libellé).
+ * `gradeActionAuthority` rend "denied" au lieu de refuser : PostgreSQL prononce alors le refus
+ * sous verrou par assertGradeActionScope, après la résolution de l'auteur (précédence d'erreurs
+ * des contrats existants, aucune écriture dans les deux cas).
  * @param {object} principal
  * @param {object|null} existingGrade note verrouillée (null : première saisie)
- * @returns {"establishment"|"assigned"}
+ * @returns {"establishment"|"assigned"|"denied"}
  */
-function gradeActionPath(principal, existingGrade) {
-  const { writeAuthority, operationScopeDenied } = require("./operationScope");
+function gradeActionAuthority(principal, existingGrade) {
+  const { writeAuthority } = require("./operationScope");
   const authority = writeAuthority(principal, [existingGrade ? "Notes:UPDATE" : "Notes:CREATE"]);
   if (authority === "fallback") return isTeacherLabel(principal) ? "assigned" : "establishment";
-  if (authority === "establishment" || authority === "assigned") return authority;
+  return authority === "establishment" || authority === "assigned" ? authority : "denied";
+}
+
+/** Comme gradeActionAuthority, avec refus immédiat sans détenteur de l'action. */
+function gradeActionPath(principal, existingGrade) {
+  const { operationScopeDenied } = require("./operationScope");
+  const authority = gradeActionAuthority(principal, existingGrade);
+  if (authority !== "denied") return authority;
   throw operationScopeDenied(
     existingGrade
       ? "Permission insuffisante pour modifier cette note dans ce périmètre."
@@ -200,6 +210,7 @@ module.exports = {
   assertTeacherGradeMutationPermission,
   assertGradeActionScope,
   findStateEvaluation,
+  gradeActionAuthority,
   gradeActionPath,
   teacherRoleCarriesGradeWrite,
   isTeacherPrincipal,
