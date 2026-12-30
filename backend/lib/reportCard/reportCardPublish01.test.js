@@ -465,6 +465,26 @@ test("BULLETIN-NOTES-02 : évaluation publiée mappée sans note détectée pour
   assert.equal(t1.issues.filter((item) => item.code === "EVALUATION_GRADE_MISSING").length, 2);
 });
 
+test("BULLETIN-NOTES-02 : une note hors période ne masque pas une note manquante", () => {
+  const sample = simpleRows().find((row) => row.student_code === "STU1" &&
+    row.subject_code === "MATHEMATIQUES" && row.term_name === "Trimestre 1" &&
+    row.evaluation_type_code === "interrogation");
+  assert.ok(sample);
+  const evaluationRows = [{
+    evaluation_id: sample.evaluation_id, evaluation_school_id: SCHOOL,
+    subject_school_id: SCHOOL, subject_code: sample.subject_code,
+    evaluation_title: "Contrôle T1", term_name: sample.term_name,
+    term_year_id: YEAR, evaluation_type_code: sample.evaluation_type_code,
+    evaluation_status: "published", evaluation_active: true,
+  }];
+  const audit = (row) => buildPublicationFacts({
+    profile: simpleSpec(), schoolId: SCHOOL, classAcademicYearId: YEAR,
+    periods: ["T1"], cohort: cohortSimple, gradeRows: [row], evaluationRows,
+  }).issues.filter((issue) => issue.code === "EVALUATION_GRADE_MISSING").map((issue) => issue.student_id).sort();
+  assert.deepEqual(audit({ ...sample, term_name: "Trimestre 2" }), ["STU1", "STU2"]);
+  assert.deepEqual(audit(sample), ["STU2"]);
+});
+
 test("BULLETIN-NOTES-02 : scope T2 et tenant étrangers exclus, sans fuite d'élèves", async () => {
   const h = memoryHarness({ evaluations: [
     {

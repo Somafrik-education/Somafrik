@@ -188,13 +188,6 @@ function buildPublicationFacts({ profile, schoolId, classAcademicYearId, periods
       issues.push(issue("TERM_NOT_IN_ACADEMIC_YEAR", BLOCKING, where));
       continue;
     }
-    const evaluationId = asKey(row.evaluation_id);
-    if (mappedEvaluations.has(evaluationId)) {
-      // Une note d'un autre tenant, année ou élève non inscrit ne valide
-      // jamais la présence d'une note pour cet élève.
-      if (!studentsWithGrades.has(evaluationId)) studentsWithGrades.set(evaluationId, new Set());
-      studentsWithGrades.get(evaluationId).add(asKey(row.student_uuid));
-    }
     const periodId = periodByTerm.get(normalizeTermName(row.term_name));
     if (!periodId) {
       issues.push(issue("PERIOD_UNKNOWN", BLOCKING, { ...where, term_name: row.term_name }));
@@ -233,6 +226,14 @@ function buildPublicationFacts({ profile, schoolId, classAcademicYearId, periods
     if (!row.course_id) {
       issues.push(issue("COURSE_NOT_FOUND", BLOCKING, where));
       continue;
+    }
+    const evaluationId = asKey(row.evaluation_id);
+    const mapped = mappedEvaluations.get(evaluationId);
+    if (mapped && mapped.period_id === periodId && asKey(mapped.subject_id) === asKey(row.subject_code)
+      && mapped.componentId === componentId && mapped.typeCode === typeCode) {
+      // Seule une note rattachée à la même source validée atteste sa présence.
+      if (!studentsWithGrades.has(evaluationId)) studentsWithGrades.set(evaluationId, new Set());
+      studentsWithGrades.get(evaluationId).add(asKey(row.student_uuid));
     }
     const key = `${studentCode}\0${row.subject_code}\0${periodId}\0${componentId}`;
     if (!cells.has(key)) cells.set(key, { studentCode, subjectId: asKey(row.subject_code), periodId, componentId, cellMax: rule.max, rows: [] });
