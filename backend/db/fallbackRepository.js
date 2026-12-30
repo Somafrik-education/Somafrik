@@ -966,11 +966,12 @@ class FallbackRepository {
   }
 
   async upsertGrade(payload, principal) {
-    const { assertEvaluationAllowsGradeEntry, findStateEvaluation } = require("../lib/evaluationGradeEntry");
+    const { assertEvaluationAllowsGradeEntry, findStateEvaluation, gradeActionPath } = require("../lib/evaluationGradeEntry");
     const evaluationId = String(payload.evaluationId ?? "").trim();
+    const state = (await this.getBackOfficeState()) ?? {};
+    const evaluation = evaluationId ? findStateEvaluation(state, evaluationId) : null;
     if (evaluationId) {
-      const state = (await this.getBackOfficeState()) ?? {};
-      assertEvaluationAllowsGradeEntry(findStateEvaluation(state, evaluationId));
+      assertEvaluationAllowsGradeEntry(evaluation);
     }
 
     const value = Number(payload.value);
@@ -981,7 +982,28 @@ class FallbackRepository {
       throw error;
     }
 
-    const existingIndex = this.notes.findIndex((note) => note.id === payload.id);
+    // RBAC-PROFILS-01 / S2 (revue CTO S2-FIX-03 / S2-FIX-04) : même règle qu'en PostgreSQL.
+    // La note visée est celle de l'élève et de l'évaluation ciblés ; un identifiant client
+    // désignant une autre note est refusé sans écriture.
+    const studentKey = String(payload.studentId).trim();
+    const sameTarget = (note) =>
+      String(note.studentId ?? "").trim() === studentKey && String(note.evaluationId ?? "").trim() === evaluationId;
+    let existingIndex = evaluationId ? this.notes.findIndex(sameTarget) : -1;
+    if (existingIndex < 0 && payload.id) {
+      const byId = this.notes.findIndex((note) => note.id === payload.id);
+      if (byId >= 0 && !sameTarget(this.notes[byId])) {
+        const error = new Error("La note désignée n'appartient pas à cet élève et à cette évaluation.");
+        error.statusCode = 409;
+        error.code = "GRADE_TARGET_MISMATCH";
+        throw error;
+      }
+      existingIndex = byId;
+    }
+    // Action réelle : CREATE (première saisie) ou UPDATE (modification), portée des seuls
+    // rôles détenteurs de cette action (aucune exception implicite du mode mémoire).
+    if (gradeActionPath(principal, existingIndex >= 0 ? this.notes[existingIndex] : null) === "assigned") {
+      this.assertMemoryTeacherGradeScope(state, evaluation, studentKey, principal);
+    }
     const now = new Date().toLocaleDateString("fr-FR");
     const next = {
       id: existingIndex >= 0 ? this.notes[existingIndex].id : `NOTE-MEM-${Date.now()}`,
@@ -1013,6 +1035,32 @@ class FallbackRepository {
     }
 
     return clone(next);
+  }
+
+  /**
+   * Gardes d'affectation du mode mémoire (S2-FIX-04) : écriture refusée sauf si l'évaluation
+   * appartient à l'établissement de la session et à une classe des affectations vivantes, et
+   * si l'élève est de cette classe. Sans portée vivante (appelant interne) : refus explicite,
+   * les affectations ne pouvant pas être vérifiées.
+   */
+  assertMemoryTeacherGradeScope(state, evaluation, studentKey, principal) {
+    const { operationScopeOf, scopeCoversClass, operationScopeDenied } = require("../lib/operationScope");
+    const deny = () => {
+      throw operationScopeDenied("Accès refusé : note hors des classes affectées.");
+    };
+    const scope = operationScopeOf(principal);
+    if (!scope?.resolved || !evaluation) deny();
+    const principalSchool = String(principal?.schoolCode ?? "").trim().toUpperCase();
+    const evaluationSchool = String(evaluation.schoolCode ?? "").trim().toUpperCase();
+    if (evaluationSchool && principalSchool !== evaluationSchool) deny();
+    const classCode = String(evaluation.classCode ?? evaluation.className ?? "").trim();
+    const classId = String(evaluation.classId ?? "").trim();
+    if (!scopeCoversClass(scope, { classCode, classId })) deny();
+    const student = (state.students ?? []).find((row) =>
+      [row.id, row.studentCode, row.matricule].some((ref) => String(ref ?? "").trim() === studentKey));
+    const studentClasses = [student?.classCode, student?.className, student?.classId]
+      .map((ref) => String(ref ?? "").trim()).filter(Boolean);
+    if (!studentClasses.some((ref) => ref === classCode || ref === classId)) deny();
   }
 
   async upsertAttendanceBatch(payload = {}, principal = {}) {
@@ -2902,6 +2950,31 @@ class FallbackRepository {
       seedData.teachers[seedIdx] = { ...seedData.teachers[seedIdx], status: "archived" };
     }
     return result;
+  }
+
+  /**
+   * RBAC-PROFILS-01 / S2 : affectations vivantes d'un compte enseignant (même contrat que
+   * le dépôt PostgreSQL), lues dans l'état mémoire qui fait foi dans ce mode. L'établissement
+   * est celui de la session : code vérifié contre l'identifiant (incohérence ⇒ null, refus).
+   */
+  async listLiveTeacherClassAssignmentsForSync(userId, schoolId, schoolCode) {
+    const uid = String(userId ?? "").trim();
+    const sid = String(schoolId ?? "").trim();
+    const code = String(schoolCode ?? "").trim().toUpperCase();
+    if (!uid || !sid || !code || code === "*") return null;
+    const school = await this.getSchoolByCode(code);
+    const knownIds = [school?.id, school?.school_code].map((value) => String(value ?? "").trim()).filter(Boolean);
+    if (!knownIds.includes(sid)) return null;
+    const teachers = await this.listSchoolTeachers(code);
+    const rows = [];
+    for (const teacher of teachers) {
+      if (String(teacher.userId ?? "").trim() !== uid) continue;
+      for (const assignment of teacher.assignments ?? []) {
+        if (String(assignment.status ?? "active").trim().toLowerCase() !== "active") continue;
+        rows.push({ classId: assignment.classId ?? null, classCode: assignment.classCode ?? "", status: "active" });
+      }
+    }
+    return rows;
   }
 
   async listSchoolTeacherAssignments(schoolCode, options = {}) {
