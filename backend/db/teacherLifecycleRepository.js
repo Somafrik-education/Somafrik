@@ -146,7 +146,19 @@ function teacherSnapshot(row) {
   };
 }
 
-function createTeacherLifecycleRepository(db) {
+/** Identifiant de connexion normalisé (comparaison d'un changement réel). */
+function loginIdentityValue(value) {
+  return String(value ?? "").trim().toLowerCase();
+}
+
+/**
+ * @param {object} [options]
+ *   assertLoginIdentityControl(tx, userId, principal, { schoolId }) — RBAC-PROFILS-01 / S1-BIS :
+ *     contrôle de compte (accountControlGuard) quand l'email ou le téléphone de connexion change ;
+ *   recordLoginIdentityRefusal(error, principal, meta) — journal du refus APRÈS rollback.
+ *   Sans ces options, tout changement d'identifiant de connexion est refusé (fail-closed).
+ */
+function createTeacherLifecycleRepository(db, options = {}) {
   async function requireSchool(schoolCode) {
     const code = String(schoolCode ?? "").trim().toUpperCase();
     if (!code || code === "*") {
@@ -200,14 +212,16 @@ function createTeacherLifecycleRepository(db) {
     }
   }
 
-  async function assertNoActivePedagogy(scope, teacherId) {
+  async function assertNoActivePedagogy(scope, teacherId, schoolId) {
     const activeRefs = await scope.one(
       `SELECT
+         (SELECT COUNT(*)::int FROM teacher_assignments ta
+          WHERE ta.teacher_id = $1 AND ta.school_id = $2 AND ta.status = 'active') AS assignments,
          (SELECT COUNT(*)::int FROM school_courses sc
           WHERE sc.teacher_id = $1 AND sc.status = 'active') AS courses,
          (SELECT COUNT(*)::int FROM course_schedule_slots css
           WHERE css.teacher_id = $1 AND css.ends_at > NOW()) AS schedules`,
-      [teacherId],
+      [teacherId, schoolId],
     );
     let weekly = 0;
     const weeklyTable = await scope.one(`SELECT to_regclass('public.course_schedule_weekly_slots') AS rel`);
@@ -220,10 +234,10 @@ function createTeacherLifecycleRepository(db) {
       );
       weekly = Number(weeklyRow?.count ?? 0);
     }
-    if (Number(activeRefs?.courses ?? 0) > 0 || Number(activeRefs?.schedules ?? 0) > 0 || weekly > 0) {
+    if (Number(activeRefs?.assignments ?? 0) > 0 || Number(activeRefs?.courses ?? 0) > 0 || Number(activeRefs?.schedules ?? 0) > 0 || weekly > 0) {
       throw createTeacherHttpError(
         409,
-        "Cet enseignant possède encore des cours ou créneaux actifs. Retirez-les avant suppression.",
+        "Cet enseignant possède encore des affectations, cours ou créneaux actifs. Retirez-les avant de l'archiver.",
         "TEACHER_ACTIVE_PEDAGOGY_REFERENCES",
       );
     }
@@ -236,10 +250,38 @@ function createTeacherLifecycleRepository(db) {
       const school = await requireSchool(schoolCode);
       const patch = validateTeacherUpdateInput(body);
 
-      return db.withTransaction(async (tx) => {
+      const performUpdate = () => db.withTransaction(async (tx) => {
         const scope = teacherAuditScope(db, tx);
         await acquireTeacherSchoolCreationLock(scope, school.id);
+        // RBAC-PROFILS-01 / S1-BIS : changement d'identifiant de connexion ⇒ contrôle du compte
+        // AVANT le verrou du module (acteur et cible verrouillés dans un ordre stable), puis
+        // vérification sous verrou que le compte lié est inchangé.
+        const preview = await scope.one(
+          `SELECT t.user_id, u.email, u.phone
+           FROM teachers t JOIN users u ON u.id = t.user_id
+           WHERE t.school_id = $1 AND ${sqlTeacherPublicCodeEquals("t", "$2")}`,
+          [school.id, teacherCode],
+        );
+        const loginChange = (row) =>
+          (patch.email !== undefined && loginIdentityValue(patch.email) !== loginIdentityValue(row?.email)) ||
+          (patch.phone !== undefined && loginIdentityValue(patch.phone) !== loginIdentityValue(row?.phone));
+        let controlledUserId = null;
+        const controlLoginIdentity = async (userId) => {
+          if (typeof options.assertLoginIdentityControl !== "function") {
+            throw createTeacherHttpError(
+              403,
+              "Contrôle du compte indisponible : identifiant de connexion non modifiable.",
+              "ACCOUNT_CONTROL_FORBIDDEN",
+            );
+          }
+          await options.assertLoginIdentityControl(tx, userId, principal, { schoolId: school.id });
+          controlledUserId = String(userId);
+        };
+        if (preview?.user_id && loginChange(preview)) await controlLoginIdentity(preview.user_id);
         const current = await lockedTeacher(scope, school.id, teacherCode);
+        if (loginChange(current) && controlledUserId !== String(current.user_id)) {
+          await controlLoginIdentity(current.user_id);
+        }
         const next = {
           firstName: patch.firstName ?? current.first_name,
           lastName: patch.lastName ?? current.last_name,
@@ -299,6 +341,18 @@ function createTeacherLifecycleRepository(db) {
         });
         return teacherSnapshot(updated);
       });
+      try {
+        return await performUpdate();
+      } catch (error) {
+        if (error?.code === "ACCOUNT_CONTROL_FORBIDDEN" && typeof options.recordLoginIdentityRefusal === "function") {
+          await options.recordLoginIdentityRefusal(error, principal, {
+            operation: "updateTeacherLoginIdentity",
+            schoolCode: school.school_code ?? schoolCode,
+            auditMeta,
+          });
+        }
+        throw error;
+      }
     },
 
     async archive(teacherCodeParam, schoolCode, principal = {}, auditMeta = {}) {
@@ -309,15 +363,14 @@ function createTeacherLifecycleRepository(db) {
       return db.withTransaction(async (tx) => {
         const scope = teacherAuditScope(db, tx);
         await acquireTeacherSchoolCreationLock(scope, school.id);
+        // Même verrou que les mutations d'affectation : une création ne peut
+        // pas passer entre la vérification des références et l'archivage.
+        await scope.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+          `teacher-assignment:${school.id}`,
+        ]);
         const current = await lockedTeacher(scope, school.id, teacherCode);
-        await assertNoActivePedagogy(scope, current.teacher_id);
+        await assertNoActivePedagogy(scope, current.teacher_id, school.id);
 
-        await scope.query(
-          `UPDATE teacher_assignments
-           SET status = 'deleted', updated_at = NOW()
-           WHERE teacher_id = $1 AND status = 'active'`,
-          [current.teacher_id],
-        );
         await scope.query(
           `UPDATE sessions
            SET revoked_at = NOW(), revoke_reason = 'teacher_archived'

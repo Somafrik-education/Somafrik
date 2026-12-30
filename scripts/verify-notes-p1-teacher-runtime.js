@@ -39,7 +39,20 @@ function assertHelpWriteArticlesAbsent() {
 function assertTeacherRuntimeSource() {
   const pg = readRepo("backend/db/postgresRepository.js");
   const upsertGrade = pg.slice(pg.indexOf("async upsertGrade"), pg.indexOf("async resolveEvaluationRow"));
-  assert.match(upsertGrade, /isTeacherPrincipal\(principal\)/);
+  // RBAC-PROFILS-01 / S2 : gardes enseignant décidées par le rôle porteur de l'action
+  // (gradeActionAuthority, action réelle connue sous verrou ; ex-isTeacherPrincipal sur le libellé primaire), droits relus dans la
+  // transaction et action réelle revérifiée sous le verrou de la note.
+  assert.match(upsertGrade, /gradeActionAuthority\(principal, existing\) === "assigned"/);
+  assert.match(upsertGrade, /revalidateOperationScopeInTransaction\(this, principal\)/);
+  assert.match(upsertGrade, /assertGradeActionScope\(/);
+  // Le verrou d'affectation doit précéder celui de la note, même si l'action
+  // réelle (et donc l'utilisation de ces gardes) n'est connue qu'après.
+  const noteLock = upsertGrade.indexOf("FOR UPDATE");
+  const classCheck = upsertGrade.indexOf("await this.teacherCanAccessStudentClass(");
+  const evaluationCheck = upsertGrade.indexOf("await this.teacherCanAccessEvaluation(");
+  const actionCheck = upsertGrade.indexOf("gradeActionAuthority(principal, existing)");
+  assert.ok(classCheck >= 0 && evaluationCheck >= 0 && noteLock > classCheck && noteLock > evaluationCheck && actionCheck > noteLock);
+  assert.doesNotMatch(upsertGrade.slice(noteLock), /await this\.teacherCanAccess(?:StudentClass|Evaluation)\(/);
   assert.match(upsertGrade, /assertTeacherGradeMutationPermission/);
   assert.match(upsertGrade, /resolveTeacherPgIdForPrincipal/);
   assert.doesNotMatch(upsertGrade, /jwt_classNames/);

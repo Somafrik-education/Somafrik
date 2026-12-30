@@ -200,6 +200,20 @@ function schoolIdFromScope(scope) {
 async function resolveReadContext(repository, principal, scope, teacherClassIds) {
   assertStaff(principal);
   const schoolId = schoolIdFromScope(scope);
+  // RBAC-PROFILS-01 / S2 (D5) : établissement entier seulement si un rôle de portée
+  // établissement porte la permission de la route ; sinon classes affectées (rôle
+  // Enseignant porteur) ; sinon rien. Sans portée d'opération : contrat historique.
+  const { operationScopeOf } = require("./operationScope");
+  const operationScope = operationScopeOf(principal);
+  if (operationScope) {
+    if (!operationScope.resolved) {
+      throw httpError(403, "Accès refusé : action hors du périmètre de vos rôles.", "OPERATION_SCOPE_DENY");
+    }
+    if (operationScope.establishment) return { schoolId, classIds: null };
+    if (!operationScope.teacher) return { schoolId, classIds: [] };
+    const assigned = await teacherClassIds(repository, schoolId, principal, { force: true });
+    return { schoolId, classIds: Array.isArray(assigned) ? assigned : [] };
+  }
   const classIds = isTeacher(principal) ? await teacherClassIds(repository, schoolId, principal) : null;
   return { schoolId, classIds: Array.isArray(classIds) ? classIds : null };
 }

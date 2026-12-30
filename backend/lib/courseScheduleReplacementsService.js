@@ -12,13 +12,23 @@ const { mapPedagogyPersistenceError } = require("./pedagogyReferences");
 
 const REPLACEMENT_STATUSES = new Set(["planned", "completed", "cancelled"]);
 
-function isTeacherRole(principal) {
+function isTeacherLabel(principal) {
   const role = String(principal?.role ?? "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .trim()
     .toLowerCase();
   return role === "enseignant" || role === "teacher" || role.includes("prof");
+}
+
+/**
+ * RBAC-PROFILS-01 / S2 (arbitrage CTO D5 n°3) : restriction aux cours de l'enseignant décidée
+ * par les rôles porteurs de la permission de la route (portée d'opération) ; libellé primaire
+ * uniquement pour les appelants internes sans portée. Aucun porteur : refus.
+ */
+function isTeacherRole(principal) {
+  const { teacherRestrictedByScope } = require("./operationScope");
+  return teacherRestrictedByScope(principal, isTeacherLabel);
 }
 
 function assertTenant(principal, schoolCode) {
