@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import {
+  ROLL_CALL_CLASS_LIST_TTL_MS,
   createDirectRollCallOpener,
   createScopedRollCallClassLoader,
   findAuthorizedRollCallClass,
@@ -287,6 +288,67 @@ test("hors connexion sans liste connue : sélecteur (erreur + Réessayer), rien 
   await flush();
   assert.deepEqual(s.opened, []);
   assert.equal(s.pickers(), 1);
+});
+
+test("refus HTTP 4xx : aucune liste en cache, même lors d'une coupure réseau suivante", async () => {
+  for (const status of [401, 403, 404, 429]) {
+    const server = fakeServer();
+    const loader = createScopedRollCallClassLoader(server.fetch);
+    const scope = () => DIRECTOR_A;
+    const warm = loader.load(DIRECTOR_A, scope);
+    server.calls[0].resolve({ classes: SCHOOL_A });
+    await warm;
+    const rejected = loader.load(DIRECTOR_A, scope);
+    server.calls[1].reject(Object.assign(new Error("refus"), { status }));
+    await assert.rejects(rejected, /refus/);
+    assert.equal(loader.cachedFor(DIRECTOR_A), undefined);
+    const offline = loader.load(DIRECTOR_A, scope);
+    server.calls[2].reject(new Error("network"));
+    await assert.rejects(offline, /network/);
+  }
+});
+
+test("cache hors ligne : expiration à 12 h, horloge reculée, 5xx sans perte d'une copie récente", async () => {
+  const server = fakeServer();
+  let clock = 1_000_000;
+  const loader = createScopedRollCallClassLoader(server.fetch, () => clock);
+  const scope = () => DIRECTOR_A;
+  const warm = loader.load(DIRECTOR_A, scope);
+  server.calls[0].resolve({ classes: SCHOOL_A });
+  await warm;
+  clock += ROLL_CALL_CLASS_LIST_TTL_MS;
+  const exact = loader.load(DIRECTOR_A, scope);
+  server.calls[1].reject(Object.assign(new Error("unavailable"), { status: 503 }));
+  assert.equal((await exact).cached, true);
+  clock += 1;
+  const expired = loader.load(DIRECTOR_A, scope);
+  server.calls[2].reject(new Error("network"));
+  await assert.rejects(expired, /network/);
+  assert.equal(loader.cachedFor(DIRECTOR_A), undefined);
+  const refresh = loader.load(DIRECTOR_A, scope);
+  server.calls[3].resolve({ classes: SCHOOL_A });
+  await refresh;
+  clock -= 1;
+  const backdated = loader.load(DIRECTOR_A, scope);
+  server.calls[4].reject(new Error("network"));
+  await assert.rejects(backdated, /network/);
+  assert.equal(loader.cachedFor(DIRECTOR_A), undefined);
+});
+
+test("refus plus récent : une réponse positive antérieure arrivée en retard ne rouvre rien", async () => {
+  const server = fakeServer();
+  const loader = createScopedRollCallClassLoader(server.fetch);
+  const scope = () => DIRECTOR_A;
+  const old = loader.load(DIRECTOR_A, scope);
+  const recent = loader.load(DIRECTOR_A, scope);
+  server.calls[1].reject(Object.assign(new Error("refus"), { status: 403 }));
+  await assert.rejects(recent, /refus/);
+  server.calls[0].resolve({ classes: SCHOOL_A });
+  await assert.rejects(old, isStaleRollCallScope);
+  assert.equal(loader.cachedFor(DIRECTOR_A), undefined);
+  const renewed = loader.load(DIRECTOR_A, scope);
+  server.calls[2].resolve({ classes: [SCHOOL_A[1]] });
+  assert.deepEqual((await renewed).classes, [SCHOOL_A[1]]);
 });
 
 // ── Câblage écran / sélecteur ────────────────────────────────────────────────────
