@@ -4246,6 +4246,11 @@ class FallbackRepository {
           ...role,
           displayOrder: index,
         })),
+        // RBAC-PROFILS-01 / S3 : affectations relues dans le magasin des comptes (garde d'archivage).
+        listUserRoleRows: async () => {
+          const rows = this.getClientsStore()._tables?.userRoles;
+          return Array.isArray(rows) ? rows.map((row) => ({ ...row })) : null;
+        },
       });
     }
     return this._establishmentRolesStore;

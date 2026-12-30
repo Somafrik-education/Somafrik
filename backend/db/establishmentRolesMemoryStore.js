@@ -116,6 +116,49 @@ function createEstablishmentRolesMemoryStore(seed = {}) {
       if (patch.delegationPermissions !== undefined) delegationPermissions.set(roleId, [...patch.delegationPermissions]);
       return hydrateRole(roles[index]);
     },
+    /** RBAC-PROFILS-01 / S3 — état minimal du catalogue (actifs et archivés). */
+    async listRoleCatalogStates() {
+      return roles.map((row) => ({
+        roleCode: row.role_code,
+        roleName: row.role_name,
+        scope: row.scope,
+        status: row.status === "active" ? "active" : "archived",
+      }));
+    },
+    /** RBAC-PROFILS-01 / S3 — mode mémoire : exécution séquentielle, aucun verrou à poser. */
+    async lockRoleForArchive(roleId) {
+      return hydrateRole(roles.find((row) => row.id === roleId) ?? null);
+    },
+    /**
+     * RBAC-PROFILS-01 / S3 — même règle qu'en PostgreSQL. Source des affectations fournie par
+     * le dépôt (`listUserRoleRows`) ; absente ou illisible → 503, jamais « 0 ».
+     */
+    async countActiveAssignmentsForRole(role) {
+      const unavailable = () =>
+        createEstablishmentRolesError(
+          503,
+          "Vérification des affectations du rôle indisponible : archivage refusé.",
+          ESTABLISHMENT_ROLES_ERROR.ROLE_ASSIGNMENTS_UNAVAILABLE,
+        );
+      if (typeof seed.listUserRoleRows !== "function") throw unavailable();
+      let rows;
+      try {
+        rows = await seed.listUserRoleRows();
+      } catch {
+        throw unavailable();
+      }
+      if (!Array.isArray(rows)) throw unavailable();
+      const wanted = new Set([normalizeRoleCode(role?.roleCode), normalizeRoleCode(role?.roleName)].filter(Boolean));
+      if (!wanted.size) throw unavailable();
+      const active = rows.filter((row) =>
+        String(row?.status ?? "").toLowerCase() === "active"
+        && !row?.revoked_at
+        && wanted.has(normalizeRoleCode(row?.role_key ?? row?.roleKey)));
+      const pairs = new Set(active.map((row) => `${row.user_id ?? row.userId}:${row.school_id ?? row.schoolId ?? "*"}`));
+      const schools = new Set(active.map((row) => row.school_id ?? row.schoolId).filter(Boolean));
+      const platform = new Set(active.filter((row) => !(row.school_id ?? row.schoolId)).map((row) => row.user_id ?? row.userId));
+      return { activeAssignments: pairs.size, schools: schools.size, platformAssignments: platform.size, activeRows: active.length };
+    },
     async archiveRole(roleId) {
       const index = roles.findIndex((row) => row.id === roleId && row.status === "active");
       if (index < 0) return null;

@@ -15,6 +15,7 @@
  */
 
 const { test, before, after } = require("node:test");
+const { createEstablishmentRolesPgStore } = require("../db/establishmentRolesPgStore");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -49,7 +50,7 @@ let schoolB = null;
 const auditMeta = { ipAddress: "127.0.0.1", userAgent: "sec-rbac-revoke-01" };
 
 function createRepo(target) {
-  return {
+  const repo = {
     query: (sql, params) => target.query(sql, params),
     one: async (sql, params) => (await target.query(sql, params)).rows[0] ?? null,
     all: async (sql, params) => (await target.query(sql, params)).rows,
@@ -68,6 +69,14 @@ function createRepo(target) {
       }
     },
   };
+  // RBAC-PROFILS-01 / S3 (S3-FIX-02) : catalogue réel, comme le dépôt du serveur (sans
+  // catalogue, le moteur ne confère aucun droit aux rôles archivables).
+  // Portée transactionnelle du serveur : le moteur relit le catalogue dans la transaction.
+  repo.createTxScope = (tx) => PostgresRepository.prototype.createTxScope.call(repo, tx);
+  repo.getEstablishmentRolesStore = function getEstablishmentRolesStore() {
+    return createEstablishmentRolesPgStore(this);
+  };
+  return repo;
 }
 
 /** Rejoue les deux chemins de boot qui écrivent user_roles depuis les données héritées. */

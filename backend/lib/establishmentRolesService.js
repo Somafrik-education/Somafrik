@@ -220,22 +220,82 @@ async function archiveRole(repo, roleId, principal, auditMeta) {
   }
   const { assertNotProtectedArchive } = require("./functionalRbacManagement");
   assertNotProtectedArchive(existing.roleCode || existing.roleName);
-  return repo.withTransaction(async (tx) => {
-    const scope = repo.createTxScope(tx);
-    const scopedStore = rolesStore(scope);
-    const saved = await scopedStore.archiveRole(roleId);
-    if (!saved) {
-      throw createEstablishmentRolesError(404, "Rôle introuvable ou déjà archivé.", ESTABLISHMENT_ROLES_ERROR.ROLE_NOT_FOUND);
-    }
-    await writeEstablishmentRolesAudit(scope, principal, auditMeta, {
-      action: RBAC_AUDIT_ACTIONS.ROLE_ARCHIVE,
-      entityType: "establishment_role",
-      entityId: roleId,
-      oldValue: roleAuditSnapshot(existing),
-      newValue: roleAuditSnapshot(saved),
+  let refusal = null;
+  try {
+    return await repo.withTransaction(async (tx) => {
+      const scope = repo.createTxScope(tx);
+      // RBAC-PROFILS-01 / S3 : store lié à la transaction (jamais l'instance en cache du
+      // dépôt) : verrou, comptage et archivage sur la même connexion.
+      const scopedStore =
+        typeof scope?.query === "function" && typeof tx?.query === "function"
+          ? createEstablishmentRolesPgStore(scope)
+          : rolesStore(scope);
+      // S3-R1 / S3-R3 : verrou de l'entrée, puis comptage des affectations actives. Store
+      // sans comptage → refus (fail-closed), jamais un archivage non vérifié.
+      if (typeof scopedStore.lockRoleForArchive !== "function" || typeof scopedStore.countActiveAssignmentsForRole !== "function") {
+        throw createEstablishmentRolesError(
+          503,
+          "Vérification des affectations du rôle indisponible : archivage refusé.",
+          ESTABLISHMENT_ROLES_ERROR.ROLE_ASSIGNMENTS_UNAVAILABLE,
+        );
+      }
+      const locked = await scopedStore.lockRoleForArchive(roleId);
+      if (!locked || locked.status !== "active") {
+        throw createEstablishmentRolesError(404, "Rôle introuvable ou déjà archivé.", ESTABLISHMENT_ROLES_ERROR.ROLE_NOT_FOUND);
+      }
+      assertNotProtectedArchive(locked.roleCode || locked.roleName);
+      const usage = await scopedStore.countActiveAssignmentsForRole(locked);
+      if (usage.activeAssignments > 0) {
+        refusal = { role: locked, usage };
+        throw createEstablishmentRolesError(
+          409,
+          "Archivage refusé : ce rôle est encore attribué. Retirez d'abord ses affectations actives.",
+          ESTABLISHMENT_ROLES_ERROR.ROLE_HAS_ACTIVE_ASSIGNMENTS,
+          {
+            activeAssignments: usage.activeAssignments,
+            schools: usage.schools,
+            platformAssignments: usage.platformAssignments,
+          },
+        );
+      }
+      // Aucune cascade : seule l'entrée du catalogue change de statut.
+      const saved = await scopedStore.archiveRole(roleId);
+      if (!saved) {
+        throw createEstablishmentRolesError(404, "Rôle introuvable ou déjà archivé.", ESTABLISHMENT_ROLES_ERROR.ROLE_NOT_FOUND);
+      }
+      await writeEstablishmentRolesAudit(scope, principal, auditMeta, {
+        action: RBAC_AUDIT_ACTIONS.ROLE_ARCHIVE,
+        entityType: "establishment_role",
+        entityId: roleId,
+        oldValue: roleAuditSnapshot(existing),
+        newValue: roleAuditSnapshot(saved),
+      });
+      return saved;
     });
-    return saved;
-  });
+  } catch (error) {
+    if (refusal && error?.code === ESTABLISHMENT_ROLES_ERROR.ROLE_HAS_ACTIVE_ASSIGNMENTS) {
+      // Audit du refus hors de la transaction annulée (sinon perdu avec elle) ; comptages
+      // seulement, aucun identifiant de compte ni d'établissement.
+      try {
+        await writeEstablishmentRolesAudit(repo, principal, auditMeta, {
+          action: RBAC_AUDIT_ACTIONS.ROLE_ARCHIVE_REFUSED,
+          entityType: "establishment_role",
+          entityId: roleId,
+          oldValue: roleAuditSnapshot(refusal.role),
+          newValue: {
+            ...roleAuditSnapshot(refusal.role),
+            reason: ESTABLISHMENT_ROLES_ERROR.ROLE_HAS_ACTIVE_ASSIGNMENTS,
+            activeAssignments: refusal.usage.activeAssignments,
+            schools: refusal.usage.schools,
+            platformAssignments: refusal.usage.platformAssignments,
+          },
+        });
+      } catch {
+        console.warn("[RBAC-PROFILS-01/S3] audit du refus d'archivage indisponible");
+      }
+    }
+    throw error;
+  }
 }
 
 async function assertEstablishmentRoleAssignable(repo, roleLabel, principal) {

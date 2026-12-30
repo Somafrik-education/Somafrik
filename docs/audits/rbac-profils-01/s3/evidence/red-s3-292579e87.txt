@@ -1,0 +1,16 @@
+Banc S3 final en mode relevé sur l'ancien HEAD S3 292579e87 (avant S3-FIX-01..03 ; seul le fichier du banc copié).
+Écarts = défauts relevés par la revue CTO : S3-FIX-03 (D-H, D), S3-FIX-01 (F-1, F-2), S3-FIX-02 (F-3).
+
+RBAC-PROFILS-01 S3 REPRO : 9 écart(s)
+  ✗ D-H S3-H1 rôle principal natif archivé (libellé) : affectations actives attendues [], reçues ["PROVISEUR"]
+  ✗ D-H S3-H2 rôle principal natif archivé (clé) : affectations actives attendues [], reçues ["PROVISEUR"]
+  ✗ D-H S3-H3 rôles secondaires archivés (natif et personnalisé) : affectations actives attendues ["ACCOUNTANT"], reçues ["ACCOUNTANT","PROVISEUR"]
+  ✗ D après redémarrage : aucune affectation active du rôle archivé « Proviseur » (reçu 3)
+  ✗ F-1 rôle inconnu du catalogue : aucun droit (lecture des élèves)
+  ✗ F-1 rôle inconnu du catalogue : permissions effectives sans Élèves:READ
+  ✗ F-2 rôle ambigu (deux entrées actives) : aucun droit, session ouverte comprise
+  ✗ F-2 rôle ambigu : permissions effectives sans Élèves:READ
+  ✗ F-3 catalogue illisible : Enseignant sans aucun droit (reçu 200, 28 droit(s))
+  ✓ 10 groupe(s) sans écart bloquant
+pass 1
+fail 0

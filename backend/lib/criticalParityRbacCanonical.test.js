@@ -1,6 +1,7 @@
 "use strict";
 
 const { test } = require("node:test");
+const { canonicalCatalogStatesReader } = require("./rbacCatalogTestFixture");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -19,6 +20,8 @@ function emptyCatalogRepo(store) {
   return {
     getFunctionalRbacStore: () => store,
     getEstablishmentRolesStore: () => ({
+      // S3-FIX-02 : catalogue canonique actif (sans catalogue, aucun droit).
+      listRoleCatalogStates: canonicalCatalogStatesReader(),
       getPermissionsMap: async () => ({
         Comptable: ["Paiements:READ", "Paiements:CREATE", "Paiements:UPDATE"],
         ACCOUNTANT: ["Paiements:READ", "Paiements:CREATE", "Paiements:UPDATE"],

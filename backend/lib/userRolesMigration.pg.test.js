@@ -411,11 +411,12 @@ async function main() {
       lastName: "Role",
       role: "ARCHIVISTE_PÉDAGOGIQUE",
     });
-    await assert.rejects(
-      () => applyUserRolesCanonical(pool),
-      (error) => error.code === USER_ROLES_MIGRATION_AMBIGUOUS,
-      "rôle établissement archivé → USER_ROLES_MIGRATION_AMBIGUOUS",
-    );
+    // RBAC-PROFILS-01 / S3 — RC-06 (PR0, P0) / D2, critère C-BOOT-1 : un état historique archivé
+    // démarre SANS réaccorder de droit (auparavant : démarrage refusé). Seule l'ambiguïté réelle
+    // reste refusée (cas « rôle dynamique inconnu » ci-dessus, « catalogue ambigu » ci-dessous).
+    await applyUserRolesCanonical(pool);
+    const archivedGrants = await pool.query(`SELECT role_key, status FROM user_roles WHERE user_id = $1`, [archivedUser.id]);
+    assert.deepEqual(archivedGrants.rows, [], "rôle établissement archivé : démarrage sans aucune affectation créée");
     await pool.query(`DELETE FROM users WHERE id = $1`, [archivedUser.id]);
 
     await pool.query(

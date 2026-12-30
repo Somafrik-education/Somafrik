@@ -6,6 +6,7 @@
  */
 
 const assert = require("node:assert/strict");
+const { declareCatalogRoles } = require("./rbacCatalogTestFixture");
 const { randomUUID } = require("node:crypto");
 const { spawn } = require("node:child_process");
 const path = require("node:path");
@@ -361,6 +362,8 @@ async function main() {
   try {
     await repo.init();
     const fixture = await seed(repo.pool);
+    // RBAC-PROFILS-01 / S3 (S3-FIX-04) : rôles personnalisés déclarés au catalogue, comme par l'API.
+    await declareCatalogRoles(repo.pool, ["F8_PAY"]);
 
     child = spawn(process.execPath, ["backend/server.js"], {
       cwd: ROOT,

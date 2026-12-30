@@ -746,10 +746,12 @@ class PostgresRepository {
       STUDENT_ROLE_LOCK_TRIGGER_SQL,
       USER_ROLES_MIGRATION_AMBIGUOUS,
       NORMALIZE_ROLE_CODE_FUNCTION_SQL,
+      USER_ROLES_ACTIVE_NORMALIZED_KEY_INDEX_SQL,
       inventoryUnknownUsersRoleSql,
       inventoryUnknownSecondaryRolesSql,
       backfillFromUsersRoleSql,
       backfillFromSecondaryRolesSql,
+      ARCHIVED_NATIVE_ROLE_KEYS_SQL,
     } = require("./userRolesSchema");
     await this.query(NORMALIZE_ROLE_CODE_FUNCTION_SQL);
     // Boot : cette étape précède ensureEstablishmentRolesCanonicalSchema.
@@ -783,11 +785,17 @@ class PostgresRepository {
     // Sinon un INSERT staff héritée sur un élève lié abort le boot (STUDENT_ROLE_LOCKED)
     // avant ON CONFLICT DO NOTHING. Aucune suppression des lignes anomaliques existantes.
     await this.query(USER_ROLES_PRELOCK_SCHEMA_SQL);
-    await this.query(backfillFromUsersRoleSql(catalogAvailable));
+    // RBAC-PROFILS-01 / S3 (S3-FIX-03) : rôles natifs archivés, lus une fois ; jamais recréés.
+    const archivedNativeRoleKeys = catalogAvailable
+      ? (await this.all(ARCHIVED_NATIVE_ROLE_KEYS_SQL)).map((row) => row.role_key)
+      : [];
+    await this.query(backfillFromUsersRoleSql(catalogAvailable, { archivedNativeRoleKeys }));
     if (hasProfilePayload) {
-      await this.query(backfillFromSecondaryRolesSql(catalogAvailable));
+      await this.query(backfillFromSecondaryRolesSql(catalogAvailable, { archivedNativeRoleKeys }));
     }
     await this.query(STUDENT_ROLE_LOCK_TRIGGER_SQL);
+    // RBAC-PROFILS-01 / S3 : fonction de normalisation et table présentes à ce stade.
+    await this.query(USER_ROLES_ACTIVE_NORMALIZED_KEY_INDEX_SQL);
   }
 
   /**
@@ -859,6 +867,7 @@ class PostgresRepository {
       missingMappedUserRolesSql,
       inventoryUnknownUsersRoleSql,
       inventoryUnknownSecondaryRolesSql,
+      ARCHIVED_NATIVE_ROLE_KEYS_SQL,
     } = require("./userRolesSchema");
     // #1219 : user_roles n'est écrit que pour les comptes créés par le seed (provenance).
     // Sans table de provenance, aucun compte n'est un compte du seed : rien à écrire.
@@ -866,7 +875,11 @@ class PostgresRepository {
     if (!provenanceRel[0]?.ref) return;
     const catalogRel = await this.all(`SELECT to_regclass('public.establishment_roles') AS ref`);
     const catalogAvailable = Boolean(catalogRel[0]?.ref);
-    const scope = { scopeSql: seedProvenanceScopeSql("u") };
+    // RBAC-PROFILS-01 / S3 (S3-FIX-03) : périmètre #1219 inchangé ; rôles natifs archivés exclus.
+    const archivedNativeRoleKeys = catalogAvailable
+      ? (await this.all(ARCHIVED_NATIVE_ROLE_KEYS_SQL)).map((row) => row.role_key)
+      : [];
+    const scope = { scopeSql: seedProvenanceScopeSql("u"), archivedNativeRoleKeys };
     await this.query(seedDeterministicUserRolesSql(catalogAvailable, scope));
     const missing = await this.all(missingMappedUserRolesSql(catalogAvailable, scope));
     const unknownRoles = await this.all(inventoryUnknownUsersRoleSql(catalogAvailable));

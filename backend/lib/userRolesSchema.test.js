@@ -91,7 +91,7 @@ test("ensureUserRolesCanonicalSchema repose le trigger après les backfills", ()
   const end = src.indexOf("async ensureResidualCanonicalSchema()", start);
   const body = src.slice(start, end);
   const prelockQueryAt = body.lastIndexOf("await this.query(USER_ROLES_PRELOCK_SCHEMA_SQL)");
-  const backfillQueryAt = body.lastIndexOf("backfillFromUsersRoleSql(catalogAvailable)");
+  const backfillQueryAt = body.lastIndexOf("backfillFromUsersRoleSql(catalogAvailable");
   const triggerQueryAt = body.lastIndexOf("await this.query(STUDENT_ROLE_LOCK_TRIGGER_SQL)");
   assert.ok(prelockQueryAt >= 0 && backfillQueryAt > prelockQueryAt && triggerQueryAt > backfillQueryAt);
   assert.doesNotMatch(body, /await this\.query\(USER_ROLES_SCHEMA_SQL\)/);

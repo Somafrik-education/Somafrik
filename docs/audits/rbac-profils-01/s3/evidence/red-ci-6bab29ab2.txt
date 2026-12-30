@@ -1,0 +1,10 @@
+CI GitHub Actions sur 6bab29ab2 (S3-FIX-01..03 sans mise en conformité des fixtures) — jobs en échec et cause.
+
+finance-f6 (job 163453010414) : financeLiveRbac — scénario 1 avant revoke : 403 PERMISSION_DENIED (rôle F6_PAY sans entrée au catalogue)
+Risk-targeted (163453237122) : verify:user-role-lifecycle — userRoleLifecycle.pg : 403 PRIVILEGE_ESCALATION TARGET_UNRESOLVED (dépôt de test sans catalogue)
+LOT 3 parity (163453237124) : createTeacherIdentityFromUsers.pg : 403 PRIVILEGE_ESCALATION TARGET_UNRESOLVED (dépôt de test sans catalogue)
+Backend PostgreSQL shard 1/3 (163453237247) : createTeacherIdentityFromUsers.pg (idem)
+Backend PostgreSQL shard 2/3 (163453237291) : secRbacRevoke01.pg (5 tests, TARGET_UNRESOLVED), userRoleLifecycle.pg, paginatedSchoolReads.http, mobileSyncClasses.http, mobileSyncAssignments.http, financeLiveRbac.http (rôles personnalisés sans entrée au catalogue / dépôt sans catalogue)
+Backend PostgreSQL shard 3/3 (163453237206) : schoolDashboardKpis.liveRbac.http, mobileSyncStudents.http, mobileSyncSchoolCourses.http, mobileSyncCourseSchedules.http, financeReadiness.http (rôles personnalisés sans entrée au catalogue)
+
+Rejeu local ciblé des 12 fichiers après correction des fixtures : voir green-head.txt.

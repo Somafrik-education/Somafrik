@@ -1,6 +1,8 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { PostgresRepository } = require("../db/postgresRepository");
+const { createEstablishmentRolesPgStore } = require("../db/establishmentRolesPgStore");
 const fs = require("node:fs");
 const path = require("node:path");
 const { Pool } = require("pg");
@@ -38,7 +40,7 @@ async function ensureDatabase(databaseUrl, databaseName) {
 }
 
 function createRepo(pool) {
-  return {
+  const repo = {
     query: (sql, params) => pool.query(sql, params),
     one: async (sql, params) => (await pool.query(sql, params)).rows[0] ?? null,
     all: async (sql, params) => (await pool.query(sql, params)).rows,
@@ -58,6 +60,14 @@ function createRepo(pool) {
       }
     },
   };
+  // RBAC-PROFILS-01 / S3 (S3-FIX-02) : catalogue réel, comme le dépôt du serveur (sans
+  // catalogue, le moteur ne confère aucun droit aux rôles archivables).
+  // Portée transactionnelle du serveur : le moteur relit le catalogue dans la transaction.
+  repo.createTxScope = (tx) => PostgresRepository.prototype.createTxScope.call(repo, tx);
+  repo.getEstablishmentRolesStore = function getEstablishmentRolesStore() {
+    return createEstablishmentRolesPgStore(this);
+  };
+  return repo;
 }
 
 async function main() {

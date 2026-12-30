@@ -838,6 +838,11 @@ async function resolveEffectivePermissionsForPrincipal(repo, principal) {
     establishmentMap = {};
   }
   roleKeys = applyEstablishmentCatalogFailClosed(roleKeys, establishmentMap);
+  // RBAC-PROFILS-01 / S3 (S3-R2, S3-FIX-01/02) : seul un rôle reconnu par le catalogue (une
+  // seule entrée active) ou un rôle système protégé confère des droits, relu à chaque requête
+  // (sessions ouvertes comprises). Archivé, inconnu, ambigu, catalogue illisible : aucun droit.
+  const { recognizedRoleKeys } = require("./roleArchiveGuard");
+  roleKeys = await recognizedRoleKeys(repo, roleKeys);
 
   const store = rbacStore(repo);
   let schoolId = null;
